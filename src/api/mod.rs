@@ -45,7 +45,7 @@ pub struct Client {
 impl Client {
     /// A client of server, sending token.
     pub fn new(server: Server, token: Token) -> Result<Self, ApiError> {
-        let agent = concat!("gordon-tui/", env!("CARGO_PKG_VERSION"));
+        let agent = concat!("gordctl/", env!("CARGO_PKG_VERSION"));
         let http = reqwest::Client::builder()
             .user_agent(agent)
             .connect_timeout(CONNECT_TIMEOUT)

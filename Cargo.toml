@@ -1,5 +1,5 @@
 [package]
-name = "gordon-tui"
+name = "gordctl"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
@@ -8,7 +8,7 @@ license-file = "LICENSE"
 publish = false
 
 [[bin]]
-name = "gordon-tui"
+name = "gordctl"
 path = "src/main.rs"
 
 [dependencies]

@@ -11,7 +11,12 @@ pub const TOKEN_PREFIX: &str = "gordon_pat_";
 pub const TOKEN_SECRET_CHARS: usize = 43;
 /// The token file read when neither the variable nor the flag names one,
 /// under the user's configuration directory.
-pub const DEFAULT_TOKEN_FILE: &str = "gordon-tui/token";
+pub const DEFAULT_TOKEN_FILE: &str = "gordctl/token";
+/// The file holding the server URL when neither the flag nor its
+/// variable gives one, under the user's configuration directory.
+pub const DEFAULT_SERVER_FILE: &str = "gordctl/server";
+/// The configuration directory named when the user has none.
+const FALLBACK_CONFIG_DIR: &str = "~/.config";
 
 /// What is wrong with the configuration.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -28,12 +33,20 @@ pub enum ConfigError {
     PlainHttp(String),
     #[error("no API token: set GORDON_TOKEN, pass --token-file, or write it to {0}")]
     NoToken(String),
+    #[error("no server URL: set GORDON_URL, pass --server, or write it to {0}")]
+    NoServer(String),
+    #[error("the server file {path}: {reason}")]
+    ServerFile { path: String, reason: String },
     #[error("cannot read the token file {path}: {reason}")]
     TokenFile { path: String, reason: String },
     #[error(
         "the API token is not a Gordon token: it starts with gordon_pat_ followed by 43 base64url characters"
     )]
     BadToken,
+    #[error(
+        "the API token from {0} is not a Gordon token: it starts with gordon_pat_ followed by 43 base64url characters"
+    )]
+    BadTokenIn(String),
 }
 
 /// Gordon's token listener: its base URL, ending in a slash.
@@ -98,6 +111,68 @@ impl Server {
     }
 }
 
+impl fmt::Display for Server {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0.as_str())
+    }
+}
+
+/// Where the server URL came from, named in the messages that ask to fix it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerOrigin {
+    /// --server, or GORDON_URL.
+    Setting,
+    /// The server file under the configuration directory.
+    File(PathBuf),
+}
+
+impl fmt::Display for ServerOrigin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Setting => f.write_str("--server or GORDON_URL"),
+            Self::File(p) => write!(f, "the server file {}", p.display()),
+        }
+    }
+}
+
+/// Where the server URL comes from, first match wins: the flag (or its
+/// variable), the default file under config_dir.
+pub struct ServerSource<'a> {
+    pub value: Option<&'a str>,
+    pub config_dir: Option<&'a Path>,
+}
+
+impl ServerSource<'_> {
+    /// Reads and parses the server URL, refusing plain http as
+    /// [`Server::parse`] does.
+    pub fn load(&self, allow_http: bool) -> Result<(Server, ServerOrigin), ConfigError> {
+        if let Some(v) = self.value.filter(|v| !v.trim().is_empty()) {
+            return Ok((Server::parse(v, allow_http)?, ServerOrigin::Setting));
+        }
+        let Some(p) = self.config_dir.map(|d| d.join(DEFAULT_SERVER_FILE)) else {
+            return Err(ConfigError::NoServer(format!(
+                "{FALLBACK_CONFIG_DIR}/{DEFAULT_SERVER_FILE}"
+            )));
+        };
+        let in_file = |reason: String| ConfigError::ServerFile {
+            path: p.display().to_string(),
+            reason,
+        };
+        let raw = match std::fs::read_to_string(&p) {
+            Ok(raw) => raw,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(ConfigError::NoServer(p.display().to_string()));
+            }
+            Err(e) => return Err(in_file(format!("cannot read it: {e}"))),
+        };
+        if raw.trim().is_empty() {
+            return Err(in_file("it is empty".into()));
+        }
+        let server = Server::parse(&raw, allow_http).map_err(|e| in_file(e.to_string()))?;
+        Ok((server, ServerOrigin::File(p)))
+    }
+}
+
 fn is_loopback(url: &Url) -> bool {
     match url.host() {
         Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
@@ -135,6 +210,31 @@ impl fmt::Debug for Token {
     }
 }
 
+/// Where the token came from, named in the messages that ask to fix it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenOrigin {
+    /// GORDON_TOKEN.
+    Variable,
+    /// The file --token-file (or GORDON_TOKEN_FILE) names.
+    File(PathBuf),
+    /// The token file under the configuration directory.
+    DefaultFile(PathBuf),
+}
+
+impl fmt::Display for TokenOrigin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Variable => f.write_str("GORDON_TOKEN"),
+            Self::File(p) => write!(
+                f,
+                "the token file {} (--token-file or GORDON_TOKEN_FILE)",
+                p.display()
+            ),
+            Self::DefaultFile(p) => write!(f, "the token file {}", p.display()),
+        }
+    }
+}
+
 /// Where the token comes from, first match wins: the variable's value,
 /// the file the flag (or its variable) names, the default file under
 /// config_dir.
@@ -145,33 +245,37 @@ pub struct TokenSource<'a> {
 }
 
 impl TokenSource<'_> {
-    /// Reads the token.
-    pub fn load(&self) -> Result<Token, ConfigError> {
+    /// Reads the token, and where it came from.
+    pub fn load(&self) -> Result<(Token, TokenOrigin), ConfigError> {
         if let Some(v) = self.value.filter(|v| !v.trim().is_empty()) {
-            return Token::parse(v);
+            return parsed(v, TokenOrigin::Variable);
         }
         if let Some(f) = self.file {
-            return read_token(f);
+            let raw = std::fs::read_to_string(f).map_err(|e| file_error(f, &e))?;
+            return parsed(&raw, TokenOrigin::File(f.to_path_buf()));
         }
         let default = self.config_dir.map(|d| d.join(DEFAULT_TOKEN_FILE));
         match default {
             Some(p) => match std::fs::read_to_string(&p) {
-                Ok(raw) => Token::parse(&raw),
+                Ok(raw) => parsed(&raw, TokenOrigin::DefaultFile(p)),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     Err(ConfigError::NoToken(p.display().to_string()))
                 }
                 Err(e) => Err(file_error(&p, &e)),
             },
             None => Err(ConfigError::NoToken(format!(
-                "~/.config/{DEFAULT_TOKEN_FILE}"
+                "{FALLBACK_CONFIG_DIR}/{DEFAULT_TOKEN_FILE}"
             ))),
         }
     }
 }
 
-fn read_token(path: &Path) -> Result<Token, ConfigError> {
-    let raw = std::fs::read_to_string(path).map_err(|e| file_error(path, &e))?;
-    Token::parse(&raw)
+/// raw parsed as a token, a malformed one named by its origin.
+fn parsed(raw: &str, origin: TokenOrigin) -> Result<(Token, TokenOrigin), ConfigError> {
+    match Token::parse(raw) {
+        Ok(t) => Ok((t, origin)),
+        Err(_) => Err(ConfigError::BadTokenIn(origin.to_string())),
+    }
 }
 
 fn file_error(path: &Path, e: &std::io::Error) -> ConfigError {
