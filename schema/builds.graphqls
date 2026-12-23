@@ -1,0 +1,140 @@
+# Gordon's image build queues (the Builds page): the queues and builders
+# as the worker's scheduler and probes keep them in the store, a
+# subscription re-reading them, a build by id (the laptop CLI's), and the
+# cancel of a build, an owner command the worker carries out. A build's
+# output is read from the store, where the worker keeps it
+# (GORDON_RUN_EVENTS).
+
+extend type Query {
+  "The image build queues and builders now."
+  builds: Builds!
+  """
+  The build request id names: its own build, else the branch-head build
+  that absorbed it (mergedIds); null when none does. id is 1 to 30 of
+  a-z 0-9 -, starting and ending with a letter or digit. An API token may
+  call it: the laptop CLI follows a build it requested.
+  """
+  build(id: String!): Build
+  """
+  The output of the build Task taskName (a build's taskName, 1 to
+  63 bytes) as Gordon stored it from the Task's pods: its runEvents are
+  read by the stream's taskUid. Null while Gordon holds no stream of that
+  Task (not followed yet, the run events off, or past their retention).
+  """
+  buildOutput(taskName: String!): RunStream
+  """
+  What became of the cancelBuild stored under key, as its stored row
+  says: WAITING until the build is cancelled (RECORDED), REFUSED with the
+  decision's reason (build-finished: the build ended first, so it cannot
+  be cancelled; build-not-found; image-builds-off), or FAILED (the
+  command or the cancel dead-lettered) with why.
+  """
+  cancelBuildOutcome(key: String!): CommandOutcome!
+}
+
+"""
+Live data over server-sent events: POST /api/graphql with
+Accept: text/event-stream (an `event: next` per answer, `event: complete`
+when the stream ends).
+"""
+type Subscription {
+  """
+  The builds now, then again whenever they changed: the store is read
+  again every few seconds (the worker, another pod, signals nothing).
+  """
+  builds: Builds!
+}
+
+extend type Mutation {
+  """
+  Cancels build id (a queued, waiting or running one; a request id a
+  branch-head build absorbed cancels that build) as the owner: a command
+  the worker decides against the build's fresh row, then carries out.
+  key is the client's idempotency key, as a task command's: the same key
+  is one cancel, however often it is sent. cancelBuildOutcome(key) says
+  what became of it.
+  """
+  cancelBuild(id: String!, key: String!): CancelBuildReceipt!
+}
+
+"A stored cancelBuild: cancelBuildOutcome reads what became of it."
+type CancelBuildReceipt {
+  "The build id the command names."
+  build: String!
+  "The key was already sent: the first cancelBuild sent with it is the one decided."
+  duplicate: Boolean!
+}
+
+type Builds {
+  "The queues and builders, as one read of the store."
+  snapshot: BuildSnapshot!
+}
+
+"One read of the queues: one queue per (image, environment) holding builds, sorted by image then environment."
+type BuildSnapshot {
+  generatedAt: Time!
+  "The BuildKit builders' latest probes, by platform; empty while the worker's probes are off or before their first round ends."
+  builders: [Builder!]!
+  queues: [BuildQueue!]!
+}
+
+type BuildQueue {
+  image: String!
+  environment: String!
+  running: Build
+  "In start order."
+  pending: [Build!]!
+  "The last 10, newest first."
+  finished: [Build!]!
+}
+
+"A build request. state, kind and source are the store's strings."
+type Build {
+  id: String!
+  image: String!
+  environment: String!
+  "manual or branch-head."
+  kind: String!
+  ref: String!
+  branch: String
+  sha: String
+  "queued, waiting, running, succeeded, failed, superseded, deferred or cancelled."
+  state: String!
+  reason: String
+  requestedBy: String!
+  "api, push or reconcile."
+  source: String!
+  attempt: Int!
+  taskName: String
+  createdAt: Time!
+  notBefore: Time
+  firstSeenAt: Time
+  startedAt: Time
+  finishedAt: Time
+  cancelledBy: String
+  "The ids of the branch-head builds this one absorbed."
+  mergedIds: [String!]!
+  "The runner's result, as JSON text."
+  result: String
+  """
+  The node its Task's pod ran on (its stored output's latest scheduled
+  attempt). Read by the builds query and subscription only: null
+  elsewhere, and while unknown.
+  """
+  node: String
+}
+
+type Builder {
+  platform: String!
+  address: String!
+  "healthy, unreachable or refused."
+  state: String!
+  "0 unless healthy."
+  workers: Int!
+  "When the latest probe started."
+  checkedAt: Time!
+  "When the current state began."
+  since: Time!
+  "The probe's error, null when healthy."
+  error: String
+}

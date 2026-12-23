@@ -1,0 +1,374 @@
+//! The client's state and how it changes: every key and every answer is
+//! a message to `App`, which answers the effects to run (reads, the
+//! stream, sends). No I/O happens here, so all of it is tested directly.
+
+pub mod keys;
+pub mod rows;
+pub mod thread;
+
+use crate::api::ApiError;
+use crate::api::model::{Board, CommandReceipt, Inbox, Task};
+use crate::stream::Update;
+use rows::Rows;
+use thread::TaskView;
+
+/// The screens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Inbox,
+    Board,
+    Chats,
+    Task,
+}
+
+/// The chats screen: the global chat, then each project with an ask Session.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Chats {
+    pub projects: Vec<String>,
+    /// 0 is the global chat, i+1 the project projects[i].
+    pub selected: usize,
+}
+
+/// The board screen: the project shown (None: every project) and its rows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BoardView {
+    pub projects: Vec<String>,
+    pub project: Option<String>,
+    pub rows: Rows,
+}
+
+/// A chat to open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Chat {
+    Global,
+    Project(String),
+}
+
+/// An answer or a tick.
+#[derive(Debug)]
+pub enum Msg {
+    /// The answer to the inbox read of that number.
+    Inbox(u64, Result<Inbox, ApiError>),
+    /// The answer to the board read of that number.
+    Board(u64, Result<Board, ApiError>),
+    Projects(Result<Vec<String>, ApiError>),
+    ChatProjects(Result<Vec<String>, ApiError>),
+    /// A chat's task id, to open, for the chat request of that number.
+    ChatOpened(u64, Result<String, ApiError>),
+    Task(u64, Result<Option<(Task, bool)>, ApiError>),
+    Stream(u64, Update),
+    Sent(u64, Result<CommandReceipt, ApiError>),
+    /// The refresh clock: the inbox and the board have no stream.
+    Refresh,
+}
+
+/// Work for the runtime.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Effect {
+    /// Read the inbox, answering with the read's number.
+    LoadInbox(u64),
+    /// Read a project's board (None: every project's), answering with the
+    /// read's number.
+    LoadBoard(Option<String>, u64),
+    LoadProjects,
+    LoadChatProjects,
+    /// Open a chat, answering with the request's number.
+    OpenChat(Chat, u64),
+    LoadTask {
+        id: String,
+        generation: u64,
+    },
+    /// Follow task id's stream after cursor, ending any stream followed.
+    Follow {
+        id: String,
+        cursor: Option<String>,
+        generation: u64,
+    },
+    /// End the stream followed.
+    StopFollow,
+    Send {
+        generation: u64,
+        id: String,
+        key: String,
+        mode: String,
+        text: String,
+    },
+}
+
+/// The client's state.
+#[derive(Debug)]
+pub struct App {
+    pub host: String,
+    pub screen: Screen,
+    /// The screen the task page goes back to.
+    pub back: Screen,
+    pub inbox: Rows,
+    pub board: BoardView,
+    pub chats: Chats,
+    pub task: Option<TaskView>,
+    /// The last thing worth telling: an error, a send's receipt.
+    pub status: String,
+    pub quit: bool,
+    generation: u64,
+    /// The number of the last inbox, board or chat request: only the
+    /// answer to the newest of each is applied, a slower older one is
+    /// dropped.
+    requests: u64,
+    inbox_read: u64,
+    board_read: u64,
+    /// The chat request the chats screen waits for, None once it is left.
+    chat_open: Option<u64>,
+    new_key: fn() -> String,
+}
+
+impl App {
+    /// The app on the inbox, and the reads it starts with. new_key makes
+    /// the reply box's idempotency keys.
+    pub fn new(host: String, new_key: fn() -> String) -> (Self, Vec<Effect>) {
+        let mut app = Self {
+            host,
+            screen: Screen::Inbox,
+            back: Screen::Inbox,
+            inbox: Rows::default(),
+            board: BoardView::default(),
+            chats: Chats::default(),
+            task: None,
+            status: String::new(),
+            quit: false,
+            generation: 0,
+            requests: 0,
+            inbox_read: 0,
+            board_read: 0,
+            chat_open: None,
+            new_key,
+        };
+        let fx = vec![app.load_inbox()];
+        (app, fx)
+    }
+
+    fn next_request(&mut self) -> u64 {
+        self.requests += 1;
+        self.requests
+    }
+
+    /// The inbox read, the newest from now on.
+    fn load_inbox(&mut self) -> Effect {
+        self.inbox_read = self.next_request();
+        Effect::LoadInbox(self.inbox_read)
+    }
+
+    /// The read of the board shown, the newest from now on.
+    pub(crate) fn load_board(&mut self) -> Effect {
+        self.board_read = self.next_request();
+        Effect::LoadBoard(self.board.project.clone(), self.board_read)
+    }
+
+    /// The request opening chat, the one the chats screen now waits for.
+    pub(crate) fn open_chat(&mut self, chat: Chat) -> Effect {
+        let n = self.next_request();
+        self.chat_open = Some(n);
+        Effect::OpenChat(chat, n)
+    }
+
+    /// Applies an answer.
+    pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
+        match msg {
+            Msg::Inbox(n, r) if n == self.inbox_read => {
+                if let Some(i) = self.ok(r) {
+                    self.inbox.replace(rows::inbox_rows(&i));
+                }
+                vec![]
+            }
+            Msg::Board(n, r) if n == self.board_read => {
+                if let Some(b) = self.ok(r) {
+                    self.board.rows.replace(rows::board_rows(&b));
+                }
+                vec![]
+            }
+            // Superseded by a newer read, which answers in its turn.
+            Msg::Inbox(..) | Msg::Board(..) => vec![],
+            Msg::Projects(r) => {
+                if let Some(p) = self.ok(r) {
+                    self.board.projects = p;
+                }
+                vec![]
+            }
+            Msg::ChatProjects(r) => {
+                if let Some(p) = self.ok(r) {
+                    self.chats.projects = p;
+                    self.chats.selected = self.chats.selected.min(self.chats.projects.len());
+                }
+                vec![]
+            }
+            Msg::ChatOpened(n, r) => self.chat_opened(n, r),
+            Msg::Task(g, r) => self.task_read(g, r),
+            Msg::Stream(g, u) => {
+                self.stream_update(g, u);
+                vec![]
+            }
+            Msg::Sent(g, r) => {
+                self.sent(g, &r);
+                vec![]
+            }
+            Msg::Refresh => self.refresh(),
+        }
+    }
+
+    /// Opens the chat of request n's answer, unless the chats screen no
+    /// longer waits for it (left, or a newer chat asked for).
+    fn chat_opened(&mut self, n: u64, r: Result<String, ApiError>) -> Vec<Effect> {
+        if self.chat_open != Some(n) {
+            return vec![];
+        }
+        self.chat_open = None;
+        self.ok(r).map_or(vec![], |id| self.open_task(id))
+    }
+
+    /// r's value, or None with its error told.
+    fn ok<T>(&mut self, r: Result<T, ApiError>) -> Option<T> {
+        r.map_err(|e| self.status = e.to_string()).ok()
+    }
+
+    /// Goes to screen, with the reads it needs.
+    pub fn show(&mut self, screen: Screen) -> Vec<Effect> {
+        let mut fx = Vec::new();
+        if self.screen == Screen::Task && screen != Screen::Task {
+            self.task = None;
+            fx.push(Effect::StopFollow);
+        }
+        if screen != Screen::Chats {
+            self.chat_open = None;
+        }
+        self.screen = screen;
+        fx.extend(self.reads(screen));
+        fx
+    }
+
+    /// The reads screen shows.
+    pub(crate) fn reads(&mut self, screen: Screen) -> Vec<Effect> {
+        match screen {
+            Screen::Inbox => vec![self.load_inbox()],
+            Screen::Board => vec![Effect::LoadProjects, self.load_board()],
+            Screen::Chats => vec![Effect::LoadChatProjects],
+            Screen::Task => self
+                .task
+                .as_ref()
+                .map(|t| {
+                    vec![Effect::LoadTask {
+                        id: t.id.clone(),
+                        generation: t.generation,
+                    }]
+                })
+                .unwrap_or_default(),
+        }
+    }
+
+    fn refresh(&mut self) -> Vec<Effect> {
+        match self.screen {
+            Screen::Inbox | Screen::Board => self.reads(self.screen),
+            Screen::Chats | Screen::Task => vec![],
+        }
+    }
+
+    /// Opens task id's page; the screen it was opened from is where Esc
+    /// goes back to.
+    pub fn open_task(&mut self, id: String) -> Vec<Effect> {
+        if self.screen != Screen::Task {
+            self.back = self.screen;
+        }
+        self.generation += 1;
+        self.task = Some(TaskView::new(id.clone(), self.generation));
+        self.screen = Screen::Task;
+        self.status.clear();
+        vec![
+            Effect::StopFollow,
+            Effect::LoadTask {
+                id,
+                generation: self.generation,
+            },
+        ]
+    }
+
+    /// The open page of generation g.
+    fn page(&mut self, g: u64) -> Option<&mut TaskView> {
+        self.task.as_mut().filter(|t| t.generation == g)
+    }
+
+    fn task_read(&mut self, g: u64, r: Result<Option<(Task, bool)>, ApiError>) -> Vec<Effect> {
+        let r = match r {
+            Ok(r) => r,
+            Err(e) => {
+                if self.page(g).is_some() {
+                    self.status = e.to_string();
+                }
+                return vec![];
+            }
+        };
+        let Some(page) = self.page(g) else {
+            return vec![];
+        };
+        let Some((task, truncated)) = r else {
+            page.gone = true;
+            page.task = None;
+            page.compose = None;
+            self.status = format!("no task {}", page.id);
+            return vec![];
+        };
+        let id = task.id.clone();
+        page.loaded(task, truncated);
+        vec![Effect::Follow {
+            id,
+            cursor: page.cursor(),
+            generation: g,
+        }]
+    }
+
+    fn stream_update(&mut self, g: u64, u: Update) {
+        let Some(page) = self.page(g) else { return };
+        match u {
+            Update::Event(e) => page.apply(e),
+            Update::Status(s) => page.stream = Some(s),
+        }
+    }
+
+    /// The answer to a send on page g. A reload that found no task may
+    /// have closed the box while the send was in flight: its answer is
+    /// still told, without the retry hint, since no box is left to retry.
+    fn sent(&mut self, g: u64, r: &Result<CommandReceipt, ApiError>) {
+        let new_key = self.new_key;
+        let Some(page) = self.page(g) else { return };
+        let Some(c) = page.compose.as_mut() else {
+            self.status = sent_status(r, false);
+            return;
+        };
+        c.sending = false;
+        match r {
+            Err(e) if e.is_transient() => {}
+            Err(_) => c.refused(new_key),
+            Ok(_) => page.compose = None,
+        }
+        self.status = sent_status(r, true);
+    }
+}
+
+/// The status line telling a send's answer; can_retry says whether a box
+/// is left for Enter to resend.
+fn sent_status(r: &Result<CommandReceipt, ApiError>, can_retry: bool) -> String {
+    match r {
+        Err(e) if e.is_transient() && can_retry => format!("not sent ({e}): Enter retries"),
+        Err(e) if e.is_transient() => format!("not sent ({e})"),
+        Err(e) => format!("refused: {e}"),
+        Ok(receipt) => {
+            let verb = if receipt.duplicate {
+                "already sent"
+            } else {
+                "sent"
+            };
+            format!("{} {verb}", receipt.command)
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "mod_test.rs"]
+mod tests;

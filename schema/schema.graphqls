@@ -1,0 +1,1216 @@
+# Gordon's client API (nextgen Gordon M3.3, M4.1): one query per screen of
+# the web app, and a mutation per model-free command. A task's live data
+# comes from the per-task event stream (GET /api/tasks/{id}/events), not
+# from this schema; the one subscription, the image builds, is in
+# builds.graphqls.
+
+"An RFC 3339 time."
+scalar Time
+
+"A 64-bit integer: a token count can pass Int's 32 bits."
+scalar Int64
+
+type Query {
+  "The task thread page: one task, with its relations, pull requests, runs and a page of its transcript; null when there is no such task."
+  task(id: ID!): Task
+  "The inbox page: the open tasks waiting on the owner, waiting on you, then awaiting approval, then ready to merge, then in review, each most recently changed first; neither a snoozed task nor one waiting on you while an open task blocks it."
+  inbox: Inbox!
+  """
+  The agents' subscription accounts (each oauth credential Secret a
+  configured runner uses), ordered by credential, with what the runs'
+  results tell of their limits over the last eight days (a limit shows
+  once a run stopped on it) and, when the deployment gives Gordon an
+  account's token, what its provider says of the share used.
+  """
+  accountLimits: [AccountLimit!]!
+  """
+  The GitHub App installation's API rate limits, by resource (core: the
+  REST API, graphql), as the worker last read them: the budget Gordon's
+  GitHub reads and writes and every agent's GH_TOKEN share. Empty until
+  the worker read them (or with its reads off).
+  """
+  githubRateLimits: [GitHubRateLimit!]!
+  "The board page: the tasks of one project (every project's but the archived ones' when project is null; an empty project is refused), in one column per status, and the open tasks awaiting the owner's approval in needsApproval."
+  board(project: String): Board!
+  "The parent page: a task, its subtasks with their last message and the blocked-by edges between them; null when there is no such task."
+  taskGraph(id: ID!): TaskGraph
+  "The projects that have tasks or are configured, by name; projectList adds the owner's marks."
+  projects: [String!]!
+  "Up to limit (1 to 1000) stored events of the run stream of Kelos Task taskUid after position after, in stream order; empty for a stream the store does not hold."
+  runEvents(taskUid: String!, after: ID, limit: Int = 500): RunEventPage!
+  "What a new task may take in each configured project, in the configuration's order: the new-task form's choices and their defaults."
+  newTaskOptions: [NewTaskProject!]!
+  """
+  The quick-add line parsed (at most 2048 bytes): a word starting with a
+  sigil sets a field of the task createTask would create, the rest is its
+  title. +project, @agent, *mode or *flag (ask, do; local,
+  manual-steps, auto-merge, no-auto-merge), !effort, and # for a related
+  task by id (#12 related,
+  #parent:12, #blocked:12, #related:12). A backslash before a sigil, or
+  double quotes, keep a word as text. project is the project of a line
+  that names none. Nothing is stored.
+  """
+  parseQuickAdd(line: String!, project: String): QuickAdd!
+  "The project settings page of a configured project (the first one for null): its settings, what an edit of them may take and its ask lane. A project the configuration does not name is refused; null when it names none."
+  projectSettings(project: String): ProjectSettingsPage
+  "What the new-project form offers and where its onboarding task goes."
+  newProjectOptions: NewProjectOptions!
+  """
+  What became of the command a mutation stored on task id under key, as
+  the task's transcript records it: for a page that does not follow the
+  task's event stream (the parent page's relations), or a command the
+  transcript holds nothing of (a task no configured project holds, a
+  dead-lettered command), which its stored row then answers: REFUSED
+  with the decision's reason, FAILED, or RECORDED once decided.
+  """
+  commandOutcome(id: ID!, key: String!): CommandOutcome!
+  """
+  What became of the createTask stored in project under key, as its
+  stored row says: WAITING until the task is created (RECORDED), REFUSED
+  with the decision's reason, or FAILED (the command or the task's
+  creation dead-lettered) with why.
+  """
+  createTaskOutcome(project: String!, key: String!): CommandOutcome!
+  """
+  The search page: the tasks whose title or description holds every word
+  of query (case-insensitively; an HTML description's tags left out and
+  its common entities, such as &amp; and &nbsp;, read as text), and
+  first the task of a query that is a Gordon id (12 or #12); then the
+  tasks whose title holds every word, then the others, each most recently
+  changed first. Closed and archived tasks included, deleted ones not. Up
+  to limit (1 to 200) tasks; query is at most 200 bytes, and a blank one
+  finds nothing.
+  """
+  searchTasks(query: String!, limit: Int = 50): [TaskSummary!]!
+}
+
+"What the worker made of a command stored on a task."
+type CommandOutcome {
+  state: CommandState!
+  "For REFUSED: the task was already as the command asked, so it changed nothing."
+  unchanged: Boolean!
+  "For REFUSED: the decision's reason (relation-cycle, relation-set, task-done, ...); for FAILED: why it failed; null otherwise."
+  reason: String
+}
+
+enum CommandState {
+  "Stored, not decided yet (or the key names no command of the task)."
+  WAITING
+  "Decided and acted on: its writes are queued."
+  RECORDED
+  "Decided, and it did nothing: reason says why."
+  REFUSED
+  "Never carried out: Gordon gave up on it after its last attempt; reason says why."
+  FAILED
+}
+
+"""
+The model-free commands, the /v2/ API's (DEPLOYMENT.md "Task commands"):
+each is stored for the worker, which decides it from the fresh task (a
+start of a running task or a close of a closed one changes nothing), so
+an answer says only that the command is stored. key is the client's
+idempotency key, 1 to 124 characters of A-Z a-z 0-9 . _ : ~ -: the same key
+on the same task (for createTask, in the same project) is one command,
+however often it is sent. Ids are Gordon's.
+"""
+type Mutation {
+  "Queues a start of the task (the board's drag to running): agent is assigned when the task has none (null: the project's default agent)."
+  startTask(id: ID!, key: String!, agent: String): CommandReceipt!
+  "Queues a cancel of the task's live runs, or of its queued start."
+  cancelTask(id: ID!, key: String!): CommandReceipt!
+  "Queues a restart of the task's latest run, which failed: its failed Kelos Task deleted and the same run submitted again."
+  restartTask(id: ID!, key: String!): CommandReceipt!
+  "Queues a close of the task as won't do (the board's drag to done)."
+  closeTask(id: ID!, key: String!): CommandReceipt!
+  "Queues a close of the task as done (as a merged pull request or a finished chain closes it): its live runs cancelled, the task marked done."
+  completeTask(id: ID!, key: String!): CommandReceipt!
+  "Queues a review of the task's latest agent pull request at its head."
+  rereview(id: ID!, key: String!): CommandReceipt!
+  "Queues the merge of the task's pull request once it is ready."
+  mergeWhenGreen(id: ID!, key: String!): CommandReceipt!
+  "Turns the task's auto merge off: its pull request is no longer merged once it is ready."
+  cancelMergeWhenGreen(id: ID!, key: String!): CommandReceipt!
+  "Queues a relation of the task to task other (added, or removed when remove is true)."
+  setRelation(id: ID!, key: String!, kind: RelationKind!, other: ID!, remove: Boolean = false): CommandReceipt!
+  "Queues the owner's go for the task's next post-merge step."
+  runSteps(id: ID!, key: String!): CommandReceipt!
+  """
+  Queues the take-back of the task's queued messages: only the Gordon
+  message message (a sendMessage DO's, named by its entry's ref), when
+  one is given. comment, which named a Vikunja comment's follow-up, is
+  refused.
+  """
+  retract(id: ID!, key: String!, comment: ID @deprecated(reason: "No follow-up answers a comment any more: name a message, or none."), message: ID): CommandReceipt!
+  """
+  Queues the owner's message text (Markdown, at most 16 KiB) to the task's
+  responder of mode. It joins the transcript once the worker decided it,
+  as an owner_message entry whose key ends in the mutation's key.
+  """
+  sendMessage(id: ID!, key: String!, mode: MessageMode!, text: String!): CommandReceipt!
+  "Queues the owner's fix-suggestions flag of the task: on, review bots' suggestions, not only their blocking findings, start follow-ups on its pull requests (each pull request up to its suggestions cap)."
+  setFixSuggestions(id: ID!, key: String!, on: Boolean!): CommandReceipt!
+  """
+  Queues the change of the task's agent, the variant (model) its next
+  runs take: agent becomes its one agent assignee and its row's agent.
+  Refused on a done task, one no agent may take, and while an agent run
+  of the task is live; an agent that is none of the configured ones is
+  rejected.
+  """
+  setAgent(id: ID!, key: String!, agent: String!): CommandReceipt!
+  """
+  Queues the move of the task to the configured project project (its
+  name). Refused while an agent
+  run of the task is live, while the task is in review or ready to merge
+  or its pull request is open, and on an archived task; a project that is none of the configured ones is
+  rejected.
+  """
+  moveTask(id: ID!, key: String!, project: String!): CommandReceipt!
+  """
+  Queues the deletion of a task filed by mistake: its live runs
+  cancelled, its open agent pull request closed, an open task closed as
+  won't do, and the task left out of the board, the list and the inbox.
+  Nothing is erased: its page and transcript stay. A task deleted already
+  is unchanged; an archived task is refused.
+  """
+  deleteTask(id: ID!, key: String!): CommandReceipt!
+  """
+  Queues the creation of a task titled title (at most 250 bytes) in a
+  configured project, described by description (Markdown, at most 16 KiB,
+  never parsed for quick-add tokens), with its typed fields; it appears
+  in the project's backlog once created.
+  """
+  createTask(project: String!, key: String!, title: String!, description: String = "", fields: NewTaskFields): CreateTaskReceipt!
+  """
+  Replaces a configured project's settings, as PUT /v2/projects/{name}/settings
+  does (the same check, the same write), recording the owner as their
+  editor, and answers the stored settings. Not a command: it is written
+  at once. With ifUpdatedAt, the settings' updatedAt as the editor read
+  it, an edit of settings changed since is refused and nothing is
+  written; without it the last write wins, as on /v2/.
+  """
+  updateProjectSettings(project: String!, settings: ProjectSettingsInput!, ifUpdatedAt: Time): ProjectSettings!
+  """
+  Attaches files to the task: the uploads named (1 to 10 ids POST
+  /api/uploads answered, each once) are copied into its attachments in
+  Gordon and answered as stored, in order. Not a
+  command: it is written at once. An upload attached to this task
+  already is answered as it is; an unknown one, or one attached to
+  another task, refuses them all and attaches nothing. Refused on an
+  archived task.
+  """
+  attachUploads(id: ID!, uploads: [ID!]!): [Attachment!]!
+  """
+  Queues the creation of the task that onboards a repository as a new
+  project, in the onboarding project (newProjectOptions.project), a
+  createTask in DO mode whose description carries the answers: its agent
+  declares the project in the deployment's repository and opens the pull
+  request the deployment applies once the owner merged it. start (the
+  default) starts that agent once the task is created; false leaves the
+  task in the backlog. Refused while the form is off, and for answers
+  the form refuses, nothing stored.
+  """
+  onboardProject(key: String!, project: NewProjectInput!, start: Boolean = true): CreateTaskReceipt!
+  """
+  Queues the owner's go for the task's agent subtask proposals named in
+  proposals (their SubtaskProposal ids, 1 to 64: the ones the owner saw;
+  an empty list is refused). Each is decided once: a proposal already
+  decided is left as it is, and a command that decides none changes
+  nothing. Approved, the subtasks join the scheduler's set.
+  """
+  approveSubtasks(id: ID!, key: String!, proposals: [ID!]!): CommandReceipt!
+  "Queues the owner's no-go for the task's agent subtask proposals named in proposals, as approveSubtasks takes them: a rejected subtask never starts (closed as won't do once created)."
+  rejectSubtasks(id: ID!, key: String!, proposals: [ID!]!): CommandReceipt!
+  """
+  Replaces the task's description with description (Markdown, at most 16
+  KiB) and answers the task. Not a command: it is written at once, and
+  the task's transcript records it (a command entry, detail
+  edit-description, body the new text) unless it changed nothing. Refused
+  on an archived task.
+  """
+  editDescription(id: ID!, description: String!): Task!
+}
+
+"How a task's description is written."
+enum DescriptionFormat {
+  "HTML, as an imported description holds it."
+  HTML
+  "Markdown written in Gordon."
+  MARKDOWN
+}
+
+"""
+A project's settings as an edit replaces them. Color is optional for clients
+that predate project colors; when omitted, the stored color is preserved.
+"""
+input ProjectSettingsInput {
+  "A lowercase #rrggbb, a named theme color, or an empty string for none."
+  color: String
+  "A configured agent."
+  defaultAgent: String!
+  "ASK or DO."
+  defaultMode: TaskMode!
+  "An effort the default agent takes; null for the agent's own."
+  defaultEffort: String
+  "Configured reviewers, each once."
+  reviewers: [String!]!
+  "0 (unbounded) to maxConcurrencySlots."
+  concurrencySlots: Int!
+  "A new task's fix-suggestions flag: on, review bots' suggestions, not only their blocking findings, start follow-ups on its pull requests."
+  fixSuggestions: Boolean!
+}
+
+"A project's settings (the project_settings row)."
+type ProjectSettings {
+  project: String!
+  "A #rrggbb or named theme color, or an empty string when none is assigned."
+  color: String!
+  defaultAgent: String!
+  defaultMode: TaskMode!
+  "Null for the agent's own effort."
+  defaultEffort: String
+  reviewers: [String!]!
+  "How many of the project's tasks may run at once; 0 is unbounded."
+  concurrencySlots: Int!
+  "A new task's fix-suggestions flag."
+  fixSuggestions: Boolean!
+  "When the settings were last written: what updateProjectSettings takes as ifUpdatedAt."
+  updatedAt: Time!
+  "Who last edited them; null for settings nobody edited since the worker seeded them."
+  updatedBy: String
+}
+
+"The project settings page."
+type ProjectSettingsPage {
+  project: String!
+  "The project's repository (owner/name) and the Kelos Workspace its runs use: the configuration's, not editable here."
+  repository: String!
+  workspace: String!
+  "Every configured project, in the configuration's order: the page's project switch."
+  projects: [String!]!
+  "Null until the worker has seeded the project's settings (at its next start)."
+  settings: ProjectSettings
+  "Every agent, by name, with the efforts it takes."
+  agents: [NewTaskAgent!]!
+  "The modes a default may be: ASK and DO. A default of ASK in a project without an ask lane gives new tasks DO."
+  modes: [TaskMode!]!
+  "The configured reviewers, by name."
+  reviewers: [String!]!
+  maxConcurrencySlots: Int!
+  "The #rrggbb colors offered before the free color picker, in order."
+  colorPresets: [String!]!
+  "The project's ask lane; null when the configuration gives it none."
+  askLane: AskLane
+}
+
+"""
+A project's ask lane: the warm Kelos Session the routing configuration
+names (not editable here: the configuration is the deployment's file,
+and the Session is deployed with Kelos), and what the project's
+transcripts hold of it. The Session's own state (running, idle,
+suspended) is the cluster's: the web API does not read it.
+"""
+type AskLane {
+  "The Session's name."
+  session: String!
+  "The agent the Session runs, the author of its replies."
+  agent: String!
+  "How long one ask's turn may run before Gordon interrupts it."
+  turnTimeoutSeconds: Int!
+  "The last ask sent on a task of the project; null when there is none."
+  lastAsk: AskTurn
+  "The last reply the Session recorded on a task of the project; null when there is none."
+  lastReply: AskTurn
+}
+
+"One side of an ask-lane exchange, from its task's transcript."
+type AskTurn {
+  task: ID!
+  at: Time!
+  "For a reply, how its turn ended when it did not complete (interrupted, failed); null for a completed reply and for an ask."
+  status: String
+}
+
+"What the new-project form offers."
+type NewProjectOptions {
+  "The project the onboarding task is created in; null while the form is off (the web mode names none)."
+  project: String
+  "The GitHub owner the repository sits under."
+  owner: String!
+  "A new repository's visibilities and licenses, as the deployment's onboarding script takes them."
+  visibilities: [String!]!
+  licenses: [String!]!
+  "The AgentConfigs the configured projects use, sorted: suggestions, since the deployment's chart may hold others."
+  agentConfigs: [String!]!
+  "The configured projects, a new project's possible parents: the deployment refuses one that is not a top-level project."
+  parents: [String!]!
+}
+
+"""
+The new-project form's answers. A new repository (existing false) needs
+visibility and license; an existing one is adopted as it is and gives
+neither, nor a description.
+"""
+input NewProjectInput {
+  "The repository's name under the owner, which names the project too: 1 to 63 characters of a-z 0-9 -, starting and ending with a letter or digit."
+  name: String!
+  existing: Boolean = false
+  visibility: String
+  license: String
+  "One line."
+  description: String
+  "The project's display name; null is the name."
+  title: String
+  "A configured project; null for a top-level project."
+  parent: String
+  "The stack AgentConfigs, in the order they layer; null leaves them to the onboarding script (detected from an existing repository's files), an empty list is none."
+  agentConfigs: [String!]
+  "The CI checks its pull requests must pass; null leaves them to the onboarding script (those of an existing repository's latest pull request), an empty list is none."
+  ciChecks: [String!]
+}
+
+"""
+A new task's typed fields. A null agent, mode or effort takes the
+project's default (newTaskOptions); what the configuration refuses (an
+unknown agent, an effort the agent does not take, ask in a project
+without an ask lane) is refused, nothing stored.
+"""
+input NewTaskFields {
+  "The agent variant the task is assigned to."
+  agent: String
+  "ASK, DO, or OPS with an opsTarget (only in a project a target covers: NewTaskProject.opsTargets). AWS_APPLY and ANSIBLE_APPLY are refused: an ops task names its target instead."
+  mode: TaskMode
+  effort: String
+  "The name of a configured cores choice; null leaves the default choice to select."
+  cores: String
+  "The name of a configured memory limit choice; null leaves the default choice to select."
+  memory: String
+  "The name of an account the agent's runner lists (NewTaskAgent.accounts); null leaves its default account to select. Refused for an account the runner does not list."
+  account: String
+  local: Boolean = false
+  manualSteps: Boolean = false
+  "Auto merge: the task carries the trusted auto-merge label from the start, so its pull request is merged once its checks and reviews pass. Refused when no auto-merge label and its trusted creator are configured."
+  autoMerge: Boolean = false
+  "Up to 16 relations of the new task to existing ones, each task once."
+  relations: [NewTaskRelation!] = []
+  """
+  The new task form's send button (Ask now or Do now, after the mode):
+  once the task is created, send it its first message. In ASK mode the
+  description (the title without one) goes to the project's ask lane; in
+  DO mode the task is started, and its run reads the description. False
+  saves the task for later, in the backlog.
+  """
+  send: Boolean = false
+  """
+  Branch into subtask: the transcript entry (a message) the task is
+  branched from. The task must then have one PARENT relation, to the task
+  whose thread holds the entry. That thread records the command (a
+  command entry whose ref is entry/<id>), its refusal, and the task once
+  created (a subtask_event entry of detail branched whose ref is
+  task/<the new task's id>, keyed by the command's key and /created).
+  """
+  branchedFrom: ID
+  """
+  Up to 10 files attached to the task once it is created, before its
+  first message: the ids POST /api/uploads answered, each once.
+  """
+  attachments: [ID!] = []
+}
+
+"A relation of a new task: it relates to the task other as kind says."
+input NewTaskRelation {
+  kind: RelationKind!
+  other: ID!
+}
+
+"How a task relates to the other task of setRelation."
+enum RelationKind {
+  "The other task is the task's parent."
+  PARENT
+  "The other task is the task's subtask."
+  SUBTASK
+  "The task is blocked by the other task."
+  BLOCKED_BY
+  "The task blocks the other task."
+  BLOCKING
+  RELATED
+}
+
+"Who answers a sendMessage."
+enum MessageMode {
+  "The project's warm ask-lane Session: an answer in seconds, read-only."
+  ASK
+  """
+  Every ask Session of the project side by side (its ask session and
+  fan-out sessions, at most 4), each reply in the transcript under its
+  agent; refused on a project with fewer than two.
+  """
+  FAN_OUT
+  """
+  Work on the task by its agent: on a task started (or whose pull request
+  is open), a follow-up run of its work on its branch, which waits behind
+  the run answering the task and retract takes back until it starts;
+  refused on a task not started (task-not-started: startTask starts it)
+  and on a closed task (done or won't do): ask, or file a new task.
+  """
+  DO
+  """
+  No responder: the owner's note, for the record. It joins the
+  transcript as the owner's message and nothing else happens; no model
+  reads it (run prompts and agents' read_transcript leave it out).
+  """
+  NOTE
+}
+
+"A stored command: its outcome lands in the task's status and transcript."
+type CommandReceipt {
+  task: ID!
+  "The /v2/ API's name of the command: start, cancel, close, re-review, merge-when-green, cancel-merge-when-green, set-relation, run-steps, retract, ask, fan-out, do, note, approve-subtasks, reject-subtasks, set-fix-suggestions, set-agent, set-resources or move."
+  command: String!
+  "The key was already sent for the task: the first command sent with it is the one decided."
+  duplicate: Boolean!
+}
+
+"A stored createTask: the task appears in the project once the worker created it."
+type CreateTaskReceipt {
+  project: String!
+  "create-task."
+  command: String!
+  "The key was already sent for the project: the first createTask sent with it is the one decided."
+  duplicate: Boolean!
+}
+
+enum TaskStatus {
+  BACKLOG
+  QUEUED
+  RUNNING
+  WAITING_ON_YOU
+  REVIEW
+  "In review, its pull request's head found ready to merge by the readiness gate."
+  READY_TO_MERGE
+  DONE
+  WONT_DO
+}
+
+enum TaskMode {
+  ASK
+  DO
+  "An ops task: its run may change what its opsTarget names."
+  OPS
+  "Retired: an ops task of target AWS. Only a row an older release wrote holds it, until the worker's start moves it."
+  AWS_APPLY
+  "Retired: an ops task of target ANSIBLE. Only a row an older release wrote holds it, until the worker's start moves it."
+  ANSIBLE_APPLY
+}
+
+"What filed a task, when an agent filed it on its own (not the owner, nor an agent run on another task)."
+enum TaskOrigin {
+  "The cluster triage agent (the task's cluster-triage label)."
+  CLUSTER_TRIAGE
+}
+
+"A task's typed fields, without anything read from another table."
+type TaskSummary {
+  id: ID!
+  project: String!
+  title: String!
+  status: TaskStatus!
+  mode: TaskMode!
+  "The agent variant; null inherits the project's default."
+  agent: String
+  "The effort override; null inherits the project's and the agent's."
+  effort: String
+  local: Boolean!
+  manualSteps: Boolean!
+  "Whether review bots' suggestions, not only their blocking findings, start follow-ups on the task's pull requests."
+  fixSuggestions: Boolean!
+  "What filed the task; null for the owner, an agent other than the cluster triage agent, the global chat task and a project's chat task."
+  origin: TaskOrigin
+  "What the task is: a task, the global chat task, whose thread is the global chat, or a project's chat task, whose thread is its project's chat."
+  kind: TaskKind!
+  "Whether the task carries the trusted auto-merge label (mergeWhenGreen), as the task sync last read it: its pull request is merged once its checks and reviews pass."
+  autoMerge: Boolean!
+  "A task the import archived (closed before it, or of a project Gordon does not route): read-only, every command on it refused but a cancel of a run still live on it and the owner's subtask approvals or rejections."
+  archived: Boolean!
+  "A task the owner deleted (deleteTask): left out of the board, the list and the inbox; its page and transcript stay."
+  deleted: Boolean!
+  createdAt: Time!
+  updatedAt: Time!
+  "When the owner's timed snooze of the task ends; null without one, or once it is over."
+  snoozedUntil: Time
+  "Whether the task is snoozed until no open task blocks it."
+  snoozedUntilUnblocked: Boolean!
+  "How many tasks blocking it are open: neither done nor won't do."
+  openBlockers: Int!
+  "The owner's priority of the task (setPriority); null without one."
+  priority: TaskPriority
+  "The owner's tags on the task (setTags), by name."
+  tags: [TaskTag!]!
+  "Whether the task is an open agent's subtask still waiting for the owner's go (approveSubtasks on its parent): it never starts before it."
+  awaitingApproval: Boolean!
+}
+
+"A task with what the thread page shows around it."
+type Task {
+  id: ID!
+  project: String!
+  title: String!
+  status: TaskStatus!
+  mode: TaskMode!
+  agent: String
+  effort: String
+  local: Boolean!
+  manualSteps: Boolean!
+  fixSuggestions: Boolean!
+  origin: TaskOrigin
+  "What the task is: a task, the global chat task, whose thread is the global chat, or a project's chat task, whose thread is its project's chat."
+  kind: TaskKind!
+  "Whether the task carries the trusted auto-merge label (mergeWhenGreen), as the task sync last read it."
+  autoMerge: Boolean!
+  archived: Boolean!
+  deleted: Boolean!
+  createdAt: Time!
+  updatedAt: Time!
+  "When the owner's timed snooze of the task ends; null without one, or once it is over."
+  snoozedUntil: Time
+  "Whether the task is snoozed until no open task blocks it."
+  snoozedUntilUnblocked: Boolean!
+  "How many tasks blocking it are open: neither done nor won't do."
+  openBlockers: Int!
+  "The owner's priority of the task (setPriority); null without one."
+  priority: TaskPriority
+  "The owner's tags on the task (setTags), by name."
+  tags: [TaskTag!]!
+  "Whether the task is an open agent's subtask still waiting for the owner's go (approveSubtasks on its parent): it never starts before it."
+  awaitingApproval: Boolean!
+  """
+  The responders the reply box offers for the task: DO then NOTE, and
+  ASK first when the task's project has an ask lane; DO only on a started
+  task (running, in review, ready to merge or waiting on the owner): the
+  worker refuses one on a task not started (startTask starts it) or
+  closed; ASK
+  alone on the global chat task (none without a global Session); empty
+  for a task of a project the configuration does not name, where the
+  worker would decide no message. FAN_OUT is not listed: sendMessage refuses it on a task whose
+  project has fewer than two ask Sessions.
+  """
+  messageModes: [MessageMode!]!
+  "The agents setAgent takes: every configured agent, sorted; empty for a task of a project the configuration does not name."
+  agents: [String!]!
+  "The projects moveTask takes: every configured project but the task's own, sorted by name; empty for a task of a project the configuration does not name."
+  moveProjects: [String!]!
+  """
+  The task's description, in descriptionFormat: HTML (as the import or
+  the task's creation wrote it) or the Markdown of an edit in Gordon
+  (editDescription); null while the task has none.
+  """
+  description: String
+  "The format of description."
+  descriptionFormat: DescriptionFormat!
+  "The attachments Gordon holds (copied by the import, or uploaded in the web app), oldest first."
+  attachments: [Attachment!]!
+  relations: Relations!
+  "The agent pull requests linked to the task, highest number first."
+  pullRequests: [PullRequest!]!
+  """
+  The image builds the merges of the task's pull requests started: the
+  builds whose sha is a merge commit of pullRequests, or that absorbed a
+  push or reconcile build of one (mergedIds), oldest first. Empty while
+  none does (image builds off, or no merged pull request).
+  """
+  builds: [Build!]!
+  "The task's runs, most recently created first."
+  runs: [Run!]!
+  "Up to limit (1 to 1000) transcript entries after the entry after, in recording order."
+  transcript(after: ID, limit: Int = 200): TranscriptPage!
+  "The other subtasks of the task's parents, ordered by id (each once)."
+  siblings: [TaskSummary!]!
+  "The stored output of the task's runs (the 100 most recently created streams), oldest first."
+  runStreams: [RunStream!]!
+  "What the task's runs cost, from the usage their runners reported in the stored streams (the 100 most recently created)."
+  cost: TaskCost!
+  "The subtasks the task's agent created (proposals included), and the wake it waits for."
+  agentSubtasks: AgentSubtasks!
+  "When the task is an agent's subtask, its proposal's state; null otherwise."
+  proposalState: ProposalState
+  "When the task is an agent's subtask, its proposal, what approveSubtasks and rejectSubtasks on its parent take; null otherwise."
+  ownProposal: OwnProposal
+}
+
+"The proposal an agent's subtask was created for."
+type OwnProposal {
+  "Its proposal id, what approveSubtasks and rejectSubtasks take."
+  id: ID!
+  state: ProposalState!
+  "The task whose agent proposed it, the id approveSubtasks and rejectSubtasks take; null when Gordon holds no such task."
+  parent: TaskSummary
+}
+
+"""
+The subtasks an agent created on its task: each is PROPOSED until the
+owner's approveSubtasks or rejectSubtasks.
+"""
+type AgentSubtasks {
+  "Every subtask, in creation order."
+  proposals: [SubtaskProposal!]!
+  "The wake the agent waits for; null when none is pending."
+  wake: PendingWake
+}
+
+"An agent's subtask, created or still to be."
+type SubtaskProposal {
+  "Its proposal id, what approveSubtasks and rejectSubtasks take."
+  id: ID!
+  title: String!
+  "DO, the one mode an agent's subtask takes."
+  mode: TaskMode!
+  state: ProposalState!
+  "The created task; null until the worker created it (or for a proposal rejected before, or one that failed)."
+  task: ID
+  "The proposals of the same task it waits for."
+  blockedBy: [ID!]!
+  "What happened to it once settled (done, wont_do, rejected, cancelled, waiting_on_you, blocked, not_created); null while not."
+  outcome: String
+  "Why a FAILED one could not be created; null otherwise."
+  failure: String
+}
+
+enum ProposalState {
+  "Waits for the owner's go."
+  PROPOSED
+  "Approved: rejectSubtasks still rejects it until its task is created."
+  APPROVED
+  REJECTED
+  "Could not be created: its create-task action was dead-lettered (or cancelled behind one that was)."
+  FAILED
+}
+
+"""
+A recorded "wake me when these are done": the agent's next run starts,
+with what happened to each, once every member is settled.
+"""
+type PendingWake {
+  id: ID!
+  "The proposals it waits for."
+  members: [ID!]!
+}
+
+"""
+How much of a cost is known: COMPLETE, every part; PARTIAL, a lower bound
+(a part unknown, or more to come); UNKNOWN, nothing (never $0).
+"""
+enum CostStatus {
+  COMPLETE
+  PARTIAL
+  UNKNOWN
+}
+
+"Token counters as the runners reported them, each summed on its own (runners count cached input and reasoning differently)."
+type Tokens {
+  input: Int64!
+  output: Int64!
+  cacheRead: Int64!
+  cacheWrite: Int64!
+  reasoning: Int64!
+}
+
+"""
+A task's cost: the sum of its runs' as their runners reported it (Claude
+Code's total_cost_usd, OpenCode's estimate), not what was billed; a runner
+that reports no cost (Codex) leaves its run UNKNOWN.
+"""
+type TaskCost {
+  status: CostStatus!
+  "The sum of the known costs in USD, a decimal string; null when none is known."
+  costUSD: String
+  tokens: Tokens!
+  "The task's older run streams left out (past the 100 read): when set, status is at most PARTIAL."
+  omittedRuns: Int!
+  "Each stream read, oldest first."
+  runs: [RunCost!]!
+}
+
+"A run stream's cost: the sum of its attempts'."
+type RunCost {
+  taskUid: String!
+  runName: String!
+  "The runner kind Lucarne gave (claude-code, codex, opencode); null before its first snapshot."
+  runner: String
+  "The stream ended: no more usage will come."
+  final: Boolean!
+  status: CostStatus!
+  costUSD: String
+  tokens: Tokens!
+  "Why it is not COMPLETE, in order: in-progress, no-usage-reported, cost-not-reported, events-dropped."
+  notes: [String!]!
+  attempts: [AttemptCost!]!
+  createdAt: Time!
+}
+
+"One attempt's (one pod's) cost."
+type AttemptCost {
+  id: String!
+  status: CostStatus!
+  costUSD: String
+  tokens: Tokens!
+  "Where the figures come from: session (the attempt's last running total), step (the sum of its steps), or empty for none."
+  source: String!
+}
+
+"The tasks related to a task, each list ordered by id."
+type Relations {
+  parents: [TaskSummary!]!
+  subtasks: [TaskSummary!]!
+  blockedBy: [TaskSummary!]!
+  blocking: [TaskSummary!]!
+  related: [TaskSummary!]!
+}
+
+type PullRequest {
+  repository: String!
+  number: Int!
+  url: String!
+  "The merge commit of a merged pull request, as Gordon recorded it at the merge; null before, and for one merged before Gordon recorded them."
+  mergeSha: String
+}
+
+"A Kelos run of a task: its current generation's state."
+type Run {
+  name: String!
+  family: String!
+  "The agent variant that ran it; null for a run without one."
+  agent: String
+  "submitting, active or finished."
+  state: String!
+  "The Kelos phase once observed (Succeeded, Failed, ...); null before."
+  phase: String
+  "Whether its family is one a restart command submits again: a run of a model working on the task or on its pull request."
+  restartable: Boolean!
+  generation: Int!
+  createdAt: Time!
+  updatedAt: Time!
+  "How its current generation ended; null before the observer saw it finish (or when its Task was gone first)."
+  end: RunEnd
+  "The name of its live (pending, running or unknown) pod while it is not finished; null without one, or when Gordon reads no pods or the read failed."
+  pod: String
+}
+
+"How a run generation ended, kept after Kelos deletes its Task."
+type RunEnd {
+  "The Kelos phase it finished in (Succeeded, Failed)."
+  phase: String!
+  "The Task's status message (the controller's reason); null when empty."
+  message: String
+  "The agent's final answer, its last 4096 bytes at most; null when it gave none."
+  response: String
+  "When its Task was created; null when unknown."
+  startedAt: Time
+  "When its Task completed; null when unknown."
+  completedAt: Time
+  "From startedAt to completedAt, in seconds; null when either is unknown."
+  durationSeconds: Int
+  "The head it ran on; null for a run on none."
+  headSha: String
+  "Its last attempt's container exit code, from its stored stream; null without one."
+  exitCode: Int
+  "Its last attempt's container reason (Completed, Error, OOMKilled, ...); null without one."
+  reason: String
+}
+
+"""
+A run's output as Gordon stored it from the run's pods, kept after Kelos
+deletes the run's Task. run, attempts and the events are the transcript
+contract (lucarne.transcript/v1) as JSON text, as read.
+"""
+type RunStream {
+  "The Kelos Task's UID: a retry or a new generation of a run is another stream."
+  taskUid: String!
+  runName: String!
+  "Lucarne's Run; null before its first snapshot."
+  run: String
+  "Lucarne's Attempt of each attempt, latest state, by attempt id."
+  attempts: [String!]!
+  "The events stored."
+  events: Int!
+  "The oldest events Gordon dropped past its caps."
+  dropped: Int!
+  "The events Lucarne had dropped before Gordon read them."
+  sourceDropped: Int!
+  "Why nothing more will come (run_finished, run_deleted, run_not_found, stream_closed); empty while the run is followed."
+  ended: String!
+  createdAt: Time!
+  updatedAt: Time!
+}
+
+type RunEventPage {
+  events: [RunEvent!]!
+  "Set on a full page: the after of the next one."
+  next: ID
+}
+
+"One stored event of a run stream."
+type RunEvent {
+  "Its position in the stream: positions grow in stream order."
+  pos: ID!
+  "Lucarne's event as JSON text."
+  event: String!
+}
+
+type TranscriptPage {
+  entries: [TranscriptEntry!]!
+  "Set on a full page: the after of the next one."
+  next: ID
+}
+
+"One transcript entry (the /v2/ transcript's fields)."
+type TranscriptEntry {
+  id: ID!
+  at: Time!
+  "vikunja, github or gordon."
+  source: String!
+  "task_created, owner_message, agent_reply, notice, comment, review_verdict, pr_event, run_event, subtask_event, step or command."
+  kind: String!
+  author: String!
+  "The check of the Gordon review the entry is (a review_verdict) or was posted in (an inline review comment), as its verdict line names it: review/pr-challenger. Null for any other entry, another bot's review, and an inline comment recorded before Gordon kept its review."
+  reviewer: String
+  "The kind's qualifier: a run or pull request event, a verdict, a command and its arguments, ask, fan-out, do or note for an owner_message sent with sendMessage, and for the notice of a command that did nothing its verdict and reason (refused no-open-pull-request, unchanged auto-merge-set)."
+  detail: String!
+  "Where it lives: a URL, a run's name, a subtask's id, or message/<id> for a sendMessage DO (the id retract takes)."
+  ref: String!
+  "HTML for source vikunja (an imported comment), Markdown for github; for gordon, the owner's Markdown for an owner_message (a sendMessage), the agent's Markdown for an agent_reply, a notice's Markdown (a refused command's sentence too, escaped; HTML for a notice recorded before notices were Markdown), the declared steps or the run's command line and log for kind step, empty otherwise."
+  body: String!
+  """
+  What deduplicates the entry; null for one recorded once. A command sent
+  with a mutation's key is command/task/<Gordon id>/web-<key>; the notice of
+  a command the worker refused takes that key and /refused.
+  """
+  key: String
+}
+
+type Inbox {
+  "Waiting on you, not awaiting approval."
+  waitingOnYou: [TaskSummary!]!
+  """
+  An agent's open subtask whose proposal waits for the owner's go,
+  whatever its status: it is in no other list.
+  """
+  awaitingApproval: [TaskSummary!]!
+  "In review, the pull request's head ready to merge, not awaiting approval."
+  readyToMerge: [TaskSummary!]!
+  "In review, the pull request's head not ready to merge yet, not awaiting approval."
+  review: [TaskSummary!]!
+  """
+  The agent pull requests of the readyToMerge tasks, what the inbox links
+  on their rows: an entry per task with any, in readyToMerge's order, each
+  task's highest number first.
+  """
+  readyToMergePullRequests: [TaskPullRequests!]!
+}
+
+"A task's agent pull requests."
+type TaskPullRequests {
+  "The task's id."
+  task: ID!
+  pullRequests: [PullRequest!]!
+}
+
+enum AccountLimitState {
+  "No run on the account succeeded or stopped at a limit in the last eight days (other failures do not count)."
+  UNKNOWN
+  "A run on the account succeeded or stopped at a limit in the last eight days; no limit stop is still in force."
+  CLEAR
+  "A limit stop still in force with no run succeeding on the account since: the account in use is limited, the owner is needed."
+  LIMITED
+  "Limit stops still in force, each followed by a run succeeding on the account: not the account in use now (switched, or the limit lifted); informational."
+  INACTIVE
+}
+
+type AccountLimit {
+  "The credential Secret: a runner's credential_secret (claude-oauth, codex-oauth), or one of its accounts' Secrets when it lists accounts (claude-oauth-primary)."
+  credential: String!
+  "The runner type using it: claude-code, codex."
+  runner: String!
+  state: AccountLimitState!
+  "The limit stops still in force, the most recent first: the latest of each limit type."
+  windows: [LimitWindow!]!
+  "The latest run on the account that succeeded in the last eight days; null for none."
+  lastSuccessAt: Time
+  """
+  What the account's provider says of its limit windows, read at most
+  every few minutes with the account's token; null when the deployment
+  gives Gordon no token for the account (or its runner has no probe).
+  """
+  usage: AccountUsage
+}
+
+"One resource of the GitHub App installation's rate limit, as GitHub last reported it."
+type GitHubRateLimit {
+  "GitHub's name for the budget: core (the REST API), graphql."
+  resource: String!
+  "The requests the budget allows per window."
+  limit: Int!
+  remaining: Int!
+  used: Int!
+  "When the window resets (remaining goes back to limit)."
+  resetsAt: Time!
+  "When the worker read it."
+  readAt: Time!
+}
+
+"An account's limit windows as its provider reported them."
+type AccountUsage {
+  state: UsageState!
+  "The subscription plan the provider named (ChatGPT: plus, pro); empty when it named none."
+  plan: String!
+  "The limit windows, the shortest first; empty for ERROR."
+  windows: [UsageWindow!]!
+  "When the provider was asked."
+  readAt: Time!
+  "For ERROR: why the token could not be read or the provider not asked; empty otherwise."
+  error: String!
+  """
+  The account in use: <account> of the one copy <credential>-<account>
+  (claude-oauth-primary, claude-oauth-secondary) holding the credential's
+  token; null when no copy or several hold it.
+  """
+  account: String
+}
+
+enum UsageState {
+  "Every window below 80% used."
+  OK
+  "The provider warns, or a window is at 80% used or more."
+  WARNING
+  "The provider refuses the account's requests: a window is used up."
+  LIMITED
+  "The token could not be read or the provider not asked."
+  ERROR
+}
+
+type UsageWindow {
+  "five_hour, weekly; empty for a window of another length."
+  type: String!
+  "The share of the window used, from 0 to 100."
+  usedPercent: Float!
+  "When the window resets; null when the provider did not say."
+  resetsAt: Time
+}
+
+type LimitWindow {
+  "The agent image's limit-type (five_hour, weekly); empty when it reported none."
+  type: String!
+  "When the run stopped at the limit."
+  stoppedAt: Time!
+  "When the limit resets: the reported time, else an hour after the stop (resetKnown false)."
+  resetsAt: Time!
+  resetKnown: Boolean!
+  "No run on the account succeeded since the stop."
+  active: Boolean!
+}
+
+type Board {
+  project: String
+  "One column per status, in TaskStatus order, without the tasks of needsApproval."
+  columns: [BoardColumn!]!
+  "The open tasks waiting for the owner's go (awaitingApproval), whatever their status."
+  needsApproval: BoardLane!
+  "The parent of each task of the columns and needsApproval that has one (the lowest id when it has several), ordered by task id."
+  parents: [BoardParent!]!
+}
+
+type BoardParent {
+  task: ID!
+  parent: TaskSummary!
+}
+
+"Tasks of the board outside the status columns."
+type BoardLane {
+  "Every task of the lane, of which tasks holds the most recently changed."
+  total: Int!
+  "The lane's 200 most recently changed tasks, most recent first: fewer than total when the lane holds more."
+  tasks: [TaskSummary!]!
+}
+
+type BoardColumn {
+  status: TaskStatus!
+  "Every task of the column, of which tasks holds the most recently changed."
+  total: Int!
+  "The column's 200 most recently changed tasks, most recent first: fewer than total when the column holds more."
+  tasks: [TaskSummary!]!
+}
+
+type TaskGraph {
+  task: TaskSummary!
+  "The task's subtasks, ordered by id."
+  subtasks: [TaskSummary!]!
+  "Each blocked-by relation between two of the subtasks."
+  edges: [GraphEdge!]!
+  "The last message (owner message, agent reply or comment) of each subtask that has one, ordered by task id."
+  lastMessages: [TaskMessage!]!
+  "How the scheduler runs the subtasks, read from the ledger."
+  schedule: ChainSchedule!
+}
+
+"A chain's subtasks as the scheduler sees them from the ledger, and its project's concurrency slots."
+type ChainSchedule {
+  "Whether the subtasks run side by side (the project's parallel_subtasks), else one at a time."
+  parallel: Boolean!
+  "Each subtask's state, ordered by task id."
+  nodes: [ScheduleNode!]!
+  slots: SlotUse!
+}
+
+type ScheduleNode {
+  task: ID!
+  state: ScheduleState!
+  "The subtasks not finished this one waits for (blocked-by), ordered by id."
+  waitingOn: [ID!]!
+  "The subtasks whose open pull requests change some of the same files as this one's, ordered by id: Gordon's merge when green merges them in the scheduler's order."
+  overlapsWith: [ID!]!
+}
+
+enum ScheduleState {
+  "Done or won't do."
+  FINISHED
+  "Started: queued, running, in review, ready to merge or waiting on the owner."
+  IN_FLIGHT
+  "Waits for a subtask not finished."
+  BLOCKED
+  "On a blocked-by cycle: none of its members can start until the owner breaks it."
+  CYCLE
+  "Free to start: the chain starts it in its turn (one at a time) or when a slot frees (parallel)."
+  READY
+  "An agent's subtask waiting for the owner's go (approveSubtasks): never started before it."
+  PROPOSED
+}
+
+"A project's concurrency slots and how many its runs take."
+type SlotUse {
+  "The project's concurrency slots; 0 is unbounded (a sequential chain ignores them)."
+  slots: Int!
+  "The project's runs not finished."
+  used: Int!
+}
+
+"A task's newest transcript entry of a message kind."
+type TaskMessage {
+  task: ID!
+  entry: TranscriptEntry!
+}
+
+type GraphEdge {
+  task: ID!
+  blockedBy: ID!
+}
+
+"What a new task may take in a configured project."
+type NewTaskProject {
+  project: String!
+  "The agent a task takes when it names none; null when the project has none."
+  defaultAgent: String
+  defaultMode: TaskMode!
+  "The effort a task of the default agent takes when it names none; null for the agent's own."
+  defaultEffort: String
+  "The modes a new task may take: DO, ASK when the project has an ask lane, and OPS when an ops target covers it (opsTargets)."
+  modes: [TaskMode!]!
+  "Whether a new task takes auto merge unless it turns it off: true when the trusted auto-merge label and its creator are configured."
+  defaultAutoMerge: Boolean!
+  "Every agent, by name."
+  agents: [NewTaskAgent!]!
+}
+
+"An agent a task may be assigned to."
+type NewTaskAgent {
+  name: String!
+  "The efforts the agent takes; empty when it takes none."
+  efforts: [String!]!
+}
+
+"The field a quick-add chip sets."
+enum QuickAddChipKind {
+  PROJECT
+  AGENT
+  MODE
+  FLAG
+  EFFORT
+  CORES
+  MEMORY
+  RELATION
+}
+
+"A token of a quick-add line: the field it sets, or why it sets none."
+type QuickAddChip {
+  kind: QuickAddChipKind!
+  "Where the token starts in the line, in UTF-16 code units (a JavaScript string's index)."
+  start: Int!
+  "Where it ends, exclusive."
+  end: Int!
+  "The token as written, sigil included."
+  text: String!
+  "What it sets, in its canonical spelling: a project or agent name, a mode (ask, do), a flag (local, manual-steps, auto-merge, no-auto-merge), an effort, or <kind>:<id> for a relation (parent, blocked, related); null when error is set."
+  value: String
+  "What to show beside the value: a related task's title; null otherwise."
+  detail: String
+  "Why the token sets nothing (an unknown value, a field set twice): the line cannot be saved until it is fixed or escaped. Null for a recognized token."
+  error: String
+}
+
+"A relation a quick-add line sets."
+type QuickAddRelation {
+  "PARENT, BLOCKED_BY or RELATED."
+  kind: RelationKind!
+  task: ID!
+  title: String!
+}
+
+"""
+A quick-add line as createTask would take it: title, the fields its
+tokens set and, for agent, mode and effort, the project's defaults where
+it sets none.
+"""
+type QuickAdd {
+  "The line parsed, as sent."
+  line: String!
+  "The line without its tokens, blanks collapsed."
+  title: String!
+  "The line's project, else the one given; null when neither is a configured project."
+  project: String
+  "Null without a project, or when the project has no default agent."
+  agent: String
+  "Null without a project."
+  mode: TaskMode
+  "Null for the agent's own effort."
+  effort: String
+  "The configured cores choice set by cores:<choice>; null when no choice is named."
+  cores: String
+  "The configured memory choice set by mem:<choice>; null when no choice is named."
+  memory: String
+  local: Boolean!
+  manualSteps: Boolean!
+  "Auto merge: on by default when the trusted auto-merge label and its creator are configured (newTaskOptions' defaultAutoMerge), off with *no-auto-merge; *auto-merge sets it explicitly."
+  autoMerge: Boolean!
+  relations: [QuickAddRelation!]!
+  "The line's tokens, in order."
+  chips: [QuickAddChip!]!
+  "Why the line cannot be saved besides its chips' errors (no project, no title)."
+  problems: [String!]!
+  "The line can be saved as parsed: no problem and no chip in error."
+  ok: Boolean!
+}
+
+"""
+A task attachment: copied by the import, or uploaded in the
+web app (uploadId the upload it was copied from, which a description written in the web
+app names as /api/uploads/<uploadId>). url is where its content is served (GET, the web app's session), null when the
+import did not store it: missing says why (too_large, not_found).
+"""
+type Attachment {
+  id: ID!
+  uploadId: ID
+  fileName: String!
+  contentType: String!
+  size: Int64!
+  createdAt: Time!
+  author: String!
+  url: String
+  missing: String
+}
