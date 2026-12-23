@@ -12,8 +12,8 @@ clients)"). `README.md` has its usage and keys.
 
   ```sh
   cargo fmt --check
-  cargo clippy --all-targets -- -D warnings
-  cargo test
+  cargo clippy --locked --all-targets -- -D warnings
+  cargo test --locked
   ```
 
 - Tests sit in a sibling `_test.rs` file (`foo.rs` -> `foo_test.rs`,

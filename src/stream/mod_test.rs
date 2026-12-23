@@ -244,14 +244,41 @@ async fn an_event_past_the_bound_ends_the_connection() {
 }
 
 #[tokio::test]
-async fn follow_ends_once_its_reader_is_gone() {
+async fn follow_never_connects_once_its_reader_is_gone() {
     let s = MockServer::start().await;
     Mock::given(path(EVENTS))
         .respond_with(sse(&format!("id: 5\nevent: entry\ndata: {ENTRY}\n\n")))
+        .expect(0)
         .mount(&s)
         .await;
     let (tx, rx) = mpsc::channel(1);
     drop(rx);
     let wait = |_| -> std::future::Ready<()> { panic!("no reconnection without a reader") };
     follow_with(client(&s.uri()), "151".into(), None, tx, wait).await;
+}
+
+/// The reader goes once it read Connecting: the follower is then inside
+/// the connection, whose next send (Open or the entry) fails, and ends
+/// there without reconnecting.
+#[tokio::test]
+async fn follow_ends_inside_a_connection_once_its_reader_is_gone() {
+    let s = MockServer::start().await;
+    Mock::given(path(EVENTS))
+        .respond_with(sse(&format!("id: 5\nevent: entry\ndata: {ENTRY}\n\n")))
+        .expect(1)
+        .mount(&s)
+        .await;
+    let (tx, mut rx) = mpsc::channel(1);
+    let wait = |_| -> std::future::Ready<()> { panic!("no reconnection without a reader") };
+    let reader = async move {
+        assert!(matches!(
+            rx.recv().await,
+            Some(Update::Status(Status::Connecting))
+        ));
+        drop(rx);
+    };
+    tokio::join!(
+        follow_with(client(&s.uri()), "151".into(), None, tx, wait),
+        reader
+    );
 }

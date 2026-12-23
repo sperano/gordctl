@@ -38,10 +38,7 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, client: Client) -> 
     let (mut app, fx) = App::new(host, ops::new_key);
     exec.run(fx);
     let mut keys = EventStream::new();
-    let mut refresh = tokio::time::interval_at(
-        tokio::time::Instant::now() + REFRESH_INTERVAL,
-        REFRESH_INTERVAL,
-    );
+    let mut refresh = refresh_clock();
     while !app.quit {
         terminal.draw(|f| ui::draw(f, &app))?;
         let fx = tokio::select! {
@@ -58,6 +55,18 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, client: Client) -> 
     }
     exec.stop_follow();
     Ok(())
+}
+
+/// The refresh clock: its first tick one interval from now, and the ticks
+/// missed while the process was stopped or the loop busy skipped, not
+/// fired at once (each would start its own reads).
+fn refresh_clock() -> tokio::time::Interval {
+    let mut clock = tokio::time::interval_at(
+        tokio::time::Instant::now() + REFRESH_INTERVAL,
+        REFRESH_INTERVAL,
+    );
+    clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    clock
 }
 
 /// Carries out effects, each in a task of its own that answers a Msg.
@@ -102,19 +111,18 @@ impl Executor {
                     self.tx.clone(),
                 )));
             }
-            Effect::LoadInbox => self.answer(async move { Msg::Inbox(ops::inbox(&c).await) }),
-            Effect::LoadBoard(p) => self.answer(async move {
-                let r = ops::board(&c, p.as_deref()).await;
-                Msg::Board(p, r)
-            }),
+            Effect::LoadInbox(n) => self.answer(async move { Msg::Inbox(n, ops::inbox(&c).await) }),
+            Effect::LoadBoard(p, n) => {
+                self.answer(async move { Msg::Board(n, ops::board(&c, p.as_deref()).await) })
+            }
             Effect::LoadProjects => {
                 self.answer(async move { Msg::Projects(ops::projects(&c).await) });
             }
             Effect::LoadChatProjects => {
                 self.answer(async move { Msg::ChatProjects(ops::chat_projects(&c).await) });
             }
-            Effect::OpenChat(chat) => {
-                self.answer(async move { Msg::ChatOpened(open_chat(&c, &chat).await) });
+            Effect::OpenChat(chat, n) => {
+                self.answer(async move { Msg::ChatOpened(n, open_chat(&c, &chat).await) });
             }
             Effect::LoadTask { id, generation } => {
                 self.answer(async move { Msg::Task(generation, ops::task(&c, &id).await) });

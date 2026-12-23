@@ -92,18 +92,75 @@ fn long_text_is_clipped() {
     assert!(got.text.ends_with('…'));
 }
 
+#[test]
+fn tool_calls_read_their_structured_input() {
+    let call = |input| json!({"kind": "tool_call", "toolCall": {"callId": "1", "name": "T", "input": input}});
+    assert_eq!(
+        line(&call(
+            json!({"description": "d", "command": "go test\nmore"})
+        )),
+        l(Kind::Tool, "▸ T: go test")
+    );
+    assert_eq!(
+        line(&call(json!({"file_path": "/a.go", "path": "/b"}))),
+        l(Kind::Tool, "▸ T: /a.go")
+    );
+    assert_eq!(
+        line(&call(json!({"path": "src"}))),
+        l(Kind::Tool, "▸ T: src")
+    );
+    assert_eq!(
+        line(&call(json!({"pattern": "fn main"}))),
+        l(Kind::Tool, "▸ T: fn main")
+    );
+    assert_eq!(
+        line(&call(json!({"url": "https://x"}))),
+        l(Kind::Tool, "▸ T: https://x")
+    );
+    assert_eq!(
+        line(&call(json!({"command": "", "limit": 3}))),
+        l(Kind::Tool, "▸ T")
+    );
+    let both = json!({"kind": "tool_call", "toolCall": {"callId": "1", "name": "T", "inputText": "raw", "input": {"command": "c"}}});
+    assert_eq!(line(&both), l(Kind::Tool, "▸ T: raw"));
+}
+
 /// Every event of a golden Lucarne transcript (copied from Gordon's
-/// web/src/run/dev/goldens) reads, and the
-/// session's assistant text is among the lines.
+/// web/src/run/dev/goldens) reads to the line the pane shows.
 #[test]
 fn golden_transcripts_read() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/lucarne");
     let b = std::fs::read(dir.join("claude-session-basic.golden.json")).unwrap();
     let events: Vec<serde_json::Value> = serde_json::from_slice(&b).unwrap();
-    let lines: Vec<Line> = events.iter().filter_map(line).collect();
-    assert!(lines.iter().any(|l| l.kind == Kind::Assistant), "{lines:?}");
-    assert!(
-        lines.iter().any(|l| l.text == "· setup started"),
-        "{lines:?}"
-    );
+    let lines: Vec<Option<Line>> = events.iter().map(line).collect();
+    let want = [
+        l(Kind::Lifecycle, "· setup started"),
+        l(Kind::Other, "Cloning into '/workspace/repo'..."),
+        l(Kind::Lifecycle, "· setup completed"),
+        l(Kind::Lifecycle, "· session started: claude-opus-5-5"),
+        l(
+            Kind::Reasoning,
+            "The test expects the greeting to name the world; check greet.go first.",
+        ),
+        l(Kind::Assistant, "I'll look at the greeting first."),
+        l(Kind::Tool, "▸ Read: /workspace/repo/greet.go"),
+        l(Kind::Result, "◂ ok: 1\tpackage widget"),
+        l(Kind::Tool, "▸ Edit: /workspace/repo/greet.go"),
+        l(
+            Kind::Result,
+            "◂ ok: The file /workspace/repo/greet.go has been updated successfully.",
+        ),
+        l(Kind::Tool, "✎ update /workspace/repo/greet.go"),
+        l(Kind::Tool, "▸ Bash: go test ./..."),
+        l(Kind::Result, "◂ ok: ok  \texample.com/widget\t0.004s"),
+        l(
+            Kind::Assistant,
+            "The greeting now reads \"Hello, world\" and the tests pass.",
+        ),
+        l(Kind::Lifecycle, "Σ message: 5 in, 19 out"),
+        l(Kind::Lifecycle, "· session completed: end_turn"),
+        l(Kind::Lifecycle, "Σ session: 18 in, 202 out, $0.4182"),
+        l(Kind::Lifecycle, "· kelos outputs"),
+    ];
+    assert_eq!(lines, want);
 }

@@ -37,12 +37,15 @@ fn inbox_lists_its_sections_and_the_tab_bar_names_the_host() {
     let mut a = app();
     let mut b = summary("12", "Fix the board");
     b.status = "REVIEW".into();
-    a.update(Msg::Inbox(Ok(Inbox {
-        waiting_on_you: vec![summary("11", "Rust TUI")],
-        awaiting_approval: vec![],
-        ready_to_merge: vec![],
-        review: vec![b],
-    })));
+    a.update(Msg::Inbox(
+        1,
+        Ok(Inbox {
+            waiting_on_you: vec![summary("11", "Rust TUI")],
+            awaiting_approval: vec![],
+            ready_to_merge: vec![],
+            review: vec![b],
+        }),
+    ));
     let rows = screen(&a);
     assert!(
         rows[0] == " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats",
@@ -65,9 +68,12 @@ fn inbox_lists_its_sections_and_the_tab_bar_names_the_host() {
 #[test]
 fn an_empty_list_says_so_and_an_error_shows_in_the_status_line() {
     let mut a = app();
-    a.update(Msg::Inbox(Err(ApiError::Unauthorized(
-        "missing, invalid, expired or revoked API token".into(),
-    ))));
+    a.update(Msg::Inbox(
+        1,
+        Err(ApiError::Unauthorized(
+            "missing, invalid, expired or revoked API token".into(),
+        )),
+    ));
     let rows = screen(&a);
     assert!(has(&rows, "Nothing here."));
     let last = &rows[HEIGHT as usize - 1];
@@ -202,6 +208,18 @@ fn the_reply_box_names_its_mode() {
     assert!(rows[HEIGHT as usize - 1].starts_with("Enter send · Tab mode"));
     a.task.as_mut().unwrap().compose.as_mut().unwrap().sending = true;
     assert!(has(&screen(&a), " ask · sending… (Tab: mode) "));
+}
+
+#[test]
+fn a_long_reply_shows_its_newest_rows_and_the_cursor() {
+    let mut a = on_task(&["ASK"]);
+    let t = a.task.as_mut().unwrap();
+    t.open_compose("k".into());
+    let first = "first ".to_string() + &"word ".repeat(200);
+    t.compose.as_mut().unwrap().text = first + "newest";
+    let rows = screen(&a);
+    assert!(has(&rows, "newest▏"), "{rows:#?}");
+    assert!(!has(&rows, "first"), "{rows:#?}");
 }
 
 #[test]

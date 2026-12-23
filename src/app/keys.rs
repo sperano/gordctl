@@ -85,7 +85,7 @@ impl App {
             .cast_unsigned();
         b.project = to.checked_sub(1).map(|i| b.projects[i].clone());
         b.rows = super::rows::Rows::default();
-        vec![Effect::LoadBoard(b.project.clone())]
+        vec![self.load_board()]
     }
 
     fn chats_key(&mut self, code: KeyCode) -> Vec<Effect> {
@@ -100,7 +100,7 @@ impl App {
                     None => Chat::Global,
                     Some(i) => Chat::Project(c.projects[i].clone()),
                 };
-                return vec![Effect::OpenChat(chat)];
+                return vec![self.open_chat(chat)];
             }
             _ => {}
         }
@@ -156,7 +156,7 @@ impl App {
             KeyCode::Backspace => {
                 c.text.pop();
             }
-            KeyCode::Char(ch) => c.text.push(ch),
+            KeyCode::Char(ch) if types_text(k.modifiers) => c.text.push(ch),
             _ => {}
         }
         vec![]
@@ -194,6 +194,14 @@ impl App {
             text,
         }]
     }
+}
+
+/// Whether a character typed with modifiers is text: a Ctrl or an Alt
+/// chord is not, but both together are AltGr, which types characters
+/// ('@' on many layouts).
+fn types_text(m: KeyModifiers) -> bool {
+    let chord = m & (KeyModifiers::CONTROL | KeyModifiers::ALT);
+    chord.is_empty() || chord == KeyModifiers::CONTROL | KeyModifiers::ALT
 }
 
 fn page() -> isize {

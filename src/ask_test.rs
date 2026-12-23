@@ -62,6 +62,15 @@ fn a_rewritten_draft_prints_whole_on_a_new_line() {
 }
 
 #[test]
+fn an_emptied_draft_growing_back_is_not_printed_again() {
+    let mut w = watcher();
+    w.on(ev("owner_message", "why?", MESSAGE_KEY));
+    assert_eq!(w.on(draft("ask/s/1", "abc")), vec![print("abc")]);
+    assert!(w.on(draft("ask/s/1", "")).is_empty());
+    assert_eq!(w.on(draft("ask/s/1", "abcd")), vec![print("d")]);
+}
+
+#[test]
 fn a_reply_without_drafts_prints_whole() {
     let mut w = watcher();
     w.on(ev("owner_message", "why?", MESSAGE_KEY));
@@ -101,11 +110,14 @@ fn a_refusal_or_a_stopped_stream_fails() {
 const EVENTS: &str = "/api/tasks/151/events";
 
 /// s answers task 151 (modes) and stores its asks.
-async fn serve_task(s: &MockServer, modes: &[&str]) {
+/// Serves task 151 with modes, expecting the ask "why?" sent to it sends
+/// times (checked when s drops).
+async fn serve_task(s: &MockServer, modes: &[&str], sends: u64) {
     let receipt = json!({"sendMessage": {"task": "151", "command": "ask", "duplicate": false}});
     let send = json!({"variables": {"id": "151", "key": "k", "mode": "ASK", "text": "why?"}});
     Mock::given(body_partial_json(send))
         .respond_with(data(&receipt))
+        .expect(sends)
         .mount(s)
         .await;
     let task = task_json("151", modes, &[("7", "hi")], None);
@@ -136,7 +148,7 @@ async fn run(s: &MockServer, target: Target, timeout: Duration) -> (Result<(), A
 #[tokio::test]
 async fn ask_prints_the_reply_as_it_streams() {
     let s = MockServer::start().await;
-    serve_task(&s, &["DO", "ASK"]).await;
+    serve_task(&s, &["DO", "ASK"], 1).await;
     let body = [
         entry_event("8", "owner_message", "why?", MESSAGE_KEY),
         draft_event("Be"),
@@ -158,7 +170,7 @@ async fn ask_prints_the_reply_as_it_streams() {
 #[tokio::test]
 async fn ask_names_gordons_refusal() {
     let s = MockServer::start().await;
-    serve_task(&s, &["ASK"]).await;
+    serve_task(&s, &["ASK"], 1).await;
     let body = entry_event(
         "8",
         "notice",
@@ -177,7 +189,7 @@ async fn ask_names_gordons_refusal() {
 #[tokio::test]
 async fn ask_refuses_a_task_that_takes_none_or_does_not_exist() {
     let s = MockServer::start().await;
-    serve_task(&s, &["DO", "NOTE"]).await;
+    serve_task(&s, &["DO", "NOTE"], 0).await;
     let (r, _) = run(&s, Target::Task("151".into()), DEFAULT_TIMEOUT).await;
     assert_eq!(
         r,
@@ -187,7 +199,7 @@ async fn ask_refuses_a_task_that_takes_none_or_does_not_exist() {
         })
     );
     let s = MockServer::start().await;
-    serve_task(&s, &[]).await;
+    serve_task(&s, &[], 0).await;
     let (r, _) = run(&s, Target::Task("151".into()), DEFAULT_TIMEOUT).await;
     assert_eq!(
         r,
@@ -206,9 +218,9 @@ async fn ask_refuses_a_task_that_takes_none_or_does_not_exist() {
 }
 
 #[tokio::test]
-async fn ask_of_a_chat_asks_its_task_and_a_stream_gone_fails() {
+async fn ask_of_a_chat_sends_to_its_task_and_a_stream_gone_fails() {
     let s = MockServer::start().await;
-    serve_task(&s, &["ASK"]).await;
+    serve_task(&s, &["ASK"], 2).await;
     let chat = json!({"openProjectChat": {"id": "151", "project": "gordon", "session": "ask-gordon", "variant": "claude-opus"}});
     Mock::given(body_partial_json(
         json!({"variables": {"project": "gordon"}}),
@@ -244,7 +256,7 @@ async fn ask_of_a_chat_asks_its_task_and_a_stream_gone_fails() {
 #[tokio::test]
 async fn ask_gives_up_after_its_timeout() {
     let s = MockServer::start().await;
-    serve_task(&s, &["ASK"]).await;
+    serve_task(&s, &["ASK"], 1).await;
     Mock::given(path(EVENTS))
         .respond_with(sse("").set_delay(Duration::from_secs(3600)))
         .mount(&s)

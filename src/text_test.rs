@@ -17,6 +17,13 @@ fn html_without_a_closing_bracket_keeps_the_rest() {
 }
 
 #[test]
+fn a_bare_less_than_is_text_not_a_tag() {
+    assert_eq!(html_to_text("if x < 3 and y > 2"), "if x < 3 and y > 2");
+    assert_eq!(html_to_text("<p>a <3 b</p><!-- c -->d"), "a <3 b\nd");
+    assert_eq!(html_to_text("tail <"), "tail <");
+}
+
+#[test]
 fn short_time_keeps_the_minute() {
     assert_eq!(
         short_time("2026-12-08T00:12:42.833524Z"),

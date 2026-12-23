@@ -11,6 +11,11 @@ pub fn html_to_text(html: &str) -> String {
     while let Some(start) = rest.find('<') {
         out.push_str(&rest[..start]);
         let after = &rest[start + 1..];
+        if !opens_tag(after) {
+            out.push('<');
+            rest = after;
+            continue;
+        }
         let Some(end) = after.find('>').filter(|e| *e <= MAX_TAG_CHARS) else {
             out.push_str(&rest[start..]);
             rest = "";
@@ -33,6 +38,15 @@ pub fn html_to_text(html: &str) -> String {
     }
     out.push_str(rest);
     decode_entities(out.trim())
+}
+
+/// Whether the text after a '<' starts a tag (`<p`, `</p`, `<!--`, `<?`),
+/// not a bare '<' of the text ("x < 3").
+fn opens_tag(after: &str) -> bool {
+    after
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?'))
 }
 
 fn decode_entities(s: &str) -> String {

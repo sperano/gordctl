@@ -8,6 +8,10 @@ use serde_json::Value;
 /// The longest text kept of one event: a pane line, not the whole output.
 pub const MAX_LINE_CHARS: usize = 400;
 
+/// The fields of a tool call's structured `input`, in the order the line
+/// prefers them, that say what the call works on.
+const INPUT_SUMMARY_FIELDS: [&str; 5] = ["command", "file_path", "path", "pattern", "url"];
+
 /// What a run line is, for its style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -74,7 +78,8 @@ fn message(m: &Value) -> Option<(Kind, String)> {
 
 fn tool_call(t: &Value) -> String {
     let name = str_of(t, "name");
-    let what = [str_of(t, "title"), str_of(t, "inputText")]
+    let input = t.get("input").map_or("", input_summary);
+    let what = [str_of(t, "title"), str_of(t, "inputText"), input]
         .into_iter()
         .find(|s| !s.is_empty())
         .map(first_line);
@@ -82,6 +87,16 @@ fn tool_call(t: &Value) -> String {
         Some(w) => format!("▸ {name}: {w}"),
         None => format!("▸ {name}"),
     }
+}
+
+/// The first of `INPUT_SUMMARY_FIELDS` a tool call's `input` carries as
+/// text, empty when it has none.
+fn input_summary(input: &Value) -> &str {
+    INPUT_SUMMARY_FIELDS
+        .iter()
+        .map(|f| str_of(input, f))
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
 }
 
 fn tool_result(r: &Value) -> (Kind, String) {

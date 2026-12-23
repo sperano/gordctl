@@ -16,15 +16,15 @@ fn inbox() -> Inbox {
 fn starts_on_the_inbox_reading_it() {
     let (a, fx) = App::new("h".into(), fixed_key);
     assert_eq!(a.screen, Screen::Inbox);
-    assert_eq!(fx, vec![Effect::LoadInbox]);
+    assert_eq!(fx, vec![Effect::LoadInbox(1)]);
 }
 
 #[test]
 fn answers_fill_the_lists_and_errors_are_told() {
     let mut a = app();
-    a.update(Msg::Inbox(Ok(inbox())));
+    a.update(Msg::Inbox(1, Ok(inbox())));
     assert_eq!(a.inbox.task().map(|t| t.id.as_str()), Some("1"));
-    a.update(Msg::Inbox(Err(ApiError::Unavailable("busy".into()))));
+    a.update(Msg::Inbox(1, Err(ApiError::Unavailable("busy".into()))));
     assert_eq!(a.status, "Gordon is unavailable: busy");
     assert_eq!(
         a.inbox.task().map(|t| t.id.as_str()),
@@ -38,25 +38,59 @@ fn answers_fill_the_lists_and_errors_are_told() {
     assert_eq!((a.chats.projects.len(), a.chats.selected), (1, 1));
 }
 
-#[test]
-fn a_board_for_another_project_than_shown_is_dropped() {
-    let mut a = app();
-    let board = Board {
-        project: Some("other".into()),
+fn board(id: &str) -> Board {
+    Board {
+        project: None,
         columns: vec![BoardColumn {
             status: "BACKLOG".into(),
             total: 1,
-            tasks: vec![summary("5", "e")],
+            tasks: vec![summary(id, "e")],
         }],
         needs_approval: BoardLane {
             total: 0,
             tasks: vec![],
         },
-    };
-    a.update(Msg::Board(Some("other".into()), Ok(board.clone())));
-    assert!(a.board.rows.rows.is_empty());
-    a.update(Msg::Board(None, Ok(board)));
+    }
+}
+
+#[test]
+fn an_older_board_read_answering_late_is_dropped() {
+    let mut a = app();
+    a.screen = Screen::Board;
+    a.update(Msg::Refresh);
+    assert_eq!(
+        a.update(Msg::Refresh),
+        vec![Effect::LoadProjects, Effect::LoadBoard(None, 3)]
+    );
+    a.update(Msg::Board(3, Ok(board("5"))));
+    a.update(Msg::Board(2, Ok(board("6"))));
     assert_eq!(a.board.rows.task().map(|t| t.id.as_str()), Some("5"));
+    a.update(Msg::Board(2, Err(ApiError::Unavailable("busy".into()))));
+    assert_eq!(a.status, "", "a superseded read's error is not told");
+}
+
+#[test]
+fn a_board_read_before_the_project_changed_is_dropped() {
+    let mut a = app();
+    a.screen = Screen::Board;
+    a.update(Msg::Refresh);
+    a.board.project = Some("gordon".into());
+    a.update(Msg::Refresh);
+    a.update(Msg::Board(2, Ok(board("6"))));
+    assert!(a.board.rows.rows.is_empty());
+}
+
+#[test]
+fn an_older_inbox_read_answering_late_is_dropped() {
+    let mut a = app();
+    assert_eq!(a.update(Msg::Refresh), vec![Effect::LoadInbox(2)]);
+    a.update(Msg::Inbox(2, Ok(inbox())));
+    let mut older = inbox();
+    older.waiting_on_you = vec![summary("9", "old")];
+    a.update(Msg::Inbox(1, Ok(older)));
+    assert_eq!(a.inbox.task().map(|t| t.id.as_str()), Some("1"));
+    a.update(Msg::Inbox(1, Err(ApiError::Unavailable("busy".into()))));
+    assert_eq!(a.status, "", "a superseded read's error is not told");
 }
 
 #[test]
@@ -161,11 +195,11 @@ fn stream_updates_reach_the_page() {
 fn leaving_the_task_stops_its_stream() {
     let mut a = on_task(&["ASK"]);
     let fx = a.show(Screen::Inbox);
-    assert_eq!(fx, vec![Effect::StopFollow, Effect::LoadInbox]);
+    assert_eq!(fx, vec![Effect::StopFollow, Effect::LoadInbox(2)]);
     assert!(a.task.is_none());
     assert_eq!(
         a.show(Screen::Board),
-        vec![Effect::LoadProjects, Effect::LoadBoard(None)]
+        vec![Effect::LoadProjects, Effect::LoadBoard(None, 3)]
     );
     assert_eq!(a.show(Screen::Chats), vec![Effect::LoadChatProjects]);
 }
@@ -174,7 +208,8 @@ fn leaving_the_task_stops_its_stream() {
 fn a_chat_opened_opens_its_task() {
     let mut a = app();
     a.screen = Screen::Chats;
-    let fx = a.update(Msg::ChatOpened(Ok("900".into())));
+    assert_eq!(a.open_chat(Chat::Global), Effect::OpenChat(Chat::Global, 2));
+    let fx = a.update(Msg::ChatOpened(2, Ok("900".into())));
     assert_eq!(
         fx,
         vec![
@@ -186,23 +221,48 @@ fn a_chat_opened_opens_its_task() {
         ]
     );
     assert_eq!(a.back, Screen::Chats);
-    a.update(Msg::ChatOpened(Err(ApiError::GraphQL(vec![
-        "project not configured".into(),
-    ]))));
+    a.show(Screen::Chats);
+    a.open_chat(Chat::Global);
+    a.update(Msg::ChatOpened(
+        3,
+        Err(ApiError::GraphQL(vec!["project not configured".into()])),
+    ));
     assert_eq!(a.status, "project not configured");
+}
+
+#[test]
+fn a_chat_answering_after_its_screen_was_left_is_dropped() {
+    let mut a = app();
+    a.show(Screen::Chats);
+    a.open_chat(Chat::Global);
+    a.show(Screen::Inbox);
+    a.show(Screen::Chats);
+    assert!(a.update(Msg::ChatOpened(2, Ok("900".into()))).is_empty());
+    assert_eq!((a.screen, a.task.is_none()), (Screen::Chats, true));
+}
+
+#[test]
+fn only_the_newest_chat_asked_for_opens() {
+    let mut a = app();
+    a.show(Screen::Chats);
+    a.open_chat(Chat::Global);
+    a.open_chat(Chat::Project("gordon".into()));
+    assert!(a.update(Msg::ChatOpened(2, Ok("900".into()))).is_empty());
+    a.update(Msg::ChatOpened(3, Ok("901".into())));
+    assert_eq!(a.task.as_ref().map(|t| t.id.as_str()), Some("901"));
 }
 
 #[test]
 fn refresh_reads_only_the_lists_shown() {
     let mut a = app();
-    assert_eq!(a.update(Msg::Refresh), vec![Effect::LoadInbox]);
+    assert_eq!(a.update(Msg::Refresh), vec![Effect::LoadInbox(2)]);
     a.screen = Screen::Board;
     a.board.project = Some("gordon".into());
     assert_eq!(
         a.update(Msg::Refresh),
         vec![
             Effect::LoadProjects,
-            Effect::LoadBoard(Some("gordon".into()))
+            Effect::LoadBoard(Some("gordon".into()), 3)
         ]
     );
     a.screen = Screen::Chats;

@@ -31,15 +31,21 @@ fn number_keys_switch_screens_and_r_reloads() {
     let mut a = app();
     assert_eq!(
         press(&mut a, KeyCode::Char('2')),
-        vec![Effect::LoadProjects, Effect::LoadBoard(None)]
+        vec![Effect::LoadProjects, Effect::LoadBoard(None, 2)]
     );
     assert_eq!(a.screen, Screen::Board);
     assert_eq!(
         press(&mut a, KeyCode::Char('3')),
         vec![Effect::LoadChatProjects]
     );
-    assert_eq!(press(&mut a, KeyCode::Char('i')), vec![Effect::LoadInbox]);
-    assert_eq!(press(&mut a, KeyCode::Char('r')), vec![Effect::LoadInbox]);
+    assert_eq!(
+        press(&mut a, KeyCode::Char('i')),
+        vec![Effect::LoadInbox(3)]
+    );
+    assert_eq!(
+        press(&mut a, KeyCode::Char('r')),
+        vec![Effect::LoadInbox(4)]
+    );
 }
 
 #[test]
@@ -51,7 +57,7 @@ fn enter_opens_the_selected_task() {
         ready_to_merge: vec![],
         review: vec![],
     };
-    a.update(Msg::Inbox(Ok(inbox)));
+    a.update(Msg::Inbox(1, Ok(inbox)));
     press(&mut a, KeyCode::Char('j'));
     let fx = press(&mut a, KeyCode::Enter);
     assert_eq!(
@@ -77,19 +83,19 @@ fn brackets_cycle_the_boards_project_through_every_project() {
     a.board.projects = vec!["gordon".into(), "puckdb".into()];
     assert_eq!(
         press(&mut a, KeyCode::Char(']')),
-        vec![Effect::LoadBoard(Some("gordon".into()))]
+        vec![Effect::LoadBoard(Some("gordon".into()), 3)]
     );
     assert_eq!(
         press(&mut a, KeyCode::Char(']')),
-        vec![Effect::LoadBoard(Some("puckdb".into()))]
+        vec![Effect::LoadBoard(Some("puckdb".into()), 4)]
     );
     assert_eq!(
         press(&mut a, KeyCode::Char(']')),
-        vec![Effect::LoadBoard(None)]
+        vec![Effect::LoadBoard(None, 5)]
     );
     assert_eq!(
         press(&mut a, KeyCode::Char('[')),
-        vec![Effect::LoadBoard(Some("puckdb".into()))]
+        vec![Effect::LoadBoard(Some("puckdb".into()), 6)]
     );
     assert!(
         press(&mut app(), KeyCode::Char(']')).is_empty(),
@@ -104,13 +110,13 @@ fn chats_open_the_global_chat_or_a_projects() {
     a.chats.projects = vec!["gordon".into()];
     assert_eq!(
         press(&mut a, KeyCode::Enter),
-        vec![Effect::OpenChat(Chat::Global)]
+        vec![Effect::OpenChat(Chat::Global, 2)]
     );
     press(&mut a, KeyCode::Down);
     press(&mut a, KeyCode::Down);
     assert_eq!(
         press(&mut a, KeyCode::Enter),
-        vec![Effect::OpenChat(Chat::Project("gordon".into()))]
+        vec![Effect::OpenChat(Chat::Project("gordon".into()), 3)]
     );
     press(&mut a, KeyCode::Up);
     press(&mut a, KeyCode::Up);
@@ -153,7 +159,7 @@ fn task_keys_scroll_the_focused_pane_and_esc_goes_back() {
     assert_eq!(a.task.as_ref().unwrap().run_scroll, 0);
     assert_eq!(
         press(&mut a, KeyCode::Esc),
-        vec![Effect::StopFollow, Effect::LoadInbox]
+        vec![Effect::StopFollow, Effect::LoadInbox(2)]
     );
     assert_eq!(a.screen, Screen::Inbox);
 }
@@ -254,6 +260,21 @@ fn tab_changes_the_mode_and_esc_closes_the_box() {
     press(&mut a, KeyCode::Esc);
     assert_eq!(a.task.as_ref().unwrap().compose, None);
     assert_eq!(a.screen, Screen::Task, "esc closed the box, not the page");
+}
+
+#[test]
+fn ctrl_and_alt_chords_type_nothing_but_shift_and_altgr_do() {
+    let mut a = on_task(&["ASK"]);
+    press(&mut a, KeyCode::Char('a'));
+    a.key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+    a.key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::ALT));
+    a.key(KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT));
+    a.key(KeyEvent::new(
+        KeyCode::Char('@'),
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    ));
+    let text = &a.task.as_ref().unwrap().compose.as_ref().unwrap().text;
+    assert_eq!(text, "A@");
 }
 
 #[test]

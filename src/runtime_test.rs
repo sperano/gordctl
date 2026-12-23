@@ -40,7 +40,7 @@ async fn reads_answer_their_message() {
 }
 
 #[tokio::test]
-async fn a_board_answer_names_its_project() {
+async fn a_board_answer_carries_its_read_number() {
     let s = MockServer::start().await;
     let board = json!({"board": {"project": "gordon", "columns": [], "needsApproval": {"total": 0, "tasks": []}}});
     Mock::given(body_partial_json(
@@ -50,8 +50,10 @@ async fn a_board_answer_names_its_project() {
     .mount(&s)
     .await;
     let (mut e, mut rx) = exec(&s);
-    e.run(vec![Effect::LoadBoard(Some("gordon".into()))]);
-    assert!(matches!(rx.recv().await, Some(Msg::Board(Some(p), Ok(_))) if p == "gordon"));
+    e.run(vec![Effect::LoadBoard(Some("gordon".into()), 7)]);
+    assert!(
+        matches!(rx.recv().await, Some(Msg::Board(7, Ok(b))) if b.project.as_deref() == Some("gordon"))
+    );
 }
 
 #[tokio::test]
@@ -71,10 +73,10 @@ async fn chats_open_by_their_kind() {
     .mount(&s)
     .await;
     let (mut e, mut rx) = exec(&s);
-    e.run(vec![Effect::OpenChat(Chat::Global)]);
-    assert!(matches!(rx.recv().await, Some(Msg::ChatOpened(Ok(id))) if id == "900"));
-    e.run(vec![Effect::OpenChat(Chat::Project("gordon".into()))]);
-    assert!(matches!(rx.recv().await, Some(Msg::ChatOpened(Ok(id))) if id == "901"));
+    e.run(vec![Effect::OpenChat(Chat::Global, 1)]);
+    assert!(matches!(rx.recv().await, Some(Msg::ChatOpened(1, Ok(id))) if id == "900"));
+    e.run(vec![Effect::OpenChat(Chat::Project("gordon".into()), 2)]);
+    assert!(matches!(rx.recv().await, Some(Msg::ChatOpened(2, Ok(id))) if id == "901"));
 }
 
 #[tokio::test]
@@ -177,4 +179,15 @@ async fn stop_follow_and_a_new_follow_abort_the_stream_followed() {
         matches!(closed, Ok(None)),
         "the replaced stream was not aborted"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_refresh_clock_skips_the_ticks_it_missed() {
+    const MISSED: u32 = 5;
+    let mut clock = refresh_clock();
+    tokio::time::advance(REFRESH_INTERVAL * MISSED).await;
+    clock.tick().await;
+    let late = tokio::time::Instant::now();
+    clock.tick().await;
+    assert_eq!(late.elapsed(), REFRESH_INTERVAL, "no burst of missed ticks");
 }

@@ -155,8 +155,13 @@ impl TokenSource<'_> {
         }
         let default = self.config_dir.map(|d| d.join(DEFAULT_TOKEN_FILE));
         match default {
-            Some(p) if p.exists() => read_token(&p),
-            Some(p) => Err(ConfigError::NoToken(p.display().to_string())),
+            Some(p) => match std::fs::read_to_string(&p) {
+                Ok(raw) => Token::parse(&raw),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    Err(ConfigError::NoToken(p.display().to_string()))
+                }
+                Err(e) => Err(file_error(&p, &e)),
+            },
             None => Err(ConfigError::NoToken(format!(
                 "~/.config/{DEFAULT_TOKEN_FILE}"
             ))),
@@ -165,18 +170,23 @@ impl TokenSource<'_> {
 }
 
 fn read_token(path: &Path) -> Result<Token, ConfigError> {
-    let raw = std::fs::read_to_string(path).map_err(|e| ConfigError::TokenFile {
-        path: path.display().to_string(),
-        reason: e.to_string(),
-    })?;
+    let raw = std::fs::read_to_string(path).map_err(|e| file_error(path, &e))?;
     Token::parse(&raw)
 }
 
+fn file_error(path: &Path, e: &std::io::Error) -> ConfigError {
+    ConfigError::TokenFile {
+        path: path.display().to_string(),
+        reason: e.to_string(),
+    }
+}
+
 /// The user's configuration directory: `$XDG_CONFIG_HOME`, else
-/// `$HOME/.config`.
+/// `$HOME/.config`. A relative `$XDG_CONFIG_HOME` is ignored, as the XDG
+/// base directory specification says.
 pub fn config_dir(xdg: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
     match (
-        xdg.filter(|x| !x.is_empty()),
+        xdg.filter(|x| Path::new(x).is_absolute()),
         home.filter(|h| !h.is_empty()),
     ) {
         (Some(x), _) => Some(PathBuf::from(x)),

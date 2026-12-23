@@ -65,8 +65,8 @@ the same task at the same moment may be printed instead.
 
 ```sh
 cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
 ```
 
 The tests use an in-process fake server (`wiremock`), never a live

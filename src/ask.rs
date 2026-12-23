@@ -122,7 +122,12 @@ impl Watcher {
 
     /// The text of body not printed yet; a body that no longer extends
     /// what was printed (a rewritten draft) is printed whole, on a new line.
+    /// An empty body prints nothing and keeps what was printed, so the
+    /// body growing back is not printed again.
     fn grow(&mut self, body: &str) -> Option<Step> {
+        if body.is_empty() {
+            return None;
+        }
         let out = match body.strip_prefix(self.printed.as_str()) {
             Some(rest) => rest.to_string(),
             None => format!("\n{body}"),

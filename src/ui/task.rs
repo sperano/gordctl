@@ -6,7 +6,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph, Wrap};
+use ratatui::widgets::{Block, Paragraph};
 
 use super::thread::{lines, run_lines, window};
 use crate::app::rows::status_label;
@@ -47,10 +47,17 @@ pub fn draw(frame: &mut Frame, area: Rect, t: Option<&TaskView>) {
 /// `COMPOSE_ROWS`; none while it is closed.
 fn compose_height(t: &TaskView, width: u16) -> u16 {
     t.compose.as_ref().map_or(0, |c| {
-        let width = usize::from(width.saturating_sub(2)).max(1);
-        let rows = u16::try_from(wrap(&c.text, width).len().max(1)).unwrap_or(COMPOSE_ROWS);
-        rows.min(COMPOSE_ROWS) + 2
+        let rows = compose_lines(&c.text, width).len().max(1);
+        u16::try_from(rows)
+            .unwrap_or(COMPOSE_ROWS)
+            .min(COMPOSE_ROWS)
+            + 2
     })
+}
+
+/// The reply box's text and its cursor, wrapped inside a box width wide.
+fn compose_lines(text: &str, width: u16) -> Vec<String> {
+    wrap(&format!("{text}▏"), usize::from(width.saturating_sub(2)))
 }
 
 /// The thread, and below it the newest followed run while there is one.
@@ -105,10 +112,10 @@ fn compose_box(frame: &mut Frame, area: Rect, t: &TaskView) {
     let block = Block::bordered()
         .title(format!(" {mode}{state} (Tab: mode) "))
         .border_style(Style::new().cyan());
-    let text = Paragraph::new(format!("{}▏", c.text))
-        .wrap(Wrap { trim: false })
-        .block(block);
-    frame.render_widget(text, area);
+    let all = compose_lines(&c.text, area.width);
+    let shown = all.len().saturating_sub(usize::from(COMPOSE_ROWS));
+    let tail: Vec<Line> = all.into_iter().skip(shown).map(Line::from).collect();
+    frame.render_widget(Paragraph::new(tail).block(block), area);
 }
 
 fn inner_width(a: Rect) -> usize {

@@ -90,16 +90,17 @@ fn token_debug_hides_the_secret() {
     assert_eq!(format!("{t:?}"), "Token(<redacted>)");
 }
 
-fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("gordon-tui-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(d.join("gordon-tui")).unwrap();
+/// A temporary configuration directory, removed when dropped.
+fn temp_dir() -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("gordon-tui")).unwrap();
     d
 }
 
 #[test]
 fn token_source_prefers_the_value_then_the_file_then_the_default() {
-    let d = temp_dir("source");
+    let tmp = temp_dir();
+    let d = tmp.path();
     let file = d.join("flag-token");
     let other = format!("{}R", &GOOD[..GOOD.len() - 1]);
     std::fs::write(&file, format!("{other}\n")).unwrap();
@@ -107,7 +108,7 @@ fn token_source_prefers_the_value_then_the_file_then_the_default() {
     let src = |value, file| TokenSource {
         value,
         file,
-        config_dir: Some(&d),
+        config_dir: Some(d),
     };
     assert_eq!(src(Some(GOOD), Some(&file)).load().unwrap().secret(), GOOD);
     assert_eq!(src(Some("  "), Some(&file)).load().unwrap().secret(), other);
@@ -116,11 +117,12 @@ fn token_source_prefers_the_value_then_the_file_then_the_default() {
 
 #[test]
 fn token_source_names_what_is_missing() {
-    let d = temp_dir("missing");
+    let tmp = temp_dir();
+    let d = tmp.path();
     let src = TokenSource {
         value: None,
         file: None,
-        config_dir: Some(&d),
+        config_dir: Some(d),
     };
     let want = d.join(DEFAULT_TOKEN_FILE).display().to_string();
     assert_eq!(src.load(), Err(ConfigError::NoToken(want)));
@@ -142,6 +144,33 @@ fn token_source_names_what_is_missing() {
     assert!(
         matches!(src.load(), Err(ConfigError::TokenFile { path, .. }) if path == gone.display().to_string())
     );
+}
+
+#[test]
+fn an_unreadable_default_token_file_is_not_called_missing() {
+    let tmp = temp_dir();
+    let not_a_dir = tmp.path().join("plain-file");
+    std::fs::write(&not_a_dir, "").unwrap();
+    let src = TokenSource {
+        value: None,
+        file: None,
+        config_dir: Some(&not_a_dir),
+    };
+    let want = not_a_dir.join(DEFAULT_TOKEN_FILE).display().to_string();
+    assert!(
+        matches!(src.load(), Err(ConfigError::TokenFile { path, .. }) if path == want),
+        "{:?}",
+        src.load()
+    );
+}
+
+#[test]
+fn a_relative_xdg_config_home_is_ignored() {
+    assert_eq!(
+        config_dir(Some("rel/config"), Some("/h")),
+        Some(PathBuf::from("/h/.config"))
+    );
+    assert_eq!(config_dir(Some("rel"), None), None);
 }
 
 #[test]
