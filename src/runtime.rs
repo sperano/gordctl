@@ -113,7 +113,7 @@ impl Executor {
             }
             Effect::LoadInbox(n) => self.answer(async move { Msg::Inbox(n, ops::inbox(&c).await) }),
             Effect::LoadBoard(p, n) => {
-                self.answer(async move { Msg::Board(n, ops::board(&c, p.as_deref()).await) })
+                self.answer(async move { Msg::Board(n, ops::board(&c, p.as_deref()).await) });
             }
             Effect::LoadProjects => {
                 self.answer(async move { Msg::Projects(ops::projects(&c).await) });
