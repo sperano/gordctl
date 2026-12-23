@@ -35,6 +35,8 @@ pub enum ConfigError {
     NoToken(String),
     #[error("no server URL: set GORDON_URL, pass --server, or write it to {0}")]
     NoServer(String),
+    #[error("--server or GORDON_URL: {0}")]
+    ServerSetting(String),
     #[error("the server file {path}: {reason}")]
     ServerFile { path: String, reason: String },
     #[error("cannot read the token file {path}: {reason}")]
@@ -147,7 +149,9 @@ impl ServerSource<'_> {
     /// [`Server::parse`] does.
     pub fn load(&self, allow_http: bool) -> Result<(Server, ServerOrigin), ConfigError> {
         if let Some(v) = self.value.filter(|v| !v.trim().is_empty()) {
-            return Ok((Server::parse(v, allow_http)?, ServerOrigin::Setting));
+            let server = Server::parse(v, allow_http)
+                .map_err(|e| ConfigError::ServerSetting(e.to_string()))?;
+            return Ok((server, ServerOrigin::Setting));
         }
         let Some(p) = self.config_dir.map(|d| d.join(DEFAULT_SERVER_FILE)) else {
             return Err(ConfigError::NoServer(format!(

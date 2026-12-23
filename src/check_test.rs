@@ -78,6 +78,21 @@ async fn a_page_that_is_not_json_names_the_server_setting() {
 }
 
 #[tokio::test]
+async fn a_graphql_error_names_the_server_setting() {
+    let body = json!({"errors": [{"message": "no such field"}], "data": null});
+    let s = answering(ResponseTemplate::new(200).set_body_json(body)).await;
+    let got = check(&client(&s.uri()), &origins()).await;
+    assert_eq!(
+        got,
+        Err(format!(
+            "{}/, from the server file /c/gordctl/server, does not answer as Gordon's API \
+             (no such field): set it to the token listener's URL",
+            s.uri()
+        ))
+    );
+}
+
+#[tokio::test]
 async fn an_unreachable_server_names_the_server_setting() {
     // A port bound then released: nothing listens on it (wiremock pools
     // its servers, so a dropped MockServer still answers).

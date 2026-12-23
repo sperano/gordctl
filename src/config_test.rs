@@ -304,13 +304,18 @@ fn a_bad_server_file_is_named() {
 }
 
 #[test]
-fn a_bad_server_setting_is_refused_as_parsed() {
+fn a_bad_server_setting_is_named() {
     let src = ServerSource {
         value: Some("gordon.example"),
         config_dir: None,
     };
+    let err = src.load(false).unwrap_err();
     assert_eq!(
-        src.load(false),
-        Err(ConfigError::BadUrl("gordon.example".into()))
+        err,
+        ConfigError::ServerSetting(ConfigError::BadUrl("gordon.example".into()).to_string())
+    );
+    assert_eq!(
+        err.to_string(),
+        "--server or GORDON_URL: the server URL \"gordon.example\" is not a URL"
     );
 }

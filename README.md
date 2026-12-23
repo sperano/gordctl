@@ -15,7 +15,7 @@ Mint a token in the web app (Settings, API tokens), then:
 
 ```sh
 mkdir -p ~/.config/gordctl
-echo 'https://<the token listener's host>' > ~/.config/gordctl/server
+echo 'https://<token listener host>' > ~/.config/gordctl/server
 install -m 600 /dev/stdin ~/.config/gordctl/token <<< 'gordon_pat_...'
 cargo install --path .
 gordctl
