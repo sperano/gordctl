@@ -94,7 +94,7 @@ fn every_screen_fits_the_smallest_terminal() {
         let shown = smallest(&a);
         assert_eq!(
             shown[0],
-            " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats"
+            " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [/] Search"
         );
         let hints = keymap::hints(&keymap::active(&a));
         assert_eq!(shown[usize::from(MIN_HEIGHT) - 1], hints);
@@ -129,7 +129,10 @@ fn the_notice_levels_are_told_apart_by_their_mark_and_colour() {
         let buf = buffer(&a, MIN_WIDTH, MIN_HEIGHT, true);
         let shown = rows(&buf);
         let last = &shown[usize::from(MIN_HEIGHT) - 1];
-        assert_eq!(last, &format!("{mark}told - Enter open · ? help · q quit"));
+        assert_eq!(
+            last,
+            &format!("{mark}told - Enter open · f filter · / search · ? help · q quit")
+        );
         let first = &buf[(0, MIN_HEIGHT - 1)];
         assert_eq!(first.fg, fg, "{level:?}");
         assert_eq!(first.modifier.contains(Modifier::BOLD), bold, "{level:?}");

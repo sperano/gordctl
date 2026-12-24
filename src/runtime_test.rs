@@ -208,3 +208,27 @@ async fn a_notice_timer_answers_once_its_time_has_passed() {
     );
     assert!(matches!(rx.recv().await, Some(Msg::NoticeTimer(4))));
 }
+
+#[tokio::test]
+async fn a_search_and_its_timer_answer_their_edit() {
+    let s = MockServer::start().await;
+    let found = json!({"searchTasks": [{"id": "12", "project": "gordon", "title": "t",
+        "status": "BACKLOG", "mode": "DO", "agent": null, "updatedAt": "2026-12-23T10:00:00Z", "tags": []}]});
+    Mock::given(body_partial_json(json!({"variables": {"query": "rust"}})))
+        .respond_with(data(&found))
+        .mount(&s)
+        .await;
+    let (mut e, mut rx) = exec(&s);
+    e.run(vec![Effect::SearchTimer {
+        edit: 3,
+        after: Duration::ZERO,
+    }]);
+    assert!(matches!(rx.recv().await, Some(Msg::SearchTimer(3))));
+    e.run(vec![Effect::Search {
+        query: "rust".into(),
+        edit: 4,
+    }]);
+    assert!(
+        matches!(rx.recv().await, Some(Msg::Search(4, Ok((t, false)))) if t.len() == 1 && t[0].id == "12")
+    );
+}

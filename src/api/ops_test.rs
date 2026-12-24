@@ -1,6 +1,11 @@
 use super::*;
 
 use apollo_compiler::{ExecutableDocument, Schema};
+use serde_json::json;
+use wiremock::matchers::body_partial_json;
+use wiremock::{Mock, MockServer};
+
+use crate::fixtures::{client, data};
 
 /// Gordon's schema, copied from its internal/graph at the commit in
 /// `schema/VERSION`, relative to the crate.
@@ -95,4 +100,47 @@ fn last_entry_is_the_newest_id() {
     };
     assert_eq!(last_entry(&[e("3"), e("9")]), Some("9"));
     assert_eq!(last_entry(&[]), None);
+}
+
+fn found_json(n: usize) -> serde_json::Value {
+    let tasks: Vec<serde_json::Value> = (0..n)
+        .map(|i| {
+            json!({"id": i.to_string(), "project": "gordon", "title": "t", "status": "BACKLOG",
+                "mode": "DO", "agent": null, "updatedAt": "2026-12-23T10:00:00Z",
+                "tags": [{"name": "ui"}]})
+        })
+        .collect();
+    json!({ "searchTasks": tasks })
+}
+
+#[tokio::test]
+async fn search_sends_the_trimmed_query_and_one_more_than_it_shows() {
+    let s = MockServer::start().await;
+    Mock::given(body_partial_json(
+        json!({"variables": {"query": "rust tui", "limit": SEARCH_LIMIT + 1}}),
+    ))
+    .respond_with(data(&found_json(2)))
+    .expect(1)
+    .mount(&s)
+    .await;
+    let (tasks, cut) = search_tasks(&client(&s.uri()), "  rust tui ")
+        .await
+        .unwrap();
+    assert!(!cut);
+    let ids: Vec<&str> = tasks.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, vec!["0", "1"]);
+    assert_eq!(tasks[0].tags[0].name, "ui");
+}
+
+#[tokio::test]
+async fn search_past_its_limit_is_cut_to_it() {
+    let s = MockServer::start().await;
+    Mock::given(body_partial_json(json!({"variables": {"query": "t"}})))
+        .respond_with(data(&found_json(SEARCH_LIMIT + 1)))
+        .mount(&s)
+        .await;
+    let (tasks, cut) = search_tasks(&client(&s.uri()), "t").await.unwrap();
+    assert!(cut);
+    assert_eq!(tasks.len(), SEARCH_LIMIT);
+    assert_eq!(tasks.last().map(|t| t.id.as_str()), Some("49"));
 }
