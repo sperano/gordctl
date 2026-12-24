@@ -44,7 +44,7 @@ fn latest_failed(runs: &[RunSummary]) -> bool {
 }
 
 /// The commands that fit t, in the menu's order. An archived task is
-/// read-only: it takes only a cancel of a run still live on it.
+/// read-only: it takes only a cancel, when it is running or queued.
 pub fn offered(t: &CommandTask) -> Vec<Command> {
     let status = t.status.as_str();
     let open = OPEN.contains(&status);

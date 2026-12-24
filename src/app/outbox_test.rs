@@ -343,6 +343,29 @@ fn each_decided_outcome_is_told_with_its_reason_and_reloads_the_list() {
 }
 
 #[test]
+fn a_decision_on_the_board_reads_the_board_again() {
+    let mut a = on_inbox();
+    a.screen = Screen::Board;
+    a.board.rows = a.inbox.clone();
+    menu(&mut a, in_review());
+    choose(&mut a, "Re-review");
+    update(&mut a, Msg::CommandSent("key-1".into(), receipt(false)));
+    let fx = update(
+        &mut a,
+        Msg::Outcome("key-1".into(), outcome("RECORDED", false, None)),
+    );
+    assert_eq!(fx, [Effect::LoadProjects, Effect::LoadBoard(None, 3)]);
+}
+
+#[test]
+fn outcomes_are_read_every_3_s_for_10_minutes() {
+    const SPEC_INTERVAL: Duration = Duration::from_secs(3);
+    const SPEC_LIMIT: Duration = Duration::from_secs(10 * 60);
+    assert_eq!(OUTCOME_POLL_INTERVAL, SPEC_INTERVAL);
+    assert_eq!(OUTCOME_POLL_INTERVAL * MAX_OUTCOME_POLLS, SPEC_LIMIT);
+}
+
+#[test]
 fn a_decision_on_the_task_page_reads_nothing_more() {
     let mut a = on_task(&["ASK"]);
     menu(&mut a, in_review());
@@ -427,7 +450,7 @@ fn a_lost_answer_is_retried_under_the_same_key() {
         told(&a),
         Some((
             Level::Error,
-            "re-review on #151 Rust TUI not sent (cannot reach Gordon: reset): choose it again to retry".into()
+            "re-review on #151 Rust TUI sent, no answer (cannot reach Gordon: reset): choose it again to resend under the same key".into()
         ))
     );
     assert_eq!(a.outbox[0].state, SentState::Lost);

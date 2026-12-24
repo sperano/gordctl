@@ -14,8 +14,8 @@ use super::notice::Level;
 use super::picker::{Pick, Picker};
 use super::{App, Confirmed, Effect, Modal, Screen};
 
-/// How long after its receipt, then after each WAITING answer, a
-/// command's outcome is read again.
+/// How long after its receipt, then after each WAITING answer or lost
+/// read, a command's outcome is read again.
 pub const OUTCOME_POLL_INTERVAL: Duration = Duration::from_secs(3);
 /// The most outcome reads of one command, ten minutes at the interval:
 /// past them the notice says to look at the task.
@@ -218,7 +218,9 @@ impl App {
                 self.outbox[i].state = SentState::Lost;
                 self.tell(
                     Level::Error,
-                    format!("{what} not sent ({e}): choose it again to retry"),
+                    format!(
+                        "{what} sent, no answer ({e}): choose it again to resend under the same key"
+                    ),
                 );
                 vec![]
             }

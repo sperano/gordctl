@@ -71,6 +71,12 @@ fn a_live_agent_run_holds_the_start_and_the_restart() {
         [start(), Restart],
         "another family's run is not the agent's"
     );
+    t.runs = vec![failed_run(), run(AGENT_FAMILY, "active", None, false)];
+    assert!(
+        !offered(&t).contains(&Restart),
+        "a live run the restart skips still holds it"
+    );
+    assert!(!offered(&t).contains(&start()));
 }
 
 #[test]
