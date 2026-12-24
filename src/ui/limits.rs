@@ -54,7 +54,7 @@ fn state_style(state: &str) -> Style {
 }
 
 /// An account's lines: its name and state, its provider's windows, then
-/// the limit stops still in force.
+/// its limit stops, each marked still in force or not.
 fn account(a: &AccountLimit, zone: &TimeZone) -> Vec<Line<'static>> {
     let name = match (&a.account, a.default) {
         (Some(acc), true) => format!("{} ({acc}, default)", a.credential),
@@ -105,7 +105,7 @@ fn usage(u: &AccountUsage, zone: &TimeZone) -> Vec<Line<'static>> {
     out
 }
 
-/// A limit stop still in force.
+/// A limit stop, marked still in force or passed by a later run.
 fn stop(w: &LimitWindow, zone: &TimeZone) -> Line<'static> {
     let kind = if w.kind.is_empty() { "limit" } else { &w.kind };
     let resets = if w.reset_known {

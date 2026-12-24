@@ -91,10 +91,28 @@ fn a_new_snapshot_keeps_the_selected_build_where_it_moved() {
     gone.snapshot.queues[0].pending.clear();
     press(&mut a, 'G');
     a.update(Msg::Builds(1, BuildsUpdate::Builds(gone)));
-    assert_eq!(selected(&a), Some("2"), "the last, clamped");
+    assert_eq!(selected(&a), Some("2"), "still listed, so kept by id");
     press(&mut a, 'g');
     assert_eq!(selected(&a), Some("3"));
     press(&mut a, 'k');
+    assert_eq!(selected(&a), Some("3"));
+}
+
+#[test]
+fn a_selected_build_no_longer_listed_leaves_the_selection_at_its_place_or_the_last() {
+    let mut a = on_builds();
+    press(&mut a, 'j');
+    assert_eq!(selected(&a), Some("4"));
+    let mut no_pending = builds();
+    no_pending.snapshot.queues[0].pending.clear();
+    a.update(Msg::Builds(1, BuildsUpdate::Builds(no_pending)));
+    assert_eq!(a.ops.builds.selected, 1, "the same place");
+    assert_eq!(selected(&a), Some("2"));
+    let mut no_finished = builds();
+    no_finished.snapshot.queues[0].pending.clear();
+    no_finished.snapshot.queues[0].finished.clear();
+    a.update(Msg::Builds(1, BuildsUpdate::Builds(no_finished)));
+    assert_eq!(a.ops.builds.selected, 0, "the last, clamped");
     assert_eq!(selected(&a), Some("3"));
 }
 
@@ -160,6 +178,18 @@ fn a_stored_cancel_is_followed_until_decided() {
             "the cancel of build 3 stored: waiting for Gordon's decision".into()
         ))
     );
+    let again = CancelBuildReceipt {
+        duplicate: true,
+        ..receipt()
+    };
+    now(&mut a, Msg::CancelBuildSent("key-1".into(), Ok(again)));
+    assert_eq!(
+        told(&a),
+        Some((
+            Level::Info,
+            "the cancel of build 3 already stored: waiting for Gordon's decision".into()
+        ))
+    );
     let waiting = Msg::CancelBuildOutcome("key-1".into(), Ok(outcome("WAITING", None)));
     assert_eq!(now(&mut a, waiting), vec![poll.clone()]);
     let lost = Msg::CancelBuildOutcome("key-1".into(), Err(ApiError::Transport("reset".into())));
@@ -192,6 +222,21 @@ fn each_decision_is_told_in_the_web_apps_words() {
             outcome("REFUSED", Some("other")),
             Level::Error,
             "the cancel of build 3 refused: other",
+        ),
+        (
+            outcome("REFUSED", None),
+            Level::Error,
+            "the cancel of build 3 refused: no reason given",
+        ),
+        (
+            outcome("REFUSED", Some("")),
+            Level::Error,
+            "the cancel of build 3 refused: no reason given",
+        ),
+        (
+            outcome("FAILED", None),
+            Level::Error,
+            "could not cancel build 3: no reason given",
         ),
         (
             outcome("FAILED", Some("dead-lettered")),
@@ -258,7 +303,14 @@ fn a_lost_send_keeps_its_key_for_the_next_cancel_and_a_refusal_drops_it() {
         work(now(&mut a, Msg::CancelBuildSent("key-1".into(), lost))),
         vec![]
     );
-    assert_eq!(told(&a).unwrap().0, Level::Error);
+    assert_eq!(
+        told(&a),
+        Some((
+            Level::Error,
+            "the cancel of build 3: no answer from Gordon (cannot reach Gordon: reset), it may or may not have arrived: cancel again to resend under the same key"
+                .into()
+        ))
+    );
     a.new_key = || "key-2".into();
     assert_eq!(
         cancelling(&mut a),

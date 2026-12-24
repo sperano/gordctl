@@ -1,5 +1,5 @@
-//! The pods screen: the agents' live pods, what each is for, what it
-//! asked for and what it uses.
+//! The pods screen: the agents' live pods, what each is for and what it
+//! uses against its limits.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -128,9 +128,9 @@ pub fn memory(bytes: i64) -> String {
     format!("{}Gi", decimal(bytes, GIB))
 }
 
-/// n / unit with one decimal, without a trailing .0.
+/// n / unit rounded to one decimal, without a trailing .0.
 fn decimal(n: i64, unit: i64) -> String {
-    let tenths = n.saturating_mul(10) / unit;
+    let tenths = n.saturating_mul(10).saturating_add(unit / 2) / unit;
     match tenths % 10 {
         0 => format!("{}", tenths / 10),
         d => format!("{}.{d}", tenths / 10),

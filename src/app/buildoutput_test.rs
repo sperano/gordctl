@@ -249,6 +249,32 @@ fn a_build_without_a_task_opens_with_nothing_to_read() {
 }
 
 #[test]
+fn an_output_opened_before_its_task_is_read_once_the_build_names_it() {
+    let mut a = app();
+    press(&mut a, '5');
+    let mut b = builds();
+    b.snapshot.queues[0].running.as_mut().unwrap().task_name = None;
+    a.update(Msg::Builds(1, BuildsUpdate::Builds(b.clone())));
+    key(&mut a, KeyCode::Enter);
+    assert_eq!(a.update(Msg::Builds(1, BuildsUpdate::Builds(b))), vec![]);
+    let read = vec![Effect::LoadBuildOutput {
+        name: "build-3".into(),
+        held: None,
+        read: 2,
+    }];
+    assert_eq!(
+        a.update(Msg::Builds(1, BuildsUpdate::Builds(builds()))),
+        read
+    );
+    assert_eq!(out(&a).task_name.as_deref(), Some("build-3"));
+    assert_eq!(
+        a.update(Msg::Builds(1, BuildsUpdate::Builds(builds()))),
+        vec![],
+        "named already: the reads go on from their answers"
+    );
+}
+
+#[test]
 fn the_output_scrolls_within_what_the_view_drew_and_cancels_its_build() {
     let mut a = on_output();
     out(&a).max.set(15);

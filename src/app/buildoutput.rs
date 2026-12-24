@@ -122,6 +122,18 @@ impl App {
         })
     }
 
+    /// The read of the open output once its build got the Task it lacked
+    /// when opened; None while it has none, or already had one.
+    pub(crate) fn output_task_named(&mut self) -> Option<Effect> {
+        let o = self.ops.builds.output.as_ref()?;
+        if o.task_name.is_some() {
+            return None;
+        }
+        let name = self.ops.builds.build(&o.build)?.task_name.clone()?;
+        self.ops.builds.output.as_mut()?.task_name = Some(name);
+        self.output_read()
+    }
+
     /// Whether the open output's build may still write: a stream not
     /// ended, or none yet of a build still live.
     fn output_runs(&self) -> bool {

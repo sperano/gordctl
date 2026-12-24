@@ -415,10 +415,7 @@ impl App {
             Msg::Pods(n, r) => self.pods_read(n, r),
             Msg::Limits(n, accounts, github) => self.limits_read(n, accounts, github),
             Msg::PollTimer(p) => self.poll_fired(p),
-            Msg::Builds(g, u) => {
-                self.builds_update(g, u);
-                vec![]
-            }
+            Msg::Builds(g, u) => self.builds_update(g, u),
             Msg::BuildOutput(n, r) => self.output_answer(n, r),
             Msg::CancelBuildSent(key, r) => self.cancel_sent(&key, r),
             Msg::CancelBuildOutcome(key, r) => self.cancel_outcome(&key, r),

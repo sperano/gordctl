@@ -166,14 +166,23 @@ fn enter_opens_the_selected_pods_task_and_back_returns_to_the_pods() {
     press(&mut a, 'j');
     assert_eq!(a.ops.pods.selected, 1, "stops at the last");
     assert_eq!(key(&mut a, KeyCode::Enter), vec![]);
-    assert_eq!(
-        told(&a),
-        Some((Level::Info, "this pod works on no task".into()))
-    );
+    assert_eq!(told(&a), Some((Level::Info, NO_TASK.into())));
     press(&mut a, 'g');
     assert_eq!(a.ops.pods.selected, 0);
     press(&mut a, 'G');
     assert_eq!(a.ops.pods.selected, 1);
+}
+
+#[test]
+fn enter_without_a_pod_listed_tells_nothing() {
+    let mut a = app();
+    press(&mut a, '6');
+    assert_eq!(key(&mut a, KeyCode::Enter), vec![], "not read yet");
+    let mut none = pods();
+    none.pods.clear();
+    a.update(Msg::Pods(2, Ok(none)));
+    assert_eq!(key(&mut a, KeyCode::Enter), vec![]);
+    assert_eq!(told(&a), None);
 }
 
 #[test]

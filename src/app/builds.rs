@@ -26,6 +26,8 @@ pub const CANCEL_POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// The most outcome reads of one cancel, two minutes at the interval
 /// (the web app's `CREATE_POLL_LIMIT_MS`).
 pub const MAX_CANCEL_POLLS: u32 = 60;
+/// The reason told of a refused or failed cancel Gordon gave none for.
+pub const NO_REASON: &str = "no reason given";
 
 /// The builds screen.
 #[derive(Debug, Default)]
@@ -103,16 +105,21 @@ impl App {
         Effect::StopBuilds
     }
 
-    /// An update of the subscription g.
-    pub(crate) fn builds_update(&mut self, g: u64, u: BuildsUpdate) {
+    /// An update of the subscription g: an open output whose build now
+    /// has its Task is read at once.
+    pub(crate) fn builds_update(&mut self, g: u64, u: BuildsUpdate) -> Vec<Effect> {
         let v = &mut self.ops.builds;
         if g != v.generation {
-            return;
+            return vec![];
         }
         match u {
-            BuildsUpdate::Builds(b) => v.replace(b),
+            BuildsUpdate::Builds(b) => {
+                v.replace(b);
+                return self.output_task_named().into_iter().collect();
+            }
             BuildsUpdate::Status(s) => v.stream = Some(s),
         }
+        vec![]
     }
 
     /// The builds screen's keys: the output's while it is open.
@@ -285,7 +292,11 @@ fn poll_cancel(key: &str) -> Effect {
 /// A decided cancel's notice, as the web app words it (`cancelText`);
 /// None while it waits, or for a state this client does not know.
 fn cancel_decision(id: &str, o: &CommandOutcome) -> Option<(Level, String)> {
-    let reason = o.reason.as_deref().unwrap_or_default();
+    let reason = o
+        .reason
+        .as_deref()
+        .filter(|r| !r.is_empty())
+        .unwrap_or(NO_REASON);
     let told = match (o.state.as_str(), reason) {
         ("RECORDED", _) => (Level::Success, format!("build {id} cancelled")),
         ("REFUSED", "build-finished") => (Level::Info, format!("build {id} already finished")),

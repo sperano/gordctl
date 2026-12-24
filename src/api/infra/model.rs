@@ -160,7 +160,7 @@ pub struct AccountLimit {
     pub usage: Option<AccountUsage>,
 }
 
-/// A limit stop still in force (`LimitWindow`).
+/// A limit stop, still in force or not (`active`) (`LimitWindow`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LimitWindow {

@@ -3,7 +3,8 @@ use wiremock::matchers::{body_partial_json, body_string_contains};
 use wiremock::{Mock, MockServer};
 
 use super::*;
-use crate::fixtures::{self, client, data, pods_json};
+use crate::api::infra::model::PodResources;
+use crate::fixtures::{client, data, pods_json};
 
 fn stream_json(uid: &str, ended: &str) -> serde_json::Value {
     json!({ "taskUid": uid, "runName": "build-3", "events": 2, "ended": ended })
@@ -145,7 +146,27 @@ async fn pods_and_their_status_are_read() {
         .await;
     let c = client(&s.uri());
     assert_eq!(pods_status(&c).await, Ok("OFF".to_string()));
-    assert_eq!(pods(&c).await, Ok(fixtures::pods()));
+    let p = pods(&c).await.unwrap();
+    assert_eq!(p.status, "UP");
+    assert_eq!(p.pods.len(), 2);
+    let run = &p.pods[0];
+    assert_eq!(run.task_id.as_deref(), Some("151"));
+    assert_eq!(
+        run.usage,
+        Some(PodResources {
+            cpu_millis: 250,
+            memory_bytes: 512 << 20
+        })
+    );
+    assert_eq!(
+        run.limits,
+        PodResources {
+            cpu_millis: 2000,
+            memory_bytes: 4 << 30
+        }
+    );
+    assert_eq!(p.pods[1].task_id, None);
+    assert_eq!(p.pods[1].usage, None);
 }
 
 #[tokio::test]

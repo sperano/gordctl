@@ -1,6 +1,8 @@
 //! Follows a task's event stream (`GET /api/tasks/{id}/events`): its
 //! summary, transcript entries, followed runs' output and ask drafts,
-//! resumed from the last event id over every reconnection.
+//! resumed from the last event id over every reconnection. The `builds`
+//! submodule follows Gordon's builds subscription, which resumes by
+//! reconnecting only.
 
 pub mod builds;
 pub mod decode;

@@ -22,6 +22,8 @@ pub const LIMITS_POLL: Duration = Duration::from_secs(30);
 /// The pods' status when the deployment names no namespace: the screen
 /// is hidden.
 pub const PODS_OFF: &str = "OFF";
+/// What Enter on a pod without a task tells.
+pub const NO_TASK: &str = "this pod works on no task";
 
 /// The operations screens.
 #[derive(Debug, Default)]
@@ -185,14 +187,11 @@ impl App {
             Action::First => v.selected = 0,
             Action::Last => v.selected = len.saturating_sub(1),
             Action::Open => {
-                let task = v
-                    .pods
-                    .as_ref()
-                    .and_then(|p| p.pods.get(v.selected))
-                    .and_then(|p| p.task_id.clone());
-                match task {
-                    Some(id) => return self.open_task(id),
-                    None => self.tell(Level::Info, "this pod works on no task"),
+                let pod = v.pods.as_ref().and_then(|p| p.pods.get(v.selected));
+                match pod.map(|p| p.task_id.clone()) {
+                    Some(Some(id)) => return self.open_task(id),
+                    Some(None) => self.tell(Level::Info, NO_TASK),
+                    None => {}
                 }
             }
             _ => {}
