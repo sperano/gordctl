@@ -479,10 +479,6 @@ async fn the_operations_reads_answer_their_message() {
         )
         .mount(&s)
         .await;
-    Mock::given(body_string_contains("buildOutput"))
-        .respond_with(data(&json!({ "buildOutput": null })))
-        .mount(&s)
-        .await;
     let (mut e, mut rx) = exec(&s);
     e.run(vec![Effect::LoadPodsStatus]);
     assert!(matches!(rx.recv().await, Some(Msg::PodsStatus(Ok(st))) if st == "UP"));
@@ -492,15 +488,38 @@ async fn the_operations_reads_answer_their_message() {
     assert!(
         matches!(rx.recv().await, Some(Msg::Limits(6, Ok(a), Err(g))) if a.is_empty() && g.to_string() == "Gordon is unavailable: busy")
     );
+}
+
+#[tokio::test]
+async fn a_build_output_read_resumes_after_the_position_held() {
+    let s = MockServer::start().await;
+    Mock::given(body_partial_json(
+        json!({ "variables": { "name": "build-3" } }),
+    ))
+    .respond_with(data(&json!({ "buildOutput": {
+        "taskUid": "u1", "runName": "build-3", "events": 8, "ended": "" } })))
+    .mount(&s)
+    .await;
+    // Only a read after the held position answers: an Executor that drops
+    // held reads from the start and gets no answer.
+    Mock::given(body_partial_json(
+        json!({ "variables": { "uid": "u1", "after": "7" } }),
+    ))
+    .respond_with(data(&json!({ "runEvents": {
+        "events": [{ "pos": "8", "event": "{}" }], "next": null } })))
+    .mount(&s)
+    .await;
+    let (mut e, mut rx) = exec(&s);
     e.run(vec![Effect::LoadBuildOutput {
         name: "build-3".into(),
         held: Some(("u1".into(), "7".into())),
         read: 8,
     }]);
-    assert!(matches!(
-        rx.recv().await,
-        Some(Msg::BuildOutput(8, Ok(None)))
-    ));
+    let Some(Msg::BuildOutput(8, Ok(Some(got)))) = rx.recv().await else {
+        panic!("not the build output of read 8");
+    };
+    let pos: Vec<&str> = got.events.iter().map(|e| e.pos.as_str()).collect();
+    assert_eq!(pos, vec!["8"]);
 }
 
 #[tokio::test]
