@@ -900,6 +900,8 @@ dependencies = [
  "textwrap",
  "thiserror 2.0.22",
  "tokio",
+ "unicode-segmentation",
+ "unicode-width",
  "url",
  "uuid",
  "wiremock",

@@ -59,7 +59,7 @@ fn status(app: &App, area: Rect) -> Paragraph<'static> {
         Screen::Board => "j/k move · Enter open · [ ] project · r reload · q quit",
         Screen::Chats => "j/k move · Enter open · q quit",
         Screen::Task if app.task.as_ref().is_some_and(|t| t.compose.is_some()) => {
-            "Enter send · Tab mode · Alt+Enter newline · Esc cancel"
+            "Enter send · Tab mode · Alt+Enter newline · Ctrl+G editor · Esc close"
         }
         Screen::Task => "a ask/reply · j/k scroll · Tab pane · G tail · Esc back · q quit",
     };

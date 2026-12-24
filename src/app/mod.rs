@@ -2,15 +2,22 @@
 //! a message to `App`, which answers the effects to run (reads, the
 //! stream, sends). No I/O happens here, so all of it is tested directly.
 
+mod compose;
+pub mod input;
 pub mod keys;
 pub mod rows;
 pub mod thread;
+
+use std::collections::HashMap;
 
 use crate::api::ApiError;
 use crate::api::model::{Board, CommandReceipt, Inbox, Task};
 use crate::stream::Update;
 use rows::Rows;
-use thread::TaskView;
+use thread::{Compose, TaskView};
+
+/// The status line on a task page whose task has a draft kept.
+pub const DRAFT_KEPT: &str = "a draft is kept: a opens it";
 
 /// The screens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +67,9 @@ pub enum Msg {
     Sent(u64, Result<CommandReceipt, ApiError>),
     /// The refresh clock: the inbox and the board have no stream.
     Refresh,
+    /// The text the external editor left for page g's reply box, or why
+    /// it failed.
+    Edited(u64, Result<String, String>),
 }
 
 /// Work for the runtime.
@@ -93,6 +103,12 @@ pub enum Effect {
         mode: String,
         text: String,
     },
+    /// Open page g's reply box text in `$VISUAL` or `$EDITOR`, answering
+    /// `Msg::Edited`. The event loop runs it, as it holds the terminal.
+    Edit {
+        generation: u64,
+        text: String,
+    },
 }
 
 /// The client's state.
@@ -118,6 +134,9 @@ pub struct App {
     board_read: u64,
     /// The chat request the chats screen waits for, None once it is left.
     chat_open: Option<u64>,
+    /// The reply boxes closed unsent, by Gordon task id, while the app
+    /// runs: opening a task's box again brings its draft back.
+    drafts: HashMap<String, Compose>,
     new_key: fn() -> String,
 }
 
@@ -140,6 +159,7 @@ impl App {
             inbox_read: 0,
             board_read: 0,
             chat_open: None,
+            drafts: HashMap::new(),
             new_key,
         };
         let fx = vec![app.load_inbox()];
@@ -211,6 +231,10 @@ impl App {
                 vec![]
             }
             Msg::Refresh => self.refresh(),
+            Msg::Edited(g, r) => {
+                self.edited(g, r);
+                vec![]
+            }
         }
     }
 
@@ -233,6 +257,7 @@ impl App {
     pub fn show(&mut self, screen: Screen) -> Vec<Effect> {
         let mut fx = Vec::new();
         if self.screen == Screen::Task && screen != Screen::Task {
+            self.stash_draft();
             self.task = None;
             fx.push(Effect::StopFollow);
         }
@@ -276,6 +301,7 @@ impl App {
         if self.screen != Screen::Task {
             self.back = self.screen;
         }
+        self.stash_draft();
         self.generation += 1;
         self.task = Some(TaskView::new(id.clone(), self.generation));
         self.screen = Screen::Task;
@@ -304,6 +330,9 @@ impl App {
                 return vec![];
             }
         };
+        let kept = r
+            .as_ref()
+            .is_some_and(|(task, _)| self.drafts.contains_key(&task.id));
         let Some(page) = self.page(g) else {
             return vec![];
         };
@@ -316,11 +345,15 @@ impl App {
         };
         let id = task.id.clone();
         page.loaded(task, truncated);
-        vec![Effect::Follow {
+        let follow = Effect::Follow {
             id,
             cursor: page.cursor(),
             generation: g,
-        }]
+        };
+        if kept && page.compose.is_none() {
+            self.status = DRAFT_KEPT.into();
+        }
+        vec![follow]
     }
 
     fn stream_update(&mut self, g: u64, u: Update) {
@@ -345,6 +378,7 @@ impl App {
         match r {
             Err(e) if e.is_transient() => {}
             Err(_) => c.refused(new_key),
+            // An open box holds its task's draft: none is kept beside it.
             Ok(_) => page.compose = None,
         }
         self.status = sent_status(r, true);

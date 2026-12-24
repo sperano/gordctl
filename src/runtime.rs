@@ -4,13 +4,18 @@
 use std::io;
 use std::time::Duration;
 
-use crossterm::event::{Event, EventStream, KeyEventKind};
+use crossterm::event::{
+    DisableBracketedPaste, EnableBracketedPaste, Event, EventStream, KeyEventKind,
+};
+use crossterm::execute;
+use crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen};
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::api::{Client, ops};
 use crate::app::{App, Chat, Effect, Msg};
+use crate::editor::{self, Suspend};
 use crate::stream;
 use crate::ui;
 
@@ -26,9 +31,24 @@ const UPDATE_QUEUE: usize = 256;
 /// Runs the client until the user quits.
 pub async fn run(client: Client) -> io::Result<()> {
     let mut terminal = ratatui::init();
-    let result = event_loop(&mut terminal, client).await;
+    restore_paste_on_panic();
+    let result = match execute!(io::stdout(), EnableBracketedPaste) {
+        Ok(()) => event_loop(&mut terminal, client).await,
+        Err(e) => Err(e),
+    };
+    let _ = execute!(io::stdout(), DisableBracketedPaste);
     ratatui::restore();
     result
+}
+
+/// Ends bracketed paste before the panic hook ratatui installed restores
+/// the rest of the terminal.
+fn restore_paste_on_panic() {
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = execute!(io::stdout(), DisableBracketedPaste);
+        hook(info);
+    }));
 }
 
 async fn event_loop(terminal: &mut ratatui::DefaultTerminal, client: Client) -> io::Result<()> {
@@ -41,9 +61,13 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, client: Client) -> 
     let mut refresh = refresh_clock();
     while !app.quit {
         terminal.draw(|f| ui::draw(f, &app))?;
-        let fx = tokio::select! {
+        let mut fx = tokio::select! {
             ev = keys.next() => match ev {
                 Some(Ok(Event::Key(k))) if k.kind == KeyEventKind::Press => app.key(k),
+                Some(Ok(Event::Paste(text))) => {
+                    app.paste(&text);
+                    vec![]
+                }
                 Some(Ok(_)) => vec![],
                 Some(Err(e)) => return Err(e),
                 None => return Ok(()),
@@ -51,10 +75,40 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, client: Client) -> 
             Some(msg) = rx.recv() => app.update(msg),
             _ = refresh.tick() => app.update(Msg::Refresh),
         };
+        while let Some(i) = fx.iter().position(|e| matches!(e, Effect::Edit { .. })) {
+            let Effect::Edit { generation, text } = fx.remove(i) else {
+                unreachable!("matched above");
+            };
+            // The key reader would take the editor's keys: it ends while
+            // the editor runs, and a new one starts after.
+            drop(keys);
+            let edited = editor::suspended(&mut Screen(terminal), || {
+                editor::edit(&editor::from_env(), &text)
+            });
+            keys = EventStream::new();
+            fx.extend(app.update(Msg::Edited(generation, edited?)));
+        }
         exec.run(fx);
     }
     exec.stop_follow();
     Ok(())
+}
+
+/// The app's terminal, handed to the editor and taken back.
+struct Screen<'a>(&'a mut ratatui::DefaultTerminal);
+
+impl Suspend for Screen<'_> {
+    fn suspend(&mut self) -> io::Result<()> {
+        execute!(io::stdout(), DisableBracketedPaste, LeaveAlternateScreen)?;
+        crossterm::terminal::disable_raw_mode()?;
+        self.0.show_cursor()
+    }
+
+    fn resume(&mut self) -> io::Result<()> {
+        crossterm::terminal::enable_raw_mode()?;
+        execute!(io::stdout(), EnterAlternateScreen, EnableBracketedPaste)?;
+        self.0.clear()
+    }
 }
 
 /// The refresh clock: its first tick one interval from now, and the ticks
@@ -97,6 +151,8 @@ impl Executor {
         let c = self.client.clone();
         match e {
             Effect::StopFollow => self.stop_follow(),
+            // The event loop runs it: it holds the terminal.
+            Effect::Edit { .. } => {}
             Effect::Follow {
                 id,
                 cursor,

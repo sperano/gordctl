@@ -5,6 +5,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::thread::Focus;
 use super::{App, Chat, Effect, Screen};
 
+/// The Ctrl key opening the reply box's text in `$VISUAL` or `$EDITOR`.
+pub const EDITOR_KEY: char = 'g';
 /// Lines a page key scrolls.
 pub const PAGE_LINES: usize = 10;
 
@@ -129,9 +131,7 @@ impl App {
                     Focus::Thread
                 };
             }
-            KeyCode::Char('a' | 'm') if !t.open_compose(new_key()) => {
-                self.status = "this task takes no message".into();
-            }
+            KeyCode::Char('a' | 'm') => self.open_compose(new_key()),
             _ => {}
         }
         vec![]
@@ -141,6 +141,7 @@ impl App {
         let Some(t) = self.task.as_mut() else {
             return vec![];
         };
+        let generation = t.generation;
         let Some(c) = t.compose.as_mut() else {
             return vec![];
         };
@@ -148,16 +149,24 @@ impl App {
             return vec![];
         }
         match k.code {
-            KeyCode::Esc => t.compose = None,
+            KeyCode::Esc => self.stash_draft(),
             KeyCode::Tab => t.cycle_mode(),
-            KeyCode::Enter if k.modifiers.contains(KeyModifiers::ALT) => c.text.push('\n'),
-            KeyCode::Char('j') if k.modifiers.contains(KeyModifiers::CONTROL) => c.text.push('\n'),
-            KeyCode::Enter => return self.send(),
-            KeyCode::Backspace => {
-                c.text.pop();
+            KeyCode::Char(EDITOR_KEY) if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                return vec![Effect::Edit {
+                    generation,
+                    text: c.input.text().to_owned(),
+                }];
             }
-            KeyCode::Char(ch) if types_text(k.modifiers) => c.text.push(ch),
-            _ => {}
+            KeyCode::Enter
+                if !k
+                    .modifiers
+                    .intersects(KeyModifiers::ALT | KeyModifiers::SHIFT) =>
+            {
+                return self.send();
+            }
+            _ => {
+                c.input.key(k);
+            }
         }
         vec![]
     }
@@ -179,7 +188,7 @@ impl App {
         let Some(c) = t.compose.as_mut() else {
             return vec![];
         };
-        let text = c.text.trim().to_string();
+        let text = c.input.text().trim().to_string();
         if text.is_empty() {
             return vec![];
         }
@@ -194,14 +203,6 @@ impl App {
             text,
         }]
     }
-}
-
-/// Whether a character typed with modifiers is text: a Ctrl or an Alt
-/// chord is not, but both together are AltGr, which types characters
-/// ('@' on many layouts).
-fn types_text(m: KeyModifiers) -> bool {
-    let chord = m & (KeyModifiers::CONTROL | KeyModifiers::ALT);
-    chord.is_empty() || chord == KeyModifiers::CONTROL | KeyModifiers::ALT
 }
 
 fn page() -> isize {

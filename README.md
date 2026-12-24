@@ -41,14 +41,22 @@ setting to fix. `gordctl --version` prints its version.
 | lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open |
 | board | `[` / `]` previous / next project (every project first) |
 | task page | `a` (or `m`) reply box, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `Esc` back |
-| reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close |
+| reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter`, `Shift+Enter` or `Ctrl+J` new line, `Ctrl+G` edit in `$VISUAL` (else `$EDITOR`, else `vi`), `Esc` close (the text is kept) |
+| editing | arrows, `Ctrl+B`/`F`/`P`/`N` move; `Ctrl`/`Alt`+arrows or `Alt+B`/`F` by word; `Home`/`End` or `Ctrl+A`/`E` the line; `Ctrl+Home`/`End` the text; `Backspace`/`Delete`, `Ctrl+W`/`Alt+D` a word, `Ctrl+U`/`K` to the line's start/end |
 
 The inbox and the board are read again every 30 s while shown (they
 have no stream). A task page reads up to five transcript pages, then
 follows the stream after the last entry; it reconnects as the web app
 does (3 s, doubling to 30 s, a 429's `Retry-After` honoured) and stops
 on a refused token, a task gone or an event it cannot read (`r` reads
-the page again). A send that fails without an answer keeps its text and
+the page again). The reply box moves and deletes by grapheme, so an accented letter,
+a flag or a wide character is one step and lines up in its cell. A
+paste is taken as text (bracketed paste): its newlines never send. The
+text left unsent when the box closes or the page is left is kept per
+task while `gordctl` runs; `a` brings it back. `Ctrl+G` hands the text
+to the editor, the terminal given back when it exits; an editor that
+fails or exits non-zero leaves the box's text as it was.
+A send that fails without an answer keeps its text and
 its idempotency key, so `Enter` retries it and Gordon decides it once;
 editing the text or changing the mode before the retry takes a new key.
 

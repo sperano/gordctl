@@ -1,5 +1,7 @@
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::layout::Position;
 use serde_json::json;
 
 use super::*;
@@ -196,30 +198,77 @@ fn task_page_shows_header_thread_drafts_and_the_live_run() {
     assert!(has(&rows, "  GraphQL for views"));
 }
 
-#[test]
-fn the_reply_box_names_its_mode() {
+/// The screen app draws on a fresh terminal, and where the terminal's
+/// cursor is left: (0, 0) unless the view placed it.
+fn screen_and_cursor(app: &App) -> (Vec<String>, Position) {
+    let mut t = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
+    t.draw(|f| draw(f, app)).unwrap();
+    (screen(app), t.get_cursor_position().unwrap())
+}
+
+/// on_task's page with its reply box open on text, keys pressed in it.
+fn replying(text: &str, keys: &[KeyEvent]) -> App {
     let mut a = on_task(&["ASK", "DO"]);
     let t = a.task.as_mut().unwrap();
-    t.open_compose("k".into());
-    t.compose.as_mut().unwrap().text = "why".into();
-    let rows = screen(&a);
-    assert!(has(&rows, " ask (Tab: mode) "), "{rows:#?}");
-    assert!(has(&rows, "why▏"));
+    t.open_compose("k".into(), None);
+    let input = &mut t.compose.as_mut().unwrap().input;
+    input.set_text(text);
+    for k in keys {
+        input.key(*k);
+    }
+    a
+}
+
+/// The box's text row the cursor is on when it has one row of text: the
+/// last above the bottom border and the status line.
+const LAST_TEXT_ROW: u16 = HEIGHT - 3;
+
+#[test]
+fn the_reply_box_names_its_mode_and_places_the_terminal_cursor() {
+    let mut a = replying("why", &[]);
+    let (rows, cursor) = screen_and_cursor(&a);
+    assert!(has(&rows, " ask (Tab: mode, Ctrl+G: editor) "), "{rows:#?}");
+    assert!(rows[usize::from(LAST_TEXT_ROW)].starts_with("│why "));
+    assert_eq!(cursor, Position::new(4, LAST_TEXT_ROW), "after 'why'");
     assert!(rows[HEIGHT as usize - 1].starts_with("Enter send · Tab mode"));
     a.task.as_mut().unwrap().compose.as_mut().unwrap().sending = true;
-    assert!(has(&screen(&a), " ask · sending… (Tab: mode) "));
+    let (rows, cursor) = screen_and_cursor(&a);
+    assert!(has(&rows, " ask · sending… (Tab: mode, Ctrl+G: editor) "));
+    assert_eq!(cursor, Position::new(0, 0), "no cursor while sending");
 }
 
 #[test]
-fn a_long_reply_shows_its_newest_rows_and_the_cursor() {
-    let mut a = on_task(&["ASK"]);
-    let t = a.task.as_mut().unwrap();
-    t.open_compose("k".into());
-    let first = "first ".to_string() + &"word ".repeat(200);
-    t.compose.as_mut().unwrap().text = first + "newest";
-    let rows = screen(&a);
-    assert!(has(&rows, "newest▏"), "{rows:#?}");
+fn the_cursor_counts_cells_past_wide_characters() {
+    let left = KeyEvent::new(KeyCode::Left, KeyModifiers::NONE);
+    let a = replying("字字ab", &[left, left, left]);
+    let (rows, cursor) = screen_and_cursor(&a);
+    // The buffer holds a wide character's second cell as a blank.
+    assert!(rows[usize::from(LAST_TEXT_ROW)].starts_with("│字 字 ab "));
+    assert_eq!(
+        cursor,
+        Position::new(3, LAST_TEXT_ROW),
+        "after one wide character"
+    );
+}
+
+#[test]
+fn a_long_reply_shows_the_rows_around_its_cursor() {
+    let text = "first ".to_string() + &"word ".repeat(200) + "newest";
+    let a = replying(&text, &[]);
+    let (rows, cursor) = screen_and_cursor(&a);
+    assert!(has(&rows, "newest"), "{rows:#?}");
     assert!(!has(&rows, "first"), "{rows:#?}");
+    assert_eq!(
+        cursor.y, LAST_TEXT_ROW,
+        "the cursor's row is the last shown"
+    );
+    let home = KeyEvent::new(KeyCode::Home, KeyModifiers::CONTROL);
+    let a = replying(&text, &[home]);
+    let (rows, cursor) = screen_and_cursor(&a);
+    assert!(has(&rows, "│first word"), "{rows:#?}");
+    assert!(!has(&rows, "newest"), "{rows:#?}");
+    let first_text_row = LAST_TEXT_ROW + 1 - task::COMPOSE_ROWS;
+    assert_eq!(cursor, Position::new(1, first_text_row));
 }
 
 #[test]

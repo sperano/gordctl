@@ -273,8 +273,16 @@ fn ctrl_and_alt_chords_type_nothing_but_shift_and_altgr_do() {
         KeyCode::Char('@'),
         KeyModifiers::CONTROL | KeyModifiers::ALT,
     ));
-    let text = &a.task.as_ref().unwrap().compose.as_ref().unwrap().text;
-    assert_eq!(text, "A@");
+    let text = &a
+        .task
+        .as_ref()
+        .unwrap()
+        .compose
+        .as_ref()
+        .unwrap()
+        .input
+        .text();
+    assert_eq!(*text, "A@");
 }
 
 #[test]

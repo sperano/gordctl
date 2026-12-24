@@ -162,7 +162,7 @@ fn a_missing_task_or_a_failed_read_is_told() {
 #[test]
 fn a_task_gone_on_reload_drops_its_page_until_found_again() {
     let mut a = on_task(&["ASK"]);
-    a.task.as_mut().unwrap().open_compose("key-1".into());
+    a.task.as_mut().unwrap().open_compose("key-1".into(), None);
     assert!(a.update(Msg::Task(1, Ok(None))).is_empty());
     let t = a.task.as_ref().unwrap();
     assert_eq!(
@@ -273,9 +273,9 @@ fn refresh_reads_only_the_lists_shown() {
 
 fn sending(a: &mut App) {
     let t = a.task.as_mut().unwrap();
-    t.open_compose("key-1".into());
+    t.open_compose("key-1".into(), None);
     let c = t.compose.as_mut().unwrap();
-    c.text = "why?".into();
+    c.input.set_text("why?");
     c.sending = true;
 }
 
@@ -309,7 +309,7 @@ fn a_transient_failure_keeps_the_text_and_the_key_for_the_retry() {
     a.update(Msg::Sent(1, Err(ApiError::Transport("reset".into()))));
     let c = a.task.as_ref().unwrap().compose.clone().unwrap();
     assert_eq!(
-        (c.text.as_str(), c.key.as_str(), c.sending),
+        (c.input.text(), c.key.as_str(), c.sending),
         ("why?", "key-1", false)
     );
     assert_eq!(
@@ -419,7 +419,7 @@ fn a_refusal_keeps_the_text_and_resends_it_with_a_fresh_key() {
         Err(ApiError::GraphQL(vec!["bad command: empty text".into()])),
     ));
     let c = a.task.as_ref().unwrap().compose.clone().unwrap();
-    assert_eq!((c.text.as_str(), c.key.as_str()), ("why?", "key-2"));
+    assert_eq!((c.input.text(), c.key.as_str()), ("why?", "key-2"));
     assert_eq!(c.sent, vec![]);
     assert_eq!(a.status, "refused: bad command: empty text");
     let fx = a.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));

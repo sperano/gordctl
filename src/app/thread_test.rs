@@ -136,25 +136,28 @@ fn runs_and_their_lines_are_bounded() {
 #[test]
 fn compose_opens_in_ask_and_cycles_the_tasks_modes() {
     let mut t = page();
-    assert!(t.open_compose("k1".into()));
+    assert!(t.open_compose("k1".into(), None));
     assert_eq!(t.compose_mode(), Some("ASK"));
     t.cycle_mode();
     assert_eq!(t.compose_mode(), Some("NOTE"));
     t.cycle_mode();
     assert_eq!(t.compose_mode(), Some("DO"));
-    assert!(t.open_compose("k2".into()), "an open box stays as it is");
+    assert!(
+        t.open_compose("k2".into(), None),
+        "an open box stays as it is"
+    );
     assert_eq!(t.compose.as_ref().unwrap().key, "k1");
 }
 
 #[test]
 fn compose_without_ask_opens_in_the_first_mode_and_not_at_all_without_modes() {
     let mut t = TaskView::new("1".into(), 1);
-    assert!(!t.open_compose("k".into()), "not read yet");
+    assert!(!t.open_compose("k".into(), None), "not read yet");
     t.loaded(task("1", &["NOTE", "DO"], vec![]), false);
-    assert!(t.open_compose("k".into()));
+    assert!(t.open_compose("k".into(), None));
     assert_eq!(t.compose_mode(), Some("NOTE"));
     let mut none = TaskView::new("2".into(), 1);
     none.loaded(task("2", &[], vec![]), false);
-    assert!(!none.open_compose("k".into()));
+    assert!(!none.open_compose("k".into(), None));
     assert_eq!(none.compose, None);
 }

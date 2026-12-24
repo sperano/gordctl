@@ -9,6 +9,7 @@ mod app;
 mod ask;
 mod check;
 mod config;
+mod editor;
 mod runevent;
 mod runtime;
 mod stream;
