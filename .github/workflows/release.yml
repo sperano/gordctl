@@ -1,0 +1,122 @@
+# A version tag (vX.Y.Z, matching Cargo.toml's version) builds gordctl for
+# macOS arm64, Linux amd64 and Linux arm64 and publishes a GitHub release
+# with the archives and their SHA-256 sums. README.md, "Releases".
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+# Every job names the rights it needs; only the publishing job writes.
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: tag matches the crate, tests pass
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Tag matches Cargo.toml
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[] | select(.name == "gordctl") | .version')
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::tag $TAG does not match the crate's version $version (expected v$version)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: cargo test
+        run: cargo test --locked
+
+  build:
+    name: build ${{ matrix.target }}
+    needs: check
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-15
+          # The oldest supported Ubuntu runners, so the binaries link
+          # against an older glibc and run on more distributions.
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
+    env:
+      TARGET: ${{ matrix.target }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --target "$TARGET" && rustup default stable
+      - name: cargo build
+        run: cargo build --release --locked --target "$TARGET"
+      # Each runner is native to its target, so the binary just built
+      # writes its own completions.
+      - name: Package
+        run: |
+          name="gordctl-$VERSION-$TARGET"
+          bin="target/$TARGET/release/gordctl"
+          test "$("$bin" --version)" = "gordctl $VERSION"
+          mkdir -p "dist/$name/completions"
+          cp "$bin" LICENSE "dist/$name/"
+          "$bin" completions bash > "dist/$name/completions/gordctl.bash"
+          "$bin" completions zsh > "dist/$name/completions/_gordctl"
+          "$bin" completions fish > "dist/$name/completions/gordctl.fish"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gordctl-${{ matrix.target }}
+          path: dist/gordctl-${{ needs.check.outputs.version }}-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish the release
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gordctl-*
+          path: dist
+          merge-multiple: true
+      - name: SHA-256 sums
+        working-directory: dist
+        run: sha256sum gordctl-*.tar.gz > SHA256SUMS && cat SHA256SUMS
+      # gh uploads the assets to a draft and publishes it once they are
+      # all attached, so an immutable release is never left without them.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "gordctl $TAG" --generate-notes \
+            dist/gordctl-*.tar.gz dist/SHA256SUMS

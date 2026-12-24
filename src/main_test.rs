@@ -115,3 +115,112 @@ fn help_names_the_gordctl_config_directory() {
     assert!(help.contains("$XDG_CONFIG_HOME/gordctl/server"), "{help}");
     assert!(help.contains("$XDG_CONFIG_HOME/gordctl/token"), "{help}");
 }
+
+fn script(shell: Shell) -> String {
+    String::from_utf8(completions(shell)).unwrap()
+}
+
+#[test]
+fn completions_parse_a_shell() {
+    let cli = Cli::try_parse_from(["gordctl", "completions", "zsh"]).unwrap();
+    let Some(Command::Completions { shell }) = cli.command else {
+        panic!()
+    };
+    assert_eq!(shell, Shell::Zsh);
+    assert_eq!(
+        Cli::try_parse_from(["gordctl", "completions", "tcsh"])
+            .unwrap_err()
+            .kind(),
+        clap::error::ErrorKind::InvalidValue
+    );
+    assert_eq!(
+        Cli::try_parse_from(["gordctl", "completions"])
+            .unwrap_err()
+            .kind(),
+        clap::error::ErrorKind::MissingRequiredArgument
+    );
+}
+
+#[test]
+fn completion_scripts_complete_gordctl_and_its_subcommands() {
+    let bash = script(Shell::Bash);
+    assert!(bash.contains("complete -F _gordctl"), "{bash}");
+    assert!(bash.contains("gordctl,ask)"), "{bash}");
+    let zsh = script(Shell::Zsh);
+    assert!(zsh.starts_with("#compdef gordctl\n"), "{zsh}");
+    assert!(zsh.contains("'--server=["), "{zsh}");
+    let fish = script(Shell::Fish);
+    assert!(fish.contains("complete -c gordctl"), "{fish}");
+    assert!(
+        fish.contains("__fish_gordctl_using_subcommand ask\" -l task"),
+        "{fish}"
+    );
+}
+
+struct ClosedPipe;
+
+impl Write for ClosedPipe {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn print_completions_writes_the_script_and_succeeds() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(
+        print_completions(Shell::Zsh, &mut out, &mut err),
+        ExitCode::SUCCESS
+    );
+    assert_eq!(out, completions(Shell::Zsh));
+    assert!(err.is_empty());
+}
+
+#[test]
+fn print_completions_reports_a_failed_write_and_fails() {
+    let mut err = Vec::new();
+    assert_eq!(
+        print_completions(Shell::Bash, &mut ClosedPipe, &mut err),
+        ExitCode::FAILURE
+    );
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        format!(
+            "gordctl: {}\n",
+            std::io::Error::from(std::io::ErrorKind::BrokenPipe)
+        )
+    );
+}
+
+/// A writer that takes every byte and then fails to flush them.
+struct FailingFlush(Vec<u8>);
+
+impl Write for FailingFlush {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+}
+
+#[test]
+fn print_completions_reports_a_failed_flush_and_fails() {
+    let (mut out, mut err) = (FailingFlush(Vec::new()), Vec::new());
+    assert_eq!(
+        print_completions(Shell::Fish, &mut out, &mut err),
+        ExitCode::FAILURE
+    );
+    assert_eq!(out.0, completions(Shell::Fish));
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        format!(
+            "gordctl: {}\n",
+            std::io::Error::from(std::io::ErrorKind::BrokenPipe)
+        )
+    );
+}

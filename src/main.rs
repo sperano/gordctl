@@ -2,7 +2,8 @@
 //! listener. GraphQL draws the inbox, the board, the chats and the task
 //! pages; each task page follows its event stream (server-sent events)
 //! for the live run and the asks' replies; `gordctl ask` puts one
-//! question to the ask lane from a shell.
+//! question to the ask lane from a shell; `gordctl completions` prints a
+//! shell's completion script.
 
 mod api;
 mod app;
@@ -18,11 +19,13 @@ mod ui;
 #[cfg(test)]
 mod fixtures;
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
+use clap_complete::Shell;
 
 use crate::api::Client;
 use crate::app::Chat;
@@ -80,6 +83,21 @@ enum Command {
         #[arg(required = true, num_args = 1..)]
         question: Vec<String>,
     },
+    /// Print the completion script of a shell (bash, zsh, fish, ...),
+    /// without reading any setting or reaching Gordon.
+    Completions {
+        /// The shell completed.
+        #[arg(value_enum)]
+        shell: Shell,
+    },
+}
+
+/// The completion script of `shell`, built in memory: `generate` panics
+/// on a failed write, which stdout must report as an error instead.
+fn completions(shell: Shell) -> Vec<u8> {
+    let mut out = Vec::new();
+    clap_complete::generate(shell, &mut Cli::command(), NAME, &mut out);
+    out
 }
 
 /// The client conn and the environment configure, and where its
@@ -126,9 +144,27 @@ fn target(task: Option<String>, project: Option<String>, global: bool) -> Target
     }
 }
 
+/// Writes the completion script to `out`; a failed write is reported on `err`.
+fn print_completions(shell: Shell, out: &mut impl Write, err: &mut impl Write) -> ExitCode {
+    match out
+        .write_all(&completions(shell))
+        .and_then(|()| out.flush())
+    {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            // Nothing is left to report to if stderr fails too.
+            let _ = writeln!(err, "{NAME}: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
+    if let Some(Command::Completions { shell }) = cli.command {
+        return print_completions(shell, &mut std::io::stdout(), &mut std::io::stderr());
+    }
     let c = match checked_client(&cli.conn).await {
         Ok(c) => c,
         Err(e) => {
@@ -157,6 +193,7 @@ async fn main() -> ExitCode {
             .await
             .map_err(|e| e.to_string())
         }
+        Some(Command::Completions { .. }) => unreachable!("printed before the client"),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

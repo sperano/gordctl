@@ -9,6 +9,32 @@ with `reqwest` and `eventsource-stream`) for its new entries, its live
 run and the asks' replies as they stream; the reply box sends to the
 ask lane (or any mode the task takes) from the terminal.
 
+## Installing it
+
+Each [release](https://github.com/sperano/gordctl/releases) carries a
+`gordctl-<version>-<target>.tar.gz` archive for macOS arm64
+(`aarch64-apple-darwin`), Linux amd64 (`x86_64-unknown-linux-gnu`) and
+Linux arm64 (`aarch64-unknown-linux-gnu`), and `SHA256SUMS`, their
+SHA-256 sums. An archive holds the binary, the licence and the
+completions of bash, zsh and fish:
+
+```sh
+version=0.1.0 target=aarch64-apple-darwin
+base=https://github.com/sperano/gordctl/releases/download/v$version
+curl -fsSLO "$base/gordctl-$version-$target.tar.gz" -O "$base/SHA256SUMS"
+shasum -a 256 -c --ignore-missing SHA256SUMS   # Linux: sha256sum -c --ignore-missing SHA256SUMS
+tar -xzf "gordctl-$version-$target.tar.gz"
+install -m 755 "gordctl-$version-$target/gordctl" ~/.local/bin/
+```
+
+The completion scripts are in its `completions/` directory: copy
+`gordctl.bash` to `~/.local/share/bash-completion/completions/gordctl`,
+`_gordctl` to a directory of zsh's `$fpath`, `gordctl.fish` to
+`~/.config/fish/completions/`. `gordctl completions <shell>` prints the
+same scripts. A macOS binary downloaded with a browser is quarantined:
+`xattr -d com.apple.quarantine ~/.local/bin/gordctl` (`curl` sets no
+quarantine). From a checkout instead: `cargo install --locked --path .`.
+
 ## Running it
 
 Mint a token in the web app (Settings, API tokens), then:
@@ -17,7 +43,6 @@ Mint a token in the web app (Settings, API tokens), then:
 mkdir -p ~/.config/gordctl
 echo 'https://<token listener host>' > ~/.config/gordctl/server
 install -m 600 /dev/stdin ~/.config/gordctl/token <<< 'gordon_pat_...'
-cargo install --path .
 gordctl
 ```
 
@@ -81,6 +106,31 @@ The tests use an in-process fake server (`wiremock`), never a live
 Gordon. Every GraphQL operation the client sends is validated against
 `schema/`, a copy of Gordon's schema at the commit in `schema/VERSION`
 (see AGENTS.md for refreshing it).
+
+## Releases
+
+A tag `vX.Y.Z` pushed to GitHub runs `.github/workflows/release.yml`:
+it fails unless the tag is `v` followed by `Cargo.toml`'s `version`,
+runs the tests, builds the three targets natively (the Linux ones on
+Ubuntu 22.04, for its older glibc) and publishes the release with the
+archives, `SHA256SUMS` and generated notes. To cut one:
+
+1. Open a pull request that sets `version` in `Cargo.toml` and runs
+   `cargo check` (so `Cargo.lock` follows), and merge it.
+2. Tag the merged commit and push the tag:
+
+   ```sh
+   git switch main && git pull --ff-only
+   git tag -a v0.2.0 -m 'gordctl 0.2.0'
+   git push origin v0.2.0
+   ```
+
+A run that failed on a runner fault is re-run from the Actions tab. One
+that failed on the tagged commit (a version that does not match, a
+failing test or build) published nothing: delete the tag
+(`git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z`) and push it
+again on the fixed commit. Once a release is published its version is
+spent: fix forward with the next one.
 
 ## Not done yet
 
