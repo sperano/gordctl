@@ -258,8 +258,9 @@ impl App {
             }
             Msg::Board(n, r) if n == self.board_read => {
                 if let Some(b) = self.ok(r) {
-                    let board = &mut self.board;
-                    board.filter.load(rows::board_rows(&b), &mut board.rows);
+                    self.board
+                        .filter
+                        .load(rows::board_rows(&b), &mut self.board.rows);
                 }
                 vec![]
             }
