@@ -281,3 +281,29 @@ fn every_screen_reads_the_notifications_on_refresh() {
         assert_eq!(reads, 1, "{screen:?}: {fx:?}");
     }
 }
+
+/// Every navigation key of the notifications screen moves the selection
+/// as its binding names, arrows and Home/End included.
+#[test]
+fn the_list_keys_move_the_selection_as_named() {
+    use crate::app::keys::PAGE_LINES;
+    let last = PAGE_LINES + 1;
+    let mut a = app();
+    a.screen = Screen::Notifications;
+    let items = (0..=last)
+        .map(|i| notification(&(last - i).to_string(), &i.to_string()))
+        .collect();
+    answer(&mut a, items);
+    for (key, want) in [
+        (KeyCode::Down, 1),
+        (KeyCode::Up, 0),
+        (KeyCode::PageDown, PAGE_LINES),
+        (KeyCode::PageDown, last),
+        (KeyCode::PageUp, last - PAGE_LINES),
+        (KeyCode::End, last),
+        (KeyCode::Home, 0),
+    ] {
+        a.key(KeyEvent::new(key, KeyModifiers::NONE));
+        assert_eq!(a.notifications.selected, Some(want), "{key:?}");
+    }
+}

@@ -64,8 +64,9 @@ setting to fix. `gordctl --version` prints its version.
 | --- | --- |
 | everywhere | `Ctrl+C` quit |
 | screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4`/`n` notifications, `/` search, `r` reload, `?` the screen's keys, `q` quit |
-| lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `f` filter, `F` clear the filter |
-| notifications | `m` mark every notification listed read |
+| inbox and board | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `f` filter, `F` clear the filter |
+| notifications | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `m` mark every notification listed read (no filter) |
+| chats | `j`/`k` or arrows move, `Enter` open |
 | filter line | type to narrow the list, `Enter` keep, `Esc` put back the filter the edit started from |
 | search | type the query, arrows or `Ctrl+N`/`Ctrl+P` move, `PgUp`/`PgDn`, `Enter` open, `Esc` back to the list |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
