@@ -44,6 +44,8 @@ fn raw(pos: &str, text: &str) -> StoredEvent {
 fn answer(uid: &str, ended: &str, events: Vec<StoredEvent>, more: bool) -> OutputRead {
     OutputRead {
         stream: RunStream {
+            created_at: String::new(),
+            dropped: 0,
             task_uid: uid.into(),
             run_name: "build-3".into(),
             events: 0,

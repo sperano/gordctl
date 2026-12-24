@@ -11,6 +11,7 @@ use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use crate::api::commands::Command;
 use crate::api::{Client, commands, infra, ops};
 use crate::app::{App, Chat, Effect, Msg};
 use crate::browser;
@@ -167,18 +168,24 @@ impl Executor {
             Effect::LoadTask { id, generation } => {
                 self.answer(async move { Msg::Task(generation, ops::task(&c, &id).await) });
             }
+            Effect::LoadRuns {
+                id,
+                generation,
+                request,
+            } => self.answer(runs(c, id, generation, request)),
+            Effect::LoadRunEvents {
+                generation,
+                uid,
+                after,
+                request,
+            } => self.answer(run_events(c, generation, uid, after, request)),
             Effect::Send {
                 generation,
                 id,
                 key,
                 mode,
                 text,
-            } => self.answer(async move {
-                Msg::Sent(
-                    generation,
-                    ops::send_message(&c, &id, &key, &mode, &text).await,
-                )
-            }),
+            } => self.answer(send(c, generation, id, key, mode, text)),
             Effect::OpenUrl(url) => {
                 let opener = self.opener;
                 self.answer(async move { Msg::Opened(browser::open(opener, &url).await) });
@@ -186,15 +193,8 @@ impl Executor {
             Effect::LoadCommandTask { id, request } => self.answer(async move {
                 Msg::CommandTask(request, commands::command_task(&c, &id).await)
             }),
-            Effect::Command { id, key, command } => self.answer(async move {
-                let r = commands::send(&c, &id, &key, &command).await;
-                Msg::CommandSent(key, r)
-            }),
-            Effect::PollOutcome { id, key, after } => self.answer(async move {
-                tokio::time::sleep(after).await;
-                let r = commands::outcome(&c, &id, &key).await;
-                Msg::Outcome(key, r)
-            }),
+            Effect::Command { id, key, command } => self.answer(send_command(c, id, key, command)),
+            Effect::PollOutcome { id, key, after } => self.answer(outcome(c, id, key, after)),
             Effect::NoticeTimer { id, after } => self.answer(async move {
                 tokio::time::sleep(after).await;
                 Msg::NoticeTimer(id)
@@ -296,6 +296,52 @@ async fn open_chat(c: &Client, chat: &Chat) -> Result<String, crate::api::ApiErr
 async fn limits(c: Client, n: u64) -> Msg {
     let (accounts, github) = tokio::join!(infra::account_limits(&c), infra::github_rate_limits(&c));
     Msg::Limits(n, accounts, github)
+}
+
+/// Task id's runs, tagged with generation and request.
+async fn runs(c: Client, id: String, generation: u64, request: u64) -> Msg {
+    Msg::Runs(generation, request, ops::task_runs(&c, &id).await)
+}
+
+/// Run uid's stored events after the position after, tagged with
+/// generation and request.
+async fn run_events(c: Client, generation: u64, uid: String, after: u64, request: u64) -> Msg {
+    let result = ops::run_events(&c, &uid, after).await;
+    Msg::RunEvents {
+        generation,
+        uid,
+        request,
+        result,
+    }
+}
+
+/// Sends text to task id in mode under key, tagged with generation.
+async fn send(
+    c: Client,
+    generation: u64,
+    id: String,
+    key: String,
+    mode: String,
+    text: String,
+) -> Msg {
+    Msg::Sent(
+        generation,
+        ops::send_message(&c, &id, &key, &mode, &text).await,
+    )
+}
+
+/// Sends command on task id under key.
+async fn send_command(c: Client, id: String, key: String, command: Command) -> Msg {
+    let r = commands::send(&c, &id, &key, &command).await;
+    Msg::CommandSent(key, r)
+}
+
+/// What became of the command sent on task id under key, read once
+/// after has passed.
+async fn outcome(c: Client, id: String, key: String, after: Duration) -> Msg {
+    tokio::time::sleep(after).await;
+    let r = commands::outcome(&c, &id, &key).await;
+    Msg::Outcome(key, r)
 }
 
 /// Build Task name's output after held, tagged with read.

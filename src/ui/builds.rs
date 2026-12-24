@@ -10,8 +10,9 @@ use ratatui::style::{Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph};
 
+use super::run::kind_style;
 use super::task::stream_label;
-use super::thread::{kind_style, window};
+use super::thread::window;
 use crate::api::infra::model::{Build, Builder};
 use crate::app::buildoutput::OutputView;
 use crate::app::builds::BuildsView;

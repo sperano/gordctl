@@ -153,6 +153,8 @@ fn the_output_replaces_the_list_with_its_lines_and_state() {
         .collect();
     let read = OutputRead {
         stream: RunStream {
+            created_at: String::new(),
+            dropped: 0,
             task_uid: "u1".into(),
             run_name: "build-3".into(),
             events: 30,
@@ -180,6 +182,8 @@ fn a_scrolled_output_draws_the_window_above_the_tail() {
         .collect();
     let read = OutputRead {
         stream: RunStream {
+            created_at: String::new(),
+            dropped: 0,
             task_uid: "u1".into(),
             run_name: "build-3".into(),
             events: 30,

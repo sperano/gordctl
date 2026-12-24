@@ -9,6 +9,7 @@ mod limits;
 mod lists;
 mod overlay;
 mod pods;
+mod run;
 mod search;
 pub(crate) mod task;
 mod thread;

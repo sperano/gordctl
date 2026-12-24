@@ -89,6 +89,7 @@ fn event_line(e: &StoredEvent) -> Option<Line> {
         Err(_) => Some(Line {
             kind: Kind::Failure,
             text: UNREADABLE.into(),
+            detail: None,
         }),
     }
 }

@@ -35,7 +35,7 @@ pub fn builds_subscription() -> String {
 
 const BUILD_OUTPUT_QUERY: &str = "query BuildOutput($name: String!) { \
      buildOutput(taskName: $name) { taskUid runName events ended } }";
-const RUN_EVENTS_QUERY: &str = "query RunEvents($uid: String!, $after: ID, $limit: Int) { \
+const RUN_EVENTS_QUERY: &str = "query BuildRunEvents($uid: String!, $after: ID, $limit: Int) { \
      runEvents(taskUid: $uid, after: $after, limit: $limit) { events { pos event } next } }";
 const CANCEL_BUILD: &str = "mutation CancelBuild($id: String!, $key: String!) { \
      cancelBuild(id: $id, key: $key) { build duplicate } }";
