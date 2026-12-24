@@ -102,6 +102,18 @@ fn raw_text_skips_tags_and_other_closings_up_to_its_own() {
         ]
     );
     assert_eq!(tokens("<style>a</"), vec![open("style", &[])]);
+    assert_eq!(
+        tokens("<script></scriptx></script >z"),
+        vec![
+            open("script", &[]),
+            Token::Close("script".into()),
+            Token::Text("z".into())
+        ]
+    );
+    assert_eq!(
+        tokens("<style>a</style"),
+        vec![open("style", &[]), Token::Text("</style".into())]
+    );
 }
 
 #[test]

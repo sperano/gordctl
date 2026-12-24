@@ -53,8 +53,9 @@ pub fn tokens(html: &str) -> Vec<Token> {
     out
 }
 
-/// rest from the first `</name` (any case), the raw text before it
-/// skipped whole, a '<' opening a tag included; "" when there is none.
+/// rest from the first `</name` (any case) that ends the name (a space,
+/// '/', '>' or the end follows), the raw text before it skipped whole,
+/// a '<' opening a tag included; "" when there is none.
 fn skip_raw_text<'a>(rest: &'a str, name: &str) -> &'a str {
     let close = format!("</{name}");
     rest.match_indices("</")
@@ -62,6 +63,10 @@ fn skip_raw_text<'a>(rest: &'a str, name: &str) -> &'a str {
             rest.as_bytes()
                 .get(*at..at + close.len())
                 .is_some_and(|b| b.eq_ignore_ascii_case(close.as_bytes()))
+                && rest[at + close.len()..]
+                    .chars()
+                    .next()
+                    .is_none_or(|c| c.is_ascii_whitespace() || matches!(c, '/' | '>'))
         })
         .map_or("", |(at, _)| &rest[at..])
 }
