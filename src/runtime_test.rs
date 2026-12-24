@@ -244,6 +244,21 @@ async fn a_notice_timer_answers_once_its_time_has_passed() {
 }
 
 #[tokio::test]
+async fn an_opened_link_answers_what_its_opener_did() {
+    let (tx, mut rx) = mpsc::channel(16);
+    let mut e = Executor::new(client("http://127.0.0.1:9"), tx, None);
+    e.opener = "true";
+    e.run(vec![Effect::OpenUrl("https://x.y".into())]);
+    assert!(matches!(rx.recv().await, Some(Msg::Opened(Ok(())))));
+    e.opener = "false";
+    e.run(vec![Effect::OpenUrl("https://x.y".into())]);
+    match rx.recv().await {
+        Some(Msg::Opened(Err(why))) => assert_eq!(why, "false failed (exit status: 1)"),
+        other => panic!("unexpected answer {other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn a_mark_sends_its_mutation_and_answers_the_projects_marks() {
     let s = MockServer::start().await;
     Mock::given(body_partial_json(

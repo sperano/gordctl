@@ -8,6 +8,7 @@ pub mod dialog;
 pub mod filter;
 pub mod keymap;
 pub mod keys;
+pub mod links;
 pub mod notice;
 pub mod outbox;
 pub mod picker;
@@ -87,6 +88,8 @@ pub enum Msg {
     Refresh,
     /// The timer of the notice of that id fired.
     NoticeTimer(u64),
+    /// The browser opened a link, or why it did not.
+    Opened(Result<(), String>),
     /// The typing of the search's edit of that number paused.
     SearchTimer(u64),
     /// The tasks found for the search's edit of that number, and whether
@@ -135,6 +138,9 @@ pub enum Effect {
         mode: String,
         text: String,
     },
+    /// Open an `http` or `https` URL in the browser, answering
+    /// `Msg::Opened`.
+    OpenUrl(String),
     /// Read what the command menu needs of task id, answering with the
     /// request's number.
     LoadCommandTask {
@@ -364,6 +370,12 @@ impl App {
             Msg::Refresh => self.refresh(),
             Msg::NoticeTimer(id) => {
                 self.notices.timer(id);
+                vec![]
+            }
+            Msg::Opened(r) => {
+                if let Err(e) = r {
+                    self.tell(Level::Error, format!("not opened: {e}"));
+                }
                 vec![]
             }
             Msg::SearchTimer(edit) => self.search_timer(edit),

@@ -1,6 +1,7 @@
 //! The task page: its header, its thread, its live run and the reply box.
 
 use std::cell::Cell;
+use std::rc::Rc;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -8,7 +9,8 @@ use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
-use super::thread::{lines, run_lines, window};
+use super::cache::Cache;
+use super::thread::{blocks, line_count, run_lines, window};
 use crate::app::rows::status_label;
 use crate::app::thread::{Focus, TaskView};
 use crate::stream::Status;
@@ -19,8 +21,9 @@ const COMPOSE_ROWS: u16 = 6;
 /// The run pane's share of the page, in percent, while a run is followed.
 const RUN_PANE_PERCENT: u16 = 40;
 
-/// Draws the page of t, or that it is being read, or that it is gone.
-pub fn draw(frame: &mut Frame, area: Rect, t: Option<&TaskView>) {
+/// Draws the page of t, or that it is being read, or that it is gone;
+/// the thread's bodies come from cache.
+pub fn draw(frame: &mut Frame, area: Rect, t: Option<&TaskView>, cache: &mut Cache) {
     let Some(t) = t else { return };
     let Some((title, status, mode, agent)) = t.header() else {
         let what = if t.gone {
@@ -39,7 +42,7 @@ pub fn draw(frame: &mut Frame, area: Rect, t: Option<&TaskView>) {
     ])
     .areas(area);
     frame.render_widget(header(t, &title, &status, &mode, &agent), head);
-    panes(frame, body, t);
+    panes(frame, body, t, cache);
     compose_box(frame, compose, t);
 }
 
@@ -61,14 +64,14 @@ fn compose_lines(text: &str, width: u16) -> Vec<String> {
 }
 
 /// The thread, and below it the newest followed run while there is one.
-fn panes(frame: &mut Frame, area: Rect, t: &TaskView) {
+fn panes(frame: &mut Frame, area: Rect, t: &TaskView, cache: &mut Cache) {
     let Some(p) = t.runs.last() else {
-        let all = lines(t, inner_width(area));
+        let all = blocks(t, inner_width(area), cache);
         pane(
             frame,
             area,
             " Thread ",
-            all,
+            &all,
             (t.thread_scroll, &t.thread_max),
             t.focus == Focus::Thread,
         );
@@ -79,12 +82,12 @@ fn panes(frame: &mut Frame, area: Rect, t: &TaskView) {
         Constraint::Percentage(RUN_PANE_PERCENT),
     ])
     .areas(area);
-    let all = lines(t, inner_width(thread));
+    let all = blocks(t, inner_width(thread), cache);
     pane(
         frame,
         thread,
         " Thread ",
-        all,
+        &all,
         (t.thread_scroll, &t.thread_max),
         t.focus == Focus::Thread,
     );
@@ -94,12 +97,12 @@ fn panes(frame: &mut Frame, area: Rect, t: &TaskView) {
         p.ended.replace('_', " ")
     };
     let title = format!(" Run {} · {ended} ", p.name);
-    let all = run_lines(p, inner_width(run));
+    let all = vec![Rc::from(run_lines(p, inner_width(run)))];
     pane(
         frame,
         run,
         &title,
-        all,
+        &all,
         (t.run_scroll, &t.run_max),
         t.focus == Focus::Run,
     );
@@ -177,12 +180,12 @@ fn pane(
     frame: &mut Frame,
     area: Rect,
     title: &str,
-    all: Vec<Line<'static>>,
+    all: &[Rc<[Line<'static>]>],
     (scroll, max): (usize, &Cell<usize>),
     focused: bool,
 ) {
     let height = usize::from(area.height.saturating_sub(2));
-    max.set(all.len().saturating_sub(height));
+    max.set(line_count(all).saturating_sub(height));
     let border = if focused {
         Style::new().cyan()
     } else {

@@ -39,6 +39,7 @@ pub enum Action {
     Back,
     Pane,
     Reply,
+    Links,
     Send,
     NextMode,
     NewLine,
@@ -274,6 +275,7 @@ pub static TASK: Section = Section {
     title: "Task page",
     bindings: &[
         hint(&[ch('a'), ch('m')], Action::Reply, "reply"),
+        bind(&[ch('o')], Action::Links, "links"),
         hint(&[ch('x')], Action::Commands, "commands"),
         bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "scroll up"),
         bind(

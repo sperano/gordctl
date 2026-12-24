@@ -14,7 +14,8 @@ const WIDE: u16 = 3 * COLUMN_MIN_WIDTH + BORDERS;
 
 fn buffer(a: &App, width: u16) -> Buffer {
     let mut t = Terminal::new(TestBackend::new(width, HEIGHT)).unwrap();
-    t.draw(|f| crate::ui::draw(f, a, true)).unwrap();
+    t.draw(|f| crate::ui::draw(f, a, true, &mut crate::ui::Cache::default()))
+        .unwrap();
     t.backend().buffer().clone()
 }
 

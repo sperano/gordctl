@@ -13,6 +13,7 @@ use tokio::task::JoinHandle;
 
 use crate::api::{Client, commands, ops};
 use crate::app::{App, Chat, Effect, Msg};
+use crate::browser;
 use crate::ui;
 use crate::{state, stream};
 
@@ -49,8 +50,9 @@ async fn event_loop(
     let color = ui::color_enabled(std::env::var_os("NO_COLOR").as_deref());
     let mut keys = EventStream::new();
     let mut refresh = refresh_clock();
+    let mut cache = ui::Cache::default();
     while !app.quit {
-        terminal.draw(|f| ui::draw(f, &app, color))?;
+        terminal.draw(|f| ui::draw(f, &app, color, &mut cache))?;
         let fx = tokio::select! {
             ev = keys.next() => match ev {
                 Some(Ok(Event::Key(k))) if k.kind == KeyEventKind::Press => app.key(k),
@@ -93,6 +95,8 @@ pub struct Executor {
     project_file: Option<PathBuf>,
     /// The stream followed, aborted when another is followed.
     follow: Option<JoinHandle<()>>,
+    /// The program a link is opened with (`browser::opener`).
+    opener: &'static str,
     /// The number of the last save started.
     saves: u64,
     /// The number of the last save written: one finishing after a newer
@@ -107,6 +111,7 @@ impl Executor {
             tx,
             project_file,
             follow: None,
+            opener: browser::opener(),
             saves: 0,
             saved: Arc::default(),
         }
@@ -169,6 +174,10 @@ impl Executor {
                     ops::send_message(&c, &id, &key, &mode, &text).await,
                 )
             }),
+            Effect::OpenUrl(url) => {
+                let opener = self.opener;
+                self.answer(async move { Msg::Opened(browser::open(opener, &url).await) });
+            }
             Effect::LoadCommandTask { id, request } => self.answer(async move {
                 Msg::CommandTask(request, commands::command_task(&c, &id).await)
             }),
