@@ -62,11 +62,21 @@ setting to fix. `gordctl --version` prints its version.
 
 | Where | Keys |
 | --- | --- |
-| everywhere | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `r` reload, `q` quit, `Ctrl+C` quit |
+| everywhere | `Ctrl+C` quit |
+| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `r` reload, `?` the screen's keys, `q` quit |
 | lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open |
-| board | `[` / `]` previous / next project (every project first) |
+| board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
 | task page | `a` (or `m`) reply box, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `Esc` back |
-| reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close |
+| reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close (asks first when text is typed) |
+| confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
+| picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
+
+The status line names the keys taken now; `?` lists them all, from the
+same key map the keys are handled by. Its notices are marked `•` info,
+`✓` success or `✗` error, shown at least 2 s before a newer one replaces
+them, then 6 s in all (15 s for an error). The screens need at least
+80x24; a smaller terminal shows a message instead. `NO_COLOR` set to
+anything but empty draws without colours.
 
 The inbox and the board are read again every 30 s while shown (they
 have no stream). A task page reads up to five transcript pages, then

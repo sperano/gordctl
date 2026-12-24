@@ -2,13 +2,21 @@
 //! a message to `App`, which answers the effects to run (reads, the
 //! stream, sends). No I/O happens here, so all of it is tested directly.
 
+pub mod dialog;
+pub mod keymap;
 pub mod keys;
+pub mod notice;
+pub mod picker;
 pub mod rows;
 pub mod thread;
+
+use std::time::Duration;
 
 use crate::api::ApiError;
 use crate::api::model::{Board, CommandReceipt, Inbox, Task};
 use crate::stream::Update;
+pub use dialog::{Confirm, Confirmed, Help, Modal};
+use notice::{Level, Notice, Notices};
 use rows::Rows;
 use thread::TaskView;
 
@@ -60,6 +68,8 @@ pub enum Msg {
     Sent(u64, Result<CommandReceipt, ApiError>),
     /// The refresh clock: the inbox and the board have no stream.
     Refresh,
+    /// The timer of the notice of that id fired.
+    NoticeTimer(u64),
 }
 
 /// Work for the runtime.
@@ -93,6 +103,11 @@ pub enum Effect {
         mode: String,
         text: String,
     },
+    /// Answer `Msg::NoticeTimer(id)` once after has passed.
+    NoticeTimer {
+        id: u64,
+        after: Duration,
+    },
 }
 
 /// The client's state.
@@ -106,8 +121,12 @@ pub struct App {
     pub board: BoardView,
     pub chats: Chats,
     pub task: Option<TaskView>,
-    /// The last thing worth telling: an error, a send's receipt.
-    pub status: String,
+    /// The status line's notices: info, success and error text.
+    pub notices: Notices,
+    /// The dialog over the screen, which takes the keys.
+    pub modal: Option<Modal>,
+    /// The help overlay, over the screen and any dialog.
+    pub help: Option<Help>,
     pub quit: bool,
     generation: u64,
     /// The number of the last inbox, board or chat request: only the
@@ -133,7 +152,9 @@ impl App {
             board: BoardView::default(),
             chats: Chats::default(),
             task: None,
-            status: String::new(),
+            notices: Notices::default(),
+            modal: None,
+            help: None,
             quit: false,
             generation: 0,
             requests: 0,
@@ -172,6 +193,36 @@ impl App {
 
     /// Applies an answer.
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
+        let mut fx = self.apply(msg);
+        fx.extend(self.notice_timers());
+        fx
+    }
+
+    /// The notice shown on the status line.
+    pub fn notice(&self) -> Option<&Notice> {
+        self.notices.current()
+    }
+
+    /// Tells text at level on the status line.
+    pub(crate) fn tell(&mut self, level: Level, text: impl Into<String>) {
+        self.notices.tell(level, text.into());
+    }
+
+    /// The timers the notices told since the last call need.
+    pub(crate) fn notice_timers(&mut self) -> Vec<Effect> {
+        self.notices
+            .take_timers()
+            .into_iter()
+            .map(|(id, after)| Effect::NoticeTimer { id, after })
+            .collect()
+    }
+
+    /// Whether the reply box of the task page shown takes the keys.
+    pub fn composing(&self) -> bool {
+        self.screen == Screen::Task && self.task.as_ref().is_some_and(|t| t.compose.is_some())
+    }
+
+    fn apply(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
             Msg::Inbox(n, r) if n == self.inbox_read => {
                 if let Some(i) = self.ok(r) {
@@ -211,6 +262,10 @@ impl App {
                 vec![]
             }
             Msg::Refresh => self.refresh(),
+            Msg::NoticeTimer(id) => {
+                self.notices.timer(id);
+                vec![]
+            }
         }
     }
 
@@ -226,7 +281,7 @@ impl App {
 
     /// r's value, or None with its error told.
     fn ok<T>(&mut self, r: Result<T, ApiError>) -> Option<T> {
-        r.map_err(|e| self.status = e.to_string()).ok()
+        r.map_err(|e| self.tell(Level::Error, e.to_string())).ok()
     }
 
     /// Goes to screen, with the reads it needs.
@@ -279,7 +334,6 @@ impl App {
         self.generation += 1;
         self.task = Some(TaskView::new(id.clone(), self.generation));
         self.screen = Screen::Task;
-        self.status.clear();
         vec![
             Effect::StopFollow,
             Effect::LoadTask {
@@ -299,7 +353,7 @@ impl App {
             Ok(r) => r,
             Err(e) => {
                 if self.page(g).is_some() {
-                    self.status = e.to_string();
+                    self.tell(Level::Error, e.to_string());
                 }
                 return vec![];
             }
@@ -311,7 +365,9 @@ impl App {
             page.gone = true;
             page.task = None;
             page.compose = None;
-            self.status = format!("no task {}", page.id);
+            let text = format!("no task {}", page.id);
+            self.drop_discard(g);
+            self.tell(Level::Error, text);
             return vec![];
         };
         let id = task.id.clone();
@@ -338,7 +394,8 @@ impl App {
         let new_key = self.new_key;
         let Some(page) = self.page(g) else { return };
         let Some(c) = page.compose.as_mut() else {
-            self.status = sent_status(r, false);
+            let (level, text) = sent_status(r, false);
+            self.tell(level, text);
             return;
         };
         c.sending = false;
@@ -347,14 +404,15 @@ impl App {
             Err(_) => c.refused(new_key),
             Ok(_) => page.compose = None,
         }
-        self.status = sent_status(r, true);
+        let (level, text) = sent_status(r, true);
+        self.tell(level, text);
     }
 }
 
-/// The status line telling a send's answer; can_retry says whether a box
-/// is left for Enter to resend.
-fn sent_status(r: &Result<CommandReceipt, ApiError>, can_retry: bool) -> String {
-    match r {
+/// The notice telling a send's answer; can_retry says whether a box is
+/// left for Enter to resend.
+fn sent_status(r: &Result<CommandReceipt, ApiError>, can_retry: bool) -> (Level, String) {
+    let text = match r {
         Err(e) if e.is_transient() && can_retry => format!("not sent ({e}): Enter retries"),
         Err(e) if e.is_transient() => format!("not sent ({e})"),
         Err(e) => format!("refused: {e}"),
@@ -364,9 +422,10 @@ fn sent_status(r: &Result<CommandReceipt, ApiError>, can_retry: bool) -> String 
             } else {
                 "sent"
             };
-            format!("{} {verb}", receipt.command)
+            return (Level::Success, format!("{} {verb}", receipt.command));
         }
-    }
+    };
+    (Level::Error, text)
 }
 
 #[cfg(test)]

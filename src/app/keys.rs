@@ -1,9 +1,13 @@
-//! What each key does, by screen.
+//! What each key does, by layer: the help overlay, a dialog, the reply
+//! box, then the screen. Keys resolve through `keymap`, which the help
+//! and the hints are drawn from.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use super::keymap::{self, Action};
+use super::notice::Level;
 use super::thread::Focus;
-use super::{App, Chat, Effect, Screen};
+use super::{App, Chat, Confirmed, Effect, Screen};
 
 /// Lines a page key scrolls.
 pub const PAGE_LINES: usize = 10;
@@ -11,60 +15,78 @@ pub const PAGE_LINES: usize = 10;
 impl App {
     /// Applies a key press.
     pub fn key(&mut self, k: KeyEvent) -> Vec<Effect> {
-        if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
+        let mut fx = self.dispatch(k);
+        fx.extend(self.notice_timers());
+        fx
+    }
+
+    fn dispatch(&mut self, k: KeyEvent) -> Vec<Effect> {
+        let action = keymap::lookup(&keymap::active(self), &k);
+        if action == Some(Action::Quit) {
             self.quit = true;
             return vec![];
         }
-        if self.task.as_ref().is_some_and(|t| t.compose.is_some()) && self.screen == Screen::Task {
-            return self.compose_key(k);
+        if self.help.is_some() {
+            self.help_key(action);
+            return vec![];
         }
-        if let Some(fx) = self.global_key(k.code) {
+        if self.modal.is_some() {
+            return self.modal_key(action, k);
+        }
+        if self.composing() {
+            return self.compose_key(action, k);
+        }
+        let Some(action) = action else {
+            return vec![];
+        };
+        if let Some(fx) = self.global_key(action) {
             return fx;
         }
         match self.screen {
-            Screen::Inbox => self.list_key(k.code, false),
-            Screen::Board => self.list_key(k.code, true),
-            Screen::Chats => self.chats_key(k.code),
-            Screen::Task => self.task_key(k.code),
+            Screen::Inbox => self.list_key(action, false),
+            Screen::Board => self.list_key(action, true),
+            Screen::Chats => self.chats_key(action),
+            Screen::Task => self.task_key(action),
         }
     }
 
-    /// The keys of every screen but the reply box.
-    fn global_key(&mut self, code: KeyCode) -> Option<Vec<Effect>> {
-        let fx = match code {
-            KeyCode::Char('q') => {
-                self.quit = true;
+    /// The keys of every screen.
+    fn global_key(&mut self, action: Action) -> Option<Vec<Effect>> {
+        let fx = match action {
+            Action::Inbox => self.show(Screen::Inbox),
+            Action::Board => self.show(Screen::Board),
+            Action::Chats => self.show(Screen::Chats),
+            Action::Reload => self.reads(self.screen),
+            Action::Help => {
+                self.open_help();
                 vec![]
             }
-            KeyCode::Char('1' | 'i') => self.show(Screen::Inbox),
-            KeyCode::Char('2' | 'b') => self.show(Screen::Board),
-            KeyCode::Char('3' | 'c') => self.show(Screen::Chats),
-            KeyCode::Char('r') => self.reads(self.screen),
             _ => return None,
         };
         Some(fx)
     }
 
-    fn list_key(&mut self, code: KeyCode, board: bool) -> Vec<Effect> {
+    fn list_key(&mut self, action: Action, board: bool) -> Vec<Effect> {
         let rows = if board {
             &mut self.board.rows
         } else {
             &mut self.inbox
         };
-        match code {
-            KeyCode::Down | KeyCode::Char('j') => rows.step(1),
-            KeyCode::Up | KeyCode::Char('k') => rows.step(-1),
-            KeyCode::PageDown => rows.step(page()),
-            KeyCode::PageUp => rows.step(-page()),
-            KeyCode::Home | KeyCode::Char('g') => rows.jump(false),
-            KeyCode::End | KeyCode::Char('G') => rows.jump(true),
-            KeyCode::Enter => {
+        match action {
+            Action::Down => rows.step(1),
+            Action::Up => rows.step(-1),
+            Action::PageDown => rows.step(page()),
+            Action::PageUp => rows.step(-page()),
+            Action::First => rows.jump(false),
+            Action::Last => rows.jump(true),
+            Action::Open => {
                 if let Some(id) = rows.task().map(|t| t.id.clone()) {
                     return self.open_task(id);
                 }
             }
-            KeyCode::Char(']') if board => return self.switch_project(1),
-            KeyCode::Char('[') if board => return self.switch_project(-1),
+            Action::NextProject => return self.switch_project(1),
+            Action::PrevProject => return self.switch_project(-1),
+            Action::PickProject => self.pick_project(),
             _ => {}
         }
         vec![]
@@ -73,7 +95,7 @@ impl App {
     /// Shows the next (or previous) project's board; "every project"
     /// comes before the first.
     fn switch_project(&mut self, delta: isize) -> Vec<Effect> {
-        let b = &mut self.board;
+        let b = &self.board;
         let n = b.projects.len() + 1;
         let at = b
             .project
@@ -83,19 +105,23 @@ impl App {
         let to = (at.cast_signed() + delta)
             .rem_euclid(n.cast_signed())
             .cast_unsigned();
-        b.project = to.checked_sub(1).map(|i| b.projects[i].clone());
-        b.rows = super::rows::Rows::default();
+        let project = to.checked_sub(1).map(|i| b.projects[i].clone());
+        self.show_project(project)
+    }
+
+    /// Shows project's board (None: every project's).
+    pub(crate) fn show_project(&mut self, project: Option<String>) -> Vec<Effect> {
+        self.board.project = project;
+        self.board.rows = super::rows::Rows::default();
         vec![self.load_board()]
     }
 
-    fn chats_key(&mut self, code: KeyCode) -> Vec<Effect> {
+    fn chats_key(&mut self, action: Action) -> Vec<Effect> {
         let c = &mut self.chats;
-        match code {
-            KeyCode::Down | KeyCode::Char('j') => {
-                c.selected = (c.selected + 1).min(c.projects.len());
-            }
-            KeyCode::Up | KeyCode::Char('k') => c.selected = c.selected.saturating_sub(1),
-            KeyCode::Enter => {
+        match action {
+            Action::Down => c.selected = (c.selected + 1).min(c.projects.len()),
+            Action::Up => c.selected = c.selected.saturating_sub(1),
+            Action::Open => {
                 let chat = match c.selected.checked_sub(1) {
                     None => Chat::Global,
                     Some(i) => Chat::Project(c.projects[i].clone()),
@@ -107,8 +133,8 @@ impl App {
         vec![]
     }
 
-    fn task_key(&mut self, code: KeyCode) -> Vec<Effect> {
-        if matches!(code, KeyCode::Esc | KeyCode::Backspace) {
+    fn task_key(&mut self, action: Action) -> Vec<Effect> {
+        if action == Action::Back {
             return self.show(self.back);
         }
         let new_key = self.new_key;
@@ -116,28 +142,28 @@ impl App {
             return vec![];
         };
         let has_runs = !t.runs.is_empty();
-        match code {
-            KeyCode::Up | KeyCode::Char('k') => t.scroll_by(1),
-            KeyCode::Down | KeyCode::Char('j') => t.scroll_by(-1),
-            KeyCode::PageUp => t.scroll_by(page()),
-            KeyCode::PageDown => t.scroll_by(-page()),
-            KeyCode::End | KeyCode::Char('G') => t.scroll_to_tail(),
-            KeyCode::Tab if has_runs => {
+        match action {
+            Action::Up => t.scroll_by(1),
+            Action::Down => t.scroll_by(-1),
+            Action::PageUp => t.scroll_by(page()),
+            Action::PageDown => t.scroll_by(-page()),
+            Action::Last => t.scroll_to_tail(),
+            Action::Pane if has_runs => {
                 t.focus = if t.focus == Focus::Thread {
                     Focus::Run
                 } else {
                     Focus::Thread
                 };
             }
-            KeyCode::Char('a' | 'm') if !t.open_compose(new_key()) => {
-                self.status = "this task takes no message".into();
+            Action::Reply if !t.open_compose(new_key()) => {
+                self.tell(Level::Info, "this task takes no message");
             }
             _ => {}
         }
         vec![]
     }
 
-    fn compose_key(&mut self, k: KeyEvent) -> Vec<Effect> {
+    fn compose_key(&mut self, action: Option<Action>, k: KeyEvent) -> Vec<Effect> {
         let Some(t) = self.task.as_mut() else {
             return vec![];
         };
@@ -147,16 +173,25 @@ impl App {
         if c.sending {
             return vec![];
         }
-        match k.code {
-            KeyCode::Esc => t.compose = None,
-            KeyCode::Tab => t.cycle_mode(),
-            KeyCode::Enter if k.modifiers.contains(KeyModifiers::ALT) => c.text.push('\n'),
-            KeyCode::Char('j') if k.modifiers.contains(KeyModifiers::CONTROL) => c.text.push('\n'),
-            KeyCode::Enter => return self.send(),
-            KeyCode::Backspace => {
+        match action {
+            Some(Action::Close) if c.text.trim().is_empty() => t.compose = None,
+            Some(Action::Close) => {
+                let g = t.generation;
+                self.confirm("Discard the reply", Confirmed::DiscardReply(g));
+            }
+            Some(Action::NextMode) => t.cycle_mode(),
+            Some(Action::NewLine) => c.text.push('\n'),
+            Some(Action::Send) => return self.send(),
+            Some(Action::Delete) => {
                 c.text.pop();
             }
-            KeyCode::Char(ch) if types_text(k.modifiers) => c.text.push(ch),
+            None => {
+                if let KeyCode::Char(ch) = k.code
+                    && types_text(k.modifiers)
+                {
+                    c.text.push(ch);
+                }
+            }
             _ => {}
         }
         vec![]
@@ -185,7 +220,10 @@ impl App {
         }
         let key = c.key_for(&text, c.mode, new_key);
         c.sending = true;
-        self.status = format!("sending {}…", mode.to_ascii_lowercase());
+        self.tell(
+            Level::Info,
+            format!("sending {}…", mode.to_ascii_lowercase()),
+        );
         vec![Effect::Send {
             generation,
             id,
@@ -199,7 +237,7 @@ impl App {
 /// Whether a character typed with modifiers is text: a Ctrl or an Alt
 /// chord is not, but both together are AltGr, which types characters
 /// ('@' on many layouts).
-fn types_text(m: KeyModifiers) -> bool {
+pub(crate) fn types_text(m: KeyModifiers) -> bool {
     let chord = m & (KeyModifiers::CONTROL | KeyModifiers::ALT);
     chord.is_empty() || chord == KeyModifiers::CONTROL | KeyModifiers::ALT
 }

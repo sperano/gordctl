@@ -1,7 +1,8 @@
 //! Values the tests build their pages from.
 
 use crate::api::model::{Task, TaskSummary, TranscriptEntry, TranscriptPage};
-use crate::app::{App, Msg};
+use crate::app::notice::Level;
+use crate::app::{App, Effect, Msg};
 
 pub const TOKEN: &str = "gordon_pat_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ";
 
@@ -110,4 +111,22 @@ pub fn sse(body: &str) -> wiremock::ResponseTemplate {
     wiremock::ResponseTemplate::new(200)
         .insert_header("content-type", "text/event-stream")
         .set_body_string(body.to_string())
+}
+
+/// The notice a shows: its level and text.
+pub fn told(a: &App) -> Option<(Level, String)> {
+    a.notice().map(|n| (n.level, n.text.clone()))
+}
+
+/// Fires the timer of the notice a shows, as the runtime would.
+pub fn notice_timer(a: &mut App) -> Vec<Effect> {
+    let id = a.notice().expect("a notice is shown").id;
+    a.update(Msg::NoticeTimer(id))
+}
+
+/// fx less the notices' timers.
+pub fn work(fx: Vec<Effect>) -> Vec<Effect> {
+    fx.into_iter()
+        .filter(|e| !matches!(e, Effect::NoticeTimer { .. }))
+        .collect()
 }

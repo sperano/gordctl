@@ -191,3 +191,20 @@ async fn the_refresh_clock_skips_the_ticks_it_missed() {
     clock.tick().await;
     assert_eq!(late.elapsed(), REFRESH_INTERVAL, "no burst of missed ticks");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_notice_timer_answers_once_its_time_has_passed() {
+    const AFTER: Duration = Duration::from_secs(2);
+    const EARLY: Duration = Duration::from_millis(1999);
+    let (tx, mut rx) = mpsc::channel(16);
+    let mut e = Executor::new(client("http://127.0.0.1:9"), tx);
+    e.run(vec![Effect::NoticeTimer {
+        id: 4,
+        after: AFTER,
+    }]);
+    assert!(
+        tokio::time::timeout(EARLY, rx.recv()).await.is_err(),
+        "not before its time"
+    );
+    assert!(matches!(rx.recv().await, Some(Msg::NoticeTimer(4))));
+}
