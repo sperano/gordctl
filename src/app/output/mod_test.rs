@@ -378,3 +378,31 @@ fn reading_on_keeps_the_chunk_of_the_first_row_shown() {
         })
     );
 }
+
+/// With no row anchored (scrolled to the start, not following), the
+/// oldest chunk counts as shown: a read past the bound keeps it, one
+/// chunk over at most, and the next drops it, the first row shown
+/// moving to the first event left.
+#[test]
+fn reading_on_unanchored_keeps_the_oldest_chunk_once() {
+    let mut o = output(false, false);
+    for i in 0..MAX_HELD_CHUNKS as u64 {
+        read(&mut o, i + 1, sparse_after(i * PAGE));
+    }
+    assert_eq!(o.top, None);
+    let past = MAX_HELD_CHUNKS as u64;
+    read(&mut o, past + 1, sparse_after(past * PAGE));
+    assert_eq!(positions(&o), (1, past * PAGE + 1, MAX_HELD_CHUNKS + 1));
+    read(&mut o, past + 2, sparse_after((past + 1) * PAGE));
+    assert_eq!(
+        positions(&o),
+        (PAGE + 1, (past + 1) * PAGE + 1, MAX_HELD_CHUNKS + 1)
+    );
+    assert_eq!(
+        o.top,
+        Some(Anchor {
+            pos: PAGE + 1,
+            line: 0
+        })
+    );
+}

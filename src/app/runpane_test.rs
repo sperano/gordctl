@@ -200,35 +200,72 @@ fn a_run_event_entry_reads_the_runs_again() {
     assert_eq!(a.task.as_ref().unwrap().runs.rows.len(), 1);
 }
 
-/// Two reads of the runs answering out of order: the older answer,
-/// arriving last, does not replace the newer.
-#[test]
-fn an_older_runs_answer_arriving_last_is_dropped() {
-    let (mut a, _) = with_runs();
-    let requests: Vec<u64> = [run_event("8"), run_event("9")]
+fn runs_reads(effects: Vec<Effect>) -> Vec<u64> {
+    effects
         .into_iter()
-        .flat_map(|m| work(a.update(m)))
         .filter_map(|fx| match fx {
             Effect::LoadRuns { request, .. } => Some(request),
             _ => None,
         })
-        .collect();
-    assert_eq!(requests, vec![3, 4]);
-    let newer = TaskRuns {
-        runs: vec![run("task-152", "agent", "finished", None)],
-        run_streams: vec![stream("c", "task-152", "run_finished")],
-    };
-    let older = TaskRuns {
+        .collect()
+}
+
+fn one_run(ended: &str) -> TaskRuns {
+    TaskRuns {
         runs: vec![run("task-152", "agent", "active", None)],
-        run_streams: vec![stream("c", "task-152", "")],
-    };
-    a.update(Msg::Runs(1, 4, Ok(Some(newer))));
-    a.update(Msg::Runs(1, 3, Ok(Some(older))));
+        run_streams: vec![stream("c", "task-152", ended)],
+    }
+}
+
+/// A burst of run event entries keeps one runs read in flight: the
+/// entries that come meanwhile read the runs once more after its answer.
+#[test]
+fn a_burst_of_run_events_reads_the_runs_once_more_after_the_answer() {
+    let (mut a, _) = with_runs();
+    let sent: Vec<u64> = [run_event("8"), run_event("9"), run_event("10")]
+        .into_iter()
+        .flat_map(|m| runs_reads(work(a.update(m))))
+        .collect();
+    assert_eq!(sent, vec![3]);
+    assert_eq!(
+        work(a.update(Msg::Runs(1, 3, Ok(Some(one_run("")))))),
+        vec![Effect::LoadRuns {
+            id: "151".into(),
+            generation: 1,
+            request: 4
+        }]
+    );
+    assert_eq!(
+        runs_reads(work(a.update(Msg::Runs(
+            1,
+            4,
+            Ok(Some(one_run("run_finished")))
+        )))),
+        Vec::<u64>::new()
+    );
     let t = a.task.as_ref().unwrap();
-    assert_eq!(t.runs.rows.len(), 1);
-    assert!(
-        !t.runs.rows[0].live(),
-        "the newer answer, the run ended, stays"
+    assert!(!t.runs.rows[0].live(), "the last read's answer is shown");
+    assert_eq!(runs_reads(work(a.update(run_event("11")))), vec![5]);
+}
+
+/// A failed or empty runs read ends the one in flight all the same.
+#[test]
+fn a_failed_runs_read_lets_the_next_go() {
+    let (mut a, _) = with_runs();
+    assert_eq!(runs_reads(work(a.update(run_event("8")))), vec![3]);
+    let failed = Err(crate::api::ApiError::Transport("x".into()));
+    assert_eq!(
+        runs_reads(work(a.update(Msg::Runs(1, 3, failed)))),
+        Vec::<u64>::new()
+    );
+    assert_eq!(runs_reads(work(a.update(run_event("9")))), vec![4]);
+    assert_eq!(
+        runs_reads(work(a.update(run_event("10")))),
+        Vec::<u64>::new()
+    );
+    assert_eq!(
+        runs_reads(work(a.update(Msg::Runs(1, 4, Ok(None))))),
+        vec![5]
     );
 }
 

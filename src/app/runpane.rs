@@ -44,14 +44,27 @@ impl App {
         }]
     }
 
-    /// A run event entry on page g: it is shown and the runs read again
-    /// under a new request number.
+    /// A run event entry on page g: it is shown and the runs read again,
+    /// at most one read in flight (a burst of entries reads once more
+    /// after it).
     pub(crate) fn run_event_entry(&mut self, g: u64, e: TranscriptEntry) -> Vec<Effect> {
-        let request = self.next_request();
         let Some(page) = self.page(g) else {
             return vec![];
         };
         page.apply(Event::Entry(e));
+        if !page.runs_wanted() {
+            return vec![];
+        }
+        self.load_runs(g)
+    }
+
+    /// The runs of page g read under a new request number.
+    fn load_runs(&mut self, g: u64) -> Vec<Effect> {
+        let request = self.next_request();
+        let Some(page) = self.page(g) else {
+            return vec![];
+        };
+        page.runs_requested(request);
         let id = page.gordon_id().unwrap_or(&page.id).to_string();
         vec![Effect::LoadRuns {
             id,
@@ -60,20 +73,25 @@ impl App {
         }]
     }
 
-    /// The runs of page g read again by request.
+    /// The runs of page g read again by request; a run event that came
+    /// while it was in flight reads them once more.
     pub(crate) fn runs_read(
         &mut self,
         g: u64,
         request: u64,
         r: Result<Option<TaskRuns>, ApiError>,
-    ) {
-        let Some(page) = self.page(g) else { return };
+    ) -> Vec<Effect> {
+        let Some(page) = self.page(g) else {
+            return vec![];
+        };
+        let again = page.runs_answered(request);
         match r {
             Ok(Some(runs)) => page.runs_read(request, runs),
             // The task is gone: the stream tells it.
             Ok(None) => {}
             Err(e) => self.tell(Level::Error, format!("runs not read: {e}")),
         }
+        if again { self.load_runs(g) } else { vec![] }
     }
 
     /// A page of stream uid's output for page g; an answer for a stream

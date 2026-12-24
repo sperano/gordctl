@@ -74,6 +74,18 @@ impl Compose {
     }
 }
 
+/// The page's runs read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RunsRead {
+    Idle,
+    /// Read under request; again: a run event came meanwhile, so one
+    /// more read goes once it is answered.
+    InFlight {
+        request: u64,
+        again: bool,
+    },
+}
+
 /// One open task page.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskView {
@@ -99,6 +111,8 @@ pub struct TaskView {
     /// The number of the newest runs read applied: an older read's
     /// answer arriving after it is stale.
     runs_applied: u64,
+    /// The runs read in flight: one at a time.
+    runs_read: RunsRead,
     /// The run pane takes the whole page.
     pub expanded: bool,
     /// The run pane's search box, while it is open: its text.
@@ -133,6 +147,7 @@ impl TaskView {
             output: None,
             streamed: HashSet::new(),
             runs_applied: 0,
+            runs_read: RunsRead::Idle,
             expanded: false,
             search: None,
             drafts: BTreeMap::new(),
@@ -167,6 +182,38 @@ impl TaskView {
     /// every followed run from its first event again.
     pub fn follow_started(&mut self) {
         self.streamed.clear();
+    }
+
+    /// Whether the runs are to be read now: not while a read is in
+    /// flight, which marks one more read for its answer instead.
+    pub fn runs_wanted(&mut self) -> bool {
+        match &mut self.runs_read {
+            RunsRead::Idle => true,
+            RunsRead::InFlight { again, .. } => {
+                *again = true;
+                false
+            }
+        }
+    }
+
+    /// The runs read under request is sent.
+    pub fn runs_requested(&mut self, request: u64) {
+        self.runs_read = RunsRead::InFlight {
+            request,
+            again: false,
+        };
+    }
+
+    /// The runs read under request is answered, whatever its result:
+    /// whether one more read is due, a run event having come meanwhile.
+    pub fn runs_answered(&mut self, request: u64) -> bool {
+        match self.runs_read {
+            RunsRead::InFlight { request: r, again } if r == request => {
+                self.runs_read = RunsRead::Idle;
+                again
+            }
+            _ => false,
+        }
     }
 
     /// The runs read again by request, unless a newer read's answer

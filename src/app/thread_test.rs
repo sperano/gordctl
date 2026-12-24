@@ -208,3 +208,42 @@ fn compose_without_ask_opens_in_the_first_mode_and_not_at_all_without_modes() {
     assert!(!none.open_compose("k".into()));
     assert_eq!(none.compose, None);
 }
+
+/// An older runs answer arriving after a newer one does not replace it.
+#[test]
+fn an_older_runs_answer_arriving_last_is_dropped() {
+    use crate::api::model::TaskRuns;
+    use crate::fixtures::run;
+    let mut t = page();
+    let newer = TaskRuns {
+        runs: vec![run("task-152", "agent", "finished", None)],
+        run_streams: vec![stream("c", "task-152", "run_finished")],
+    };
+    let older = TaskRuns {
+        runs: vec![run("task-152", "agent", "active", None)],
+        run_streams: vec![stream("c", "task-152", "")],
+    };
+    t.runs_read(4, newer);
+    t.runs_read(3, older);
+    assert_eq!(t.runs.rows.len(), 1);
+    assert!(
+        !t.runs.rows[0].live(),
+        "the newer answer, the run ended, stays"
+    );
+}
+
+/// While a runs read is in flight no other is wanted; its answer says
+/// whether one more is due, and only the answer to that read counts.
+#[test]
+fn one_runs_read_in_flight_marks_one_more() {
+    let mut t = page();
+    assert!(t.runs_wanted());
+    t.runs_requested(3);
+    assert!(!t.runs_wanted());
+    assert!(!t.runs_answered(2), "another read's answer changes nothing");
+    assert!(t.runs_answered(3));
+    assert!(t.runs_wanted());
+    t.runs_requested(4);
+    assert!(!t.runs_answered(4), "nothing came meanwhile");
+    assert!(t.runs_wanted());
+}

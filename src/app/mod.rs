@@ -318,10 +318,7 @@ impl App {
                 self.sent(g, &r);
                 vec![]
             }
-            Msg::Runs(g, request, r) => {
-                self.runs_read(g, request, r);
-                vec![]
-            }
+            Msg::Runs(g, request, r) => self.runs_read(g, request, r),
             Msg::RunEvents {
                 generation,
                 uid,
