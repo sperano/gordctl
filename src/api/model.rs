@@ -108,7 +108,75 @@ pub struct Task {
     pub description_format: String,
     #[serde(default)]
     pub pull_requests: Vec<PullRequest>,
+    /// The task's runs, most recently created first.
+    #[serde(default)]
+    pub runs: Vec<Run>,
+    /// The stored output of the task's runs, oldest first.
+    #[serde(default)]
+    pub run_streams: Vec<RunStream>,
     pub transcript: TranscriptPage,
+}
+
+/// A run of a task (`Run`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Run {
+    pub name: String,
+    pub family: String,
+    #[serde(default)]
+    pub agent: Option<String>,
+    /// submitting, active or finished.
+    pub state: String,
+    #[serde(default)]
+    pub phase: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub end: Option<RunEnd>,
+}
+
+/// How a run generation ended (`RunEnd`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunEnd {
+    pub phase: String,
+    #[serde(default)]
+    pub message: Option<String>,
+    /// Signed as the schema's Int: a value out of range is left
+    /// unshown rather than failing the read.
+    #[serde(default)]
+    pub duration_seconds: Option<i64>,
+    #[serde(default)]
+    pub head_sha: Option<String>,
+    #[serde(default)]
+    pub exit_code: Option<i64>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// The runs of a task and their stored streams, read again after a run
+/// event.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskRuns {
+    pub runs: Vec<Run>,
+    pub run_streams: Vec<RunStream>,
+}
+
+/// A page of a run stream's stored events (`RunEventPage`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct RunEventPage {
+    pub events: Vec<StoredRunEvent>,
+    #[serde(default)]
+    pub next: Option<String>,
+}
+
+/// One stored event of a run stream (`RunEvent`): Lucarne's event as
+/// JSON text.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct StoredRunEvent {
+    pub pos: String,
+    pub event: String,
 }
 
 /// A run stream's header (`RunStream`), sent again whenever it changes.
@@ -119,8 +187,13 @@ pub struct RunStream {
     pub run_name: String,
     #[serde(default)]
     pub events: u64,
+    /// The oldest events Gordon dropped past its caps.
+    #[serde(default)]
+    pub dropped: u64,
     #[serde(default)]
     pub ended: String,
+    #[serde(default)]
+    pub created_at: String,
 }
 
 /// One event of a followed run: Lucarne's event as stored.

@@ -4,7 +4,7 @@ use serde_json::json;
 
 use super::*;
 use crate::api::ApiError;
-use crate::api::model::{Draft, Inbox, PullRequest, RunEventData, RunStream};
+use crate::api::model::{Draft, Inbox, PullRequest, RunEventData};
 use crate::app::notice::Level;
 use crate::app::{Msg, Screen};
 use crate::fixtures::{app, entry, notice_timer, on_task, summary};
@@ -168,12 +168,7 @@ fn task_page_shows_header_thread_drafts_and_the_live_run() {
             body: "Half an ans".into(),
             at: "2026-12-23T10:05:00Z".into(),
         }));
-        t.apply(Event::Run(RunStream {
-            task_uid: "u".into(),
-            run_name: "task-151".into(),
-            events: 1,
-            ended: String::new(),
-        }));
+        t.apply(Event::Run(crate::fixtures::stream("u", "task-151", "")));
         t.apply(Event::RunEvent(RunEventData { task_uid: "u".into(), pos: "1".into(), event: json!({"kind": "tool_call", "toolCall": {"name": "Bash", "inputText": "cargo test"}}) }));
     }
     a.update(Msg::Stream(1, Update::Status(Status::Open)));
@@ -191,7 +186,9 @@ fn task_page_shows_header_thread_drafts_and_the_live_run() {
     assert!(has(&rows, "2026-12-23 10:05 claude (writing…)"));
     assert!(has(&rows, "Run task-151 · live"), "{rows:#?}");
     assert!(has(&rows, "▸ Bash: cargo test"));
-    assert!(rows[HEIGHT as usize - 1].starts_with("a reply · G tail · Tab pane · Esc back"));
+    assert!(
+        rows[HEIGHT as usize - 1].starts_with("a reply · G tail · Tab pane · R runs · Esc back")
+    );
     a.task.as_mut().unwrap().thread_scroll = 100;
     let rows = screen(&a);
     assert!(has(&rows, "│Description"), "scrolled to the top: {rows:#?}");
@@ -245,4 +242,36 @@ fn stream_states_read_as_words() {
         stream_label(Some(&Status::Stopped("the task is gone".into()))),
         "stopped: the task is gone"
     );
+}
+
+#[test]
+fn the_run_pane_expands_to_the_page_and_shows_its_search_box_and_keys() {
+    let mut a = on_task(&["ASK"]);
+    let t = a.task.as_mut().unwrap();
+    t.apply(Event::Run(crate::fixtures::stream("u", "task-151", "")));
+    t.apply(Event::RunEvent(RunEventData {
+        task_uid: "u".into(),
+        pos: "1".into(),
+        event: crate::fixtures::raw_event("cloning"),
+    }));
+    t.focus = crate::app::thread::Focus::Run;
+    let rows = screen(&a);
+    assert!(has(&rows, "┌ Thread "), "both panes: {rows:#?}");
+    assert!(
+        rows[HEIGHT as usize - 1].contains("o fold tools · f full screen · / search"),
+        "{}",
+        rows[HEIGHT as usize - 1]
+    );
+    let t = a.task.as_mut().unwrap();
+    t.expanded = true;
+    t.search = Some("clo".into());
+    let rows = screen(&a);
+    assert!(!has(&rows, "Thread"), "the run pane alone: {rows:#?}");
+    assert!(
+        rows[3].starts_with("┌ Run task-151 · live · following"),
+        "{rows:#?}"
+    );
+    assert!(has(&rows, "│cloning"));
+    assert!(has(&rows, "│/clo▏"));
+    assert!(rows[HEIGHT as usize - 1].starts_with("Enter search · Esc close"));
 }

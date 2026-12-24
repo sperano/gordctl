@@ -10,6 +10,9 @@ pub enum Pick {
     /// The board's project: item 0 is every project, item i+1 the
     /// project projects[i].
     Project,
+    /// The run shown: item i is the run list's row i, whose stream is
+    /// the uid at i (None: a run without stored output).
+    Run(Vec<Option<String>>),
 }
 
 /// The picker's state.

@@ -1,11 +1,10 @@
-//! The task thread and the run pane as wrapped lines.
+//! The task thread as wrapped lines.
 
 use ratatui::style::{Style, Stylize};
 use ratatui::text::Line;
 
 use crate::api::model::TranscriptEntry;
-use crate::app::thread::{RunPane, TaskView};
-use crate::runevent::Kind;
+use crate::app::thread::TaskView;
 use crate::text::{html_to_text, short_time, wrap};
 
 /// The thread of t at width: its description, its entries, then the asks'
@@ -77,27 +76,6 @@ fn push_body(out: &mut Vec<Line<'static>>, body: &str, width: usize) {
             .into_iter()
             .map(|l| Line::from(format!("  {l}"))),
     );
-}
-
-/// A run pane's lines at width.
-pub fn run_lines(p: &RunPane, width: usize) -> Vec<Line<'static>> {
-    let mut out = Vec::new();
-    for l in &p.lines {
-        let style = match l.kind {
-            Kind::Assistant => Style::new(),
-            Kind::Reasoning => Style::new().italic().dim(),
-            Kind::User => Style::new().cyan(),
-            Kind::Tool => Style::new().blue(),
-            Kind::Failure => Style::new().red(),
-            Kind::Result | Kind::Lifecycle | Kind::Other => Style::new().dim(),
-        };
-        out.extend(
-            wrap(&l.text, width)
-                .into_iter()
-                .map(|w| Line::styled(w, style)),
-        );
-    }
-    out
 }
 
 /// The visible slice of lines in height rows, scrolled up from the bottom

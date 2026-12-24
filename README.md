@@ -66,7 +66,9 @@ setting to fix. `gordctl --version` prints its version.
 | screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `r` reload, `?` the screen's keys, `q` quit |
 | lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
-| task page | `a` (or `m`) reply box, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `Esc` back |
+| task page | `a` (or `m`) reply box, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
+| run pane | `o` fold or unfold every tool call and result, `f` full screen, `/` search, `n`/`N` next/previous match, `g`/`Home` its start |
+| search box | type the text, `Enter` search, `Esc` close |
 | reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close (asks first when text is typed) |
 | confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
 | picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
@@ -86,6 +88,22 @@ on a refused token, a task gone or an event it cannot read (`r` reads
 the page again). A send that fails without an answer keeps its text and
 its idempotency key, so `Enter` retries it and Gordon decides it once;
 editing the text or changing the mode before the retry takes a new key.
+
+### The run pane
+
+A task with runs shows a run pane below its thread: one stored stream
+(a run, or a retry of it) at a time, the live one by default, the
+newest otherwise. `R` lists every stream with its run's family, agent
+and state and how it ended (exit, duration, head), and the runs Gordon
+holds no output of. A live run follows its tail as it streams;
+scrolling up stops following and `G` follows again. A finished run
+opens at its start and is read by pages of 200 events (`runEvents`) as
+it is scrolled; at most five pages are held, the farthest dropped and
+read again when scrolled back to. A tool call or result shows one line,
+with the rows it hides; `o` shows every input and output in full (each
+event's text up to 8192 characters). `/` searches the events held, not
+the pages dropped or not read yet; the title shows the match and the
+count. A run's start or end in the thread reads the runs again.
 
 ### The ask lane from a shell
 
@@ -147,4 +165,5 @@ spent: fix forward with the next one.
 - Task commands beyond messages (start, cancel, merge when green,
   relations, subtask approvals), creating a task, search.
 - Markdown is shown as its text; imported HTML is reduced to text.
-- The run pane shows the newest followed run only.
+- The run pane folds every tool call and result at once, not one by one,
+  and searches only the events it holds.

@@ -38,6 +38,12 @@ pub enum Action {
     No,
     Toggle,
     Choose,
+    Runs,
+    Fold,
+    Expand,
+    Search,
+    NextMatch,
+    PrevMatch,
 }
 
 /// A key: its code and the Ctrl and Alt it is pressed with (Shift is
@@ -227,11 +233,35 @@ pub static TASK: Section = Section {
         bind(&[plain(KeyCode::PageDown)], Action::PageDown, "page down"),
         hint(&[ch('G'), plain(KeyCode::End)], Action::Last, "tail"),
         hint(&[plain(KeyCode::Tab)], Action::Pane, "pane"),
+        hint(&[ch('R')], Action::Runs, "runs"),
         hint(
             &[plain(KeyCode::Esc), plain(KeyCode::Backspace)],
             Action::Back,
             "back",
         ),
+    ],
+};
+
+/// The run pane's keys, while it has the focus.
+pub static RUN: Section = Section {
+    title: "Run pane",
+    bindings: &[
+        hint(&[ch('o')], Action::Fold, "fold tools"),
+        hint(&[ch('f')], Action::Expand, "full screen"),
+        hint(&[ch('/')], Action::Search, "search"),
+        bind(&[ch('n')], Action::NextMatch, "next match"),
+        bind(&[ch('N')], Action::PrevMatch, "previous match"),
+        bind(&[ch('g'), plain(KeyCode::Home)], Action::First, "start"),
+    ],
+};
+
+/// The run pane's search box; any other character is typed.
+pub static SEARCH: Section = Section {
+    title: "Search box",
+    bindings: &[
+        hint(&[plain(KeyCode::Enter)], Action::Choose, "search"),
+        bind(&[plain(KeyCode::Backspace)], Action::Delete, "delete"),
+        hint(&[plain(KeyCode::Esc)], Action::Close, "close"),
     ],
 };
 
@@ -308,10 +338,18 @@ pub fn screen_sections(app: &App) -> Vec<&'static Section> {
     if app.composing() {
         return vec![&ALWAYS, &COMPOSE];
     }
+    if app.searching() {
+        return vec![&ALWAYS, &SEARCH];
+    }
+    let run_focus = app
+        .task
+        .as_ref()
+        .is_some_and(|t| t.focus == super::thread::Focus::Run);
     let own: &[&'static Section] = match app.screen {
         Screen::Inbox => &[&LIST],
         Screen::Board => &[&LIST, &BOARD],
         Screen::Chats => &[&CHATS],
+        Screen::Task if run_focus => &[&TASK, &RUN],
         Screen::Task => &[&TASK],
     };
     let mut out = vec![&ALWAYS];

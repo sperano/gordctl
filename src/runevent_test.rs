@@ -2,11 +2,18 @@ use serde_json::json;
 
 use super::*;
 
+/// The line of event without its detail, which the tests of details
+/// check on their own.
+fn line(event: &Value) -> Option<Line> {
+    super::line(event).map(|l| Line { detail: None, ..l })
+}
+
 #[allow(clippy::unnecessary_wraps)] // compared with line(), an Option
 fn l(kind: Kind, text: &str) -> Option<Line> {
     Some(Line {
         kind,
         text: text.into(),
+        detail: None,
     })
 }
 
@@ -163,4 +170,42 @@ fn golden_transcripts_read() {
         l(Kind::Lifecycle, "· kelos outputs"),
     ];
     assert_eq!(lines, want);
+}
+
+#[test]
+fn tools_carry_their_input_output_and_diff_in_full() {
+    let detail = |e: &Value| super::line(e).unwrap().detail;
+    let call = json!({"kind": "tool_call", "toolCall": {"callId": "1", "name": "Bash", "inputText": "ls\npwd"}});
+    assert_eq!(detail(&call), Some("ls\npwd".into()));
+    let structured = json!({"kind": "tool_call", "toolCall": {"callId": "1", "name": "Read", "input": {"file_path": "/a"}}});
+    assert_eq!(
+        detail(&structured),
+        Some("{\n  \"file_path\": \"/a\"\n}".into())
+    );
+    let bare = json!({"kind": "tool_call", "toolCall": {"callId": "1", "name": "Think"}});
+    assert_eq!(detail(&bare), None);
+    let ok = json!({"kind": "tool_result", "toolResult": {"callId": "1", "status": "ok", "output": "a\nb\n"}});
+    assert_eq!(detail(&ok), Some("a\nb".into()));
+    let edit = json!({"kind": "edit", "edit": {"path": "a", "change": "update", "diff": "-x\n+y"}});
+    assert_eq!(detail(&edit), Some("-x\n+y".into()));
+    let msg =
+        json!({"kind": "message", "message": {"role": "assistant", "type": "text", "text": "hi"}});
+    assert_eq!(detail(&msg), None);
+}
+
+#[test]
+fn messages_and_details_are_bounded_and_printable() {
+    let long = "x".repeat(MAX_DETAIL_CHARS + 10);
+    let msg =
+        json!({"kind": "message", "message": {"role": "assistant", "type": "text", "text": long}});
+    let got = super::line(&msg).unwrap();
+    assert_eq!(got.text.chars().count(), MAX_DETAIL_CHARS);
+    assert!(got.text.ends_with('…'));
+    let out = json!({"kind": "tool_result", "toolResult": {"callId": "1", "status": "ok", "output": long}});
+    let d = super::line(&out).unwrap().detail.unwrap();
+    assert_eq!(d.chars().count(), MAX_DETAIL_CHARS);
+    let esc = json!({"kind": "tool_result", "toolResult": {"callId": "1", "status": "ok", "output": "a\u{1b}]0;t\u{7}b"}});
+    assert_eq!(super::line(&esc).unwrap().detail, Some("a]0;tb".into()));
+    let msg = json!({"kind": "message", "message": {"role": "user", "type": "text", "text": "a\u{1b}[2Jb"}});
+    assert_eq!(super::line(&msg).unwrap().text, "a[2Jb");
 }

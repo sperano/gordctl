@@ -1,32 +1,17 @@
 //! The task page's state: the task read over GraphQL, then kept live by
 //! its event stream (entries, the summary, the followed runs, the ask
-//! drafts), and the reply box.
+//! drafts), the run pane and the reply box.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
 
-use crate::api::model::{Draft, RunEventData, RunStream, Task, TaskSummary, TranscriptEntry};
-use crate::runevent;
+use super::output::Output;
+use super::runs::RunList;
+use crate::api::model::{Draft, RunEventData, Task, TaskSummary, TranscriptEntry};
 use crate::stream::{Event, Status};
 
-/// The most lines a run pane keeps: the oldest go first.
-pub const MAX_RUN_LINES: usize = 2000;
-/// The most runs a page keeps: the stream follows at most eight.
-pub const MAX_RUNS: usize = 8;
 /// The mode the reply box opens in when the task takes it: the ask lane.
 pub const DEFAULT_MODE: &str = "ASK";
-
-/// A followed run's pane.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunPane {
-    pub uid: String,
-    pub name: String,
-    pub ended: String,
-    pub lines: Vec<runevent::Line>,
-    /// The newest event position shown: an event at or below it again
-    /// (a replay after a reconnection) is not.
-    last_pos: u64,
-}
 
 /// Which part of the page the scroll keys move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,17 +89,25 @@ pub struct TaskView {
     seen: HashSet<String>,
     /// The transcript is longer than the pages read.
     pub truncated: bool,
-    pub runs: Vec<RunPane>,
+    /// The task's runs and the one the run pane shows.
+    pub runs: RunList,
+    /// The output of the run shown.
+    pub output: Option<Output>,
+    /// The streams the task stream sent an event of since it was
+    /// (re)opened: one it has not is sent from its first event.
+    streamed: HashSet<String>,
+    /// The run pane takes the whole page.
+    pub expanded: bool,
+    /// The run pane's search box, while it is open: its text.
+    pub search: Option<String>,
     /// The asks' replies still streaming, by key.
     pub drafts: BTreeMap<String, Draft>,
     pub stream: Option<Status>,
-    /// Lines scrolled up from the bottom of each pane: 0 follows the tail.
+    /// Lines the thread is scrolled up from its bottom: 0 follows the tail.
     pub thread_scroll: usize,
-    pub run_scroll: usize,
-    /// The most lines each pane scrolls up, as last drawn (its lines past
-    /// its height): the scroll keys stop there. Written by the view.
+    /// The most lines the thread scrolls up, as last drawn (its lines
+    /// past its height): the scroll keys stop there. Written by the view.
     pub thread_max: Cell<usize>,
-    pub run_max: Cell<usize>,
     /// The read found no such task: the page shows that, not the task
     /// read before.
     pub gone: bool,
@@ -133,13 +126,15 @@ impl TaskView {
             entries: Vec::new(),
             seen: HashSet::new(),
             truncated: false,
-            runs: Vec::new(),
+            runs: RunList::default(),
+            output: None,
+            streamed: HashSet::new(),
+            expanded: false,
+            search: None,
             drafts: BTreeMap::new(),
             stream: None,
             thread_scroll: 0,
-            run_scroll: 0,
             thread_max: Cell::new(0),
-            run_max: Cell::new(0),
             gone: false,
             focus: Focus::Thread,
             compose: None,
@@ -156,7 +151,56 @@ impl TaskView {
         }
         self.truncated = truncated;
         self.gone = false;
+        self.runs.replace(
+            std::mem::take(&mut task.runs),
+            std::mem::take(&mut task.run_streams),
+        );
         self.task = Some(task);
+        self.sync_output();
+    }
+
+    /// The task stream is (re)opened from a transcript entry: it sends
+    /// every followed run from its first event again.
+    pub fn follow_started(&mut self) {
+        self.streamed.clear();
+    }
+
+    /// The runs read again.
+    pub fn runs_read(&mut self, runs: crate::api::model::TaskRuns) {
+        self.runs.replace(runs.runs, runs.run_streams);
+        self.sync_output();
+    }
+
+    /// Makes the output the run list's selected stream's: a live one
+    /// follows its tail (from the task stream when it has sent none of
+    /// it yet), a finished one shows its start.
+    pub fn sync_output(&mut self) {
+        let Some(row) = self.runs.selected_row() else {
+            self.output = None;
+            self.close_run_pane_if_empty();
+            return;
+        };
+        let Some(uid) = row.uid.clone() else { return };
+        if self.output.as_ref().is_some_and(|o| o.uid == uid) {
+            return;
+        }
+        let live = row.live();
+        let streamed = live && !self.streamed.contains(&uid);
+        self.output = Some(Output::new(uid, live, streamed));
+        self.search = None;
+    }
+
+    /// Whether the page has a run pane: the task has runs.
+    pub fn has_runs(&self) -> bool {
+        !self.runs.rows.is_empty()
+    }
+
+    fn close_run_pane_if_empty(&mut self) {
+        if !self.has_runs() {
+            self.focus = Focus::Thread;
+            self.expanded = false;
+            self.search = None;
+        }
     }
 
     /// The cursor the stream opens after: the last entry read.
@@ -189,58 +233,59 @@ impl TaskView {
         self.entries.push(e);
     }
 
-    fn run_header(&mut self, h: RunStream) {
-        if let Some(p) = self.runs.iter_mut().find(|p| p.uid == h.task_uid) {
-            p.ended = h.ended;
-            return;
+    /// A stream's header: the run list follows it, and a new live run is
+    /// shown unless the user chose another.
+    fn run_header(&mut self, h: crate::api::model::RunStream) {
+        self.runs.header(h);
+        self.sync_output();
+    }
+
+    /// One event of a followed run: the output takes it when it is of
+    /// the stream shown. Only listed streams are remembered as streamed,
+    /// so the set stays within the list's bound.
+    fn run_event(&mut self, e: &RunEventData) {
+        if self.runs.stream(&e.task_uid).is_some() {
+            self.streamed.insert(e.task_uid.clone());
         }
-        self.runs.push(RunPane {
-            uid: h.task_uid,
-            name: h.run_name,
-            ended: h.ended,
-            lines: Vec::new(),
-            last_pos: 0,
-        });
-        if self.runs.len() > MAX_RUNS {
-            self.runs.remove(0);
+        let Some(o) = self.output.as_mut().filter(|o| o.uid == e.task_uid) else {
+            return;
+        };
+        if let Ok(pos) = e.pos.parse::<u64>() {
+            o.streamed(pos, &e.event);
         }
     }
 
-    fn run_event(&mut self, e: &RunEventData) {
-        let Some(p) = self.runs.iter_mut().find(|p| p.uid == e.task_uid) else {
-            return;
-        };
-        let Ok(pos) = e.pos.parse::<u64>() else {
-            return;
-        };
-        if pos <= p.last_pos {
-            return;
-        }
-        p.last_pos = pos;
-        if let Some(line) = runevent::line(&e.event) {
-            p.lines.push(line);
-            if p.lines.len() > MAX_RUN_LINES {
-                let over = p.lines.len() - MAX_RUN_LINES;
-                p.lines.drain(..over);
+    /// Scrolls the focused pane up by lines (down when negative), the
+    /// thread within its content as last drawn.
+    pub fn scroll_by(&mut self, lines: isize) {
+        match (self.focus, self.output.as_mut()) {
+            (Focus::Run, Some(o)) => {
+                o.retry();
+                if lines >= 0 {
+                    o.scroll_up(lines.unsigned_abs());
+                } else {
+                    o.scroll_down(lines.unsigned_abs());
+                }
+            }
+            (Focus::Run, None) => {}
+            (Focus::Thread, _) => {
+                self.thread_scroll = self
+                    .thread_scroll
+                    .saturating_add_signed(lines)
+                    .min(self.thread_max.get());
             }
         }
     }
 
-    /// Scrolls the focused pane up by lines (down when negative), within
-    /// its content as last drawn.
-    pub fn scroll_by(&mut self, lines: isize) {
-        let (scroll, max) = match self.focus {
-            Focus::Thread => (&mut self.thread_scroll, self.thread_max.get()),
-            Focus::Run => (&mut self.run_scroll, self.run_max.get()),
-        };
-        *scroll = scroll.saturating_add_signed(lines).min(max);
-    }
-
     /// Follows the focused pane's tail again.
     pub fn scroll_to_tail(&mut self) {
-        match self.focus {
-            Focus::Thread => self.thread_scroll = 0,
-            Focus::Run => self.run_scroll = 0,
+        match (self.focus, self.output.as_mut()) {
+            (Focus::Run, Some(o)) => {
+                o.retry();
+                o.jump_tail();
+            }
+            (Focus::Run, None) => {}
+            (Focus::Thread, _) => self.thread_scroll = 0,
         }
     }
 

@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use super::*;
-use crate::api::model::{Draft, RunEventData, RunStream};
-use crate::fixtures::{entry, summary, task};
+use crate::api::model::{Draft, RunEventData};
+use crate::fixtures::{entry, stream, summary, task};
 
 fn page() -> TaskView {
     let mut t = TaskView::new("151".into(), 1);
@@ -21,12 +21,7 @@ fn page() -> TaskView {
 }
 
 fn header(uid: &str, ended: &str) -> Event {
-    Event::Run(RunStream {
-        task_uid: uid.into(),
-        run_name: format!("run-{uid}"),
-        events: 0,
-        ended: ended.into(),
-    })
+    Event::Run(stream(uid, &format!("run-{uid}"), ended))
 }
 
 fn raw(uid: &str, pos: &str, text: &str) -> Event {
@@ -101,36 +96,87 @@ fn the_streams_summary_supersedes_the_read() {
 fn run_events_follow_their_header_once_each() {
     let mut t = page();
     t.apply(raw("u1", "1", "before its header"));
+    assert_eq!(t.output, None);
     t.apply(header("u1", ""));
     t.apply(raw("u1", "1", "one"));
     t.apply(raw("u1", "2", "two"));
     t.apply(raw("u1", "2", "two again"));
     t.apply(raw("u1", "x", "bad pos"));
     t.apply(header("u1", "run_finished"));
-    let p = &t.runs[0];
+    let o = t.output.as_ref().unwrap();
     assert_eq!(
-        p.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(),
+        o.items().map(|i| i.line.text.as_str()).collect::<Vec<_>>(),
         vec!["one", "two"]
     );
-    assert_eq!(p.ended, "run_finished");
-    assert_eq!(p.name, "run-u1");
+    let row = t.runs.selected_row().unwrap();
+    assert_eq!(
+        (row.ended.as_str(), row.name.as_str()),
+        ("run_finished", "run-u1")
+    );
+}
+
+/// A live stream the task stream already sent events of before it was
+/// shown is read by pages; one it has not is taken from the stream.
+#[test]
+fn a_live_run_shown_late_is_read_by_pages() {
+    let mut t = page();
+    t.apply(header("u1", ""));
+    t.apply(raw("u2", "5", "of a stream not listed"));
+    assert_eq!(
+        t.output.as_ref().unwrap().want(),
+        None,
+        "u1 comes by the stream"
+    );
+    t.apply(raw("u1", "1", "one"));
+    t.runs.choose("u1".into());
+    t.apply(header("u2", ""));
+    assert_eq!(
+        t.output.as_ref().unwrap().uid,
+        "u1",
+        "the user's choice stays"
+    );
+    t.runs.choose("u2".into());
+    t.sync_output();
+    assert_eq!(
+        t.output.as_ref().unwrap().want(),
+        None,
+        "u2 sent nothing listed yet: the stream sends it"
+    );
+    t.apply(header("u3", ""));
+    t.apply(raw("u3", "9", "streamed while not shown"));
+    t.runs.choose("u3".into());
+    t.sync_output();
+    let o = t.output.as_ref().unwrap();
+    assert_eq!(o.want().map(|r| r.after), Some(0));
+    assert!(o.follow);
+}
+
+/// The stream reopened from a transcript entry sends every run again
+/// from its start: what it sent before no longer counts.
+#[test]
+fn a_new_follow_forgets_what_was_streamed() {
+    let mut t = page();
+    t.apply(header("u1", ""));
+    t.apply(header("u2", ""));
+    t.apply(raw("u2", "1", "x"));
+    t.follow_started();
+    t.runs.choose("u2".into());
+    t.sync_output();
+    assert_eq!(t.output.as_ref().unwrap().want(), None);
 }
 
 #[test]
-fn runs_and_their_lines_are_bounded() {
+fn a_finished_run_shows_its_start_and_no_runs_means_no_run_pane() {
     let mut t = page();
-    for i in 0..=MAX_RUNS {
-        t.apply(header(&format!("u{i}"), ""));
-    }
-    assert_eq!(t.runs.len(), MAX_RUNS);
-    assert_eq!(t.runs[0].uid, "u1");
-    let uid = format!("u{MAX_RUNS}");
-    for pos in 1..=MAX_RUN_LINES + 5 {
-        t.apply(raw(&uid, &pos.to_string(), &pos.to_string()));
-    }
-    let p = t.runs.last().unwrap();
-    assert_eq!(p.lines.len(), MAX_RUN_LINES);
-    assert_eq!(p.lines[0].text, "6");
+    assert!(!t.has_runs());
+    t.focus = Focus::Run;
+    t.sync_output();
+    assert_eq!((t.focus, t.output.is_none()), (Focus::Thread, true));
+    t.apply(header("u1", "run_finished"));
+    let o = t.output.as_ref().unwrap();
+    assert!(!o.follow);
+    assert_eq!(o.want().map(|r| r.after), Some(0));
+    assert!(t.has_runs());
 }
 
 #[test]

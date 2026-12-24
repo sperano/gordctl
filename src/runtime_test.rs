@@ -208,3 +208,72 @@ async fn a_notice_timer_answers_once_its_time_has_passed() {
     );
     assert!(matches!(rx.recv().await, Some(Msg::NoticeTimer(4))));
 }
+
+#[tokio::test]
+async fn run_events_are_read_after_their_position_and_answer_their_request() {
+    let s = MockServer::start().await;
+    let page =
+        |pos: &str| json!({"runEvents": {"events": [{"pos": pos, "event": "{}"}], "next": null}});
+    Mock::given(body_partial_json(
+        json!({"variables": {"uid": "u-1", "after": null}}),
+    ))
+    .respond_with(data(&page("1")))
+    .expect(1)
+    .mount(&s)
+    .await;
+    Mock::given(body_partial_json(
+        json!({"variables": {"uid": "u-1", "after": "200"}}),
+    ))
+    .respond_with(data(&page("201")))
+    .expect(1)
+    .mount(&s)
+    .await;
+    let (mut e, mut rx) = exec(&s);
+    for (after, request, want) in [(0, 3, "1"), (200, 4, "201")] {
+        e.run(vec![Effect::LoadRunEvents {
+            generation: 2,
+            uid: "u-1".into(),
+            after,
+            request,
+        }]);
+        let got = rx.recv().await;
+        assert!(
+            matches!(&got, Some(Msg::RunEvents { generation: 2, uid, request: r, result: Ok(p) })
+                if uid == "u-1" && *r == request && p.events[0].pos == want),
+            "{got:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn runs_are_read_again_with_their_ends_and_streams() {
+    let s = MockServer::start().await;
+    let runs = json!({"task": {
+        "runs": [{"name": "task-151", "family": "agent", "agent": "claude-opus", "state": "finished",
+            "phase": "Failed", "createdAt": "2026-12-23T10:00:00Z",
+            "end": {"phase": "Failed", "message": null, "durationSeconds": 61, "headSha": "abc",
+                "exitCode": 1, "reason": "Error"}}],
+        "runStreams": [{"taskUid": "u-1", "runName": "task-151", "events": 9, "dropped": 2,
+            "ended": "run_finished", "createdAt": "2026-12-23T10:00:00Z"}]}});
+    Mock::given(body_partial_json(json!({"variables": {"id": "151"}})))
+        .respond_with(data(&runs))
+        .mount(&s)
+        .await;
+    let (mut e, mut rx) = exec(&s);
+    e.run(vec![Effect::LoadRuns {
+        id: "151".into(),
+        generation: 5,
+    }]);
+    let Some(Msg::Runs(5, Ok(Some(r)))) = rx.recv().await else {
+        panic!("no runs answer");
+    };
+    let end = r.runs[0].end.as_ref().unwrap();
+    assert_eq!(
+        (end.exit_code, end.reason.as_deref(), end.duration_seconds),
+        (Some(1), Some("Error"), Some(61))
+    );
+    assert_eq!(
+        (r.run_streams[0].task_uid.as_str(), r.run_streams[0].dropped),
+        ("u-1", 2)
+    );
+}

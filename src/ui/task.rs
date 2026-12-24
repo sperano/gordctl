@@ -1,4 +1,4 @@
-//! The task page: its header, its thread, its live run and the reply box.
+//! The task page: its header, its thread, its run pane and the reply box.
 
 use std::cell::Cell;
 
@@ -8,7 +8,7 @@ use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
-use super::thread::{lines, run_lines, window};
+use super::thread::{lines, window};
 use crate::app::rows::status_label;
 use crate::app::thread::{Focus, TaskView};
 use crate::stream::Status;
@@ -16,7 +16,7 @@ use crate::text::wrap;
 
 /// The reply box's most text rows.
 const COMPOSE_ROWS: u16 = 6;
-/// The run pane's share of the page, in percent, while a run is followed.
+/// The run pane's share of the page, in percent, while the task has runs.
 const RUN_PANE_PERCENT: u16 = 40;
 
 /// Draws the page of t, or that it is being read, or that it is gone.
@@ -60,48 +60,45 @@ fn compose_lines(text: &str, width: u16) -> Vec<String> {
     wrap(&format!("{text}▏"), usize::from(width.saturating_sub(2)))
 }
 
-/// The thread, and below it the newest followed run while there is one.
+/// The thread, and below it the run pane while the task has runs; the
+/// run pane alone while it is expanded.
 fn panes(frame: &mut Frame, area: Rect, t: &TaskView) {
-    let Some(p) = t.runs.last() else {
-        let all = lines(t, inner_width(area));
-        pane(
-            frame,
-            area,
-            " Thread ",
-            all,
-            (t.thread_scroll, &t.thread_max),
-            t.focus == Focus::Thread,
-        );
-        return;
+    let search_rows = if t.search.is_some() {
+        super::run::SEARCH_ROWS
+    } else {
+        0
     };
+    let [area, search] =
+        Layout::vertical([Constraint::Min(3), Constraint::Length(search_rows)]).areas(area);
+    if let Some(text) = &t.search {
+        super::run::search_box(frame, search, text);
+    }
+    if !t.has_runs() {
+        thread_pane(frame, area, t);
+        return;
+    }
+    if t.expanded {
+        super::run::draw(frame, area, t);
+        return;
+    }
     let [thread, run] = Layout::vertical([
         Constraint::Percentage(100 - RUN_PANE_PERCENT),
         Constraint::Percentage(RUN_PANE_PERCENT),
     ])
     .areas(area);
-    let all = lines(t, inner_width(thread));
+    thread_pane(frame, thread, t);
+    super::run::draw(frame, run, t);
+}
+
+fn thread_pane(frame: &mut Frame, area: Rect, t: &TaskView) {
+    let all = lines(t, inner_width(area));
     pane(
         frame,
-        thread,
+        area,
         " Thread ",
         all,
         (t.thread_scroll, &t.thread_max),
         t.focus == Focus::Thread,
-    );
-    let ended = if p.ended.is_empty() {
-        "live".to_string()
-    } else {
-        p.ended.replace('_', " ")
-    };
-    let title = format!(" Run {} · {ended} ", p.name);
-    let all = run_lines(p, inner_width(run));
-    pane(
-        frame,
-        run,
-        &title,
-        all,
-        (t.run_scroll, &t.run_max),
-        t.focus == Focus::Run,
     );
 }
 

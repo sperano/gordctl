@@ -4,6 +4,7 @@
 mod help;
 mod lists;
 mod overlay;
+mod run;
 pub(crate) mod task;
 mod thread;
 
