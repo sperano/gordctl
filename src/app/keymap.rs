@@ -1,0 +1,357 @@
+//! The key map: every key the app takes, by layer (screen, reply box,
+//! dialog, help), with what it does in words. `App::key` resolves keys
+//! through it and the help overlay and the status line's hints are drawn
+//! from it, so what is shown and what is done cannot disagree.
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::{App, Modal, Screen};
+
+/// What a key does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Quit,
+    Inbox,
+    Board,
+    Chats,
+    Reload,
+    Help,
+    Down,
+    Up,
+    PageDown,
+    PageUp,
+    First,
+    Last,
+    Open,
+    PrevProject,
+    NextProject,
+    PickProject,
+    Back,
+    Pane,
+    Reply,
+    Send,
+    NextMode,
+    NewLine,
+    Delete,
+    Close,
+    Yes,
+    No,
+    Toggle,
+    Choose,
+}
+
+/// A key: its code and the Ctrl and Alt it is pressed with (Shift is
+/// part of the character).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Key {
+    pub code: KeyCode,
+    pub mods: KeyModifiers,
+}
+
+/// The modifiers a key is told apart by.
+const CHORD: KeyModifiers = KeyModifiers::CONTROL.union(KeyModifiers::ALT);
+
+const fn plain(code: KeyCode) -> Key {
+    Key {
+        code,
+        mods: KeyModifiers::NONE,
+    }
+}
+
+const fn ch(c: char) -> Key {
+    plain(KeyCode::Char(c))
+}
+
+const fn ctrl(c: char) -> Key {
+    Key {
+        code: KeyCode::Char(c),
+        mods: KeyModifiers::CONTROL,
+    }
+}
+
+impl Key {
+    /// Whether the press k is this key.
+    pub fn matches(&self, k: &KeyEvent) -> bool {
+        self.code == k.code && self.mods == k.modifiers & CHORD
+    }
+
+    /// The key as the help names it.
+    pub fn label(&self) -> String {
+        let name = match self.code {
+            KeyCode::Char(' ') => "Space".into(),
+            KeyCode::Char(c) => c.to_string(),
+            KeyCode::Enter => "Enter".into(),
+            KeyCode::Esc => "Esc".into(),
+            KeyCode::Tab => "Tab".into(),
+            KeyCode::Backspace => "Backspace".into(),
+            KeyCode::Up => "↑".into(),
+            KeyCode::Down => "↓".into(),
+            KeyCode::PageUp => "PgUp".into(),
+            KeyCode::PageDown => "PgDn".into(),
+            KeyCode::Home => "Home".into(),
+            KeyCode::End => "End".into(),
+            other => format!("{other:?}"),
+        };
+        let mut out = String::new();
+        if self.mods.contains(KeyModifiers::CONTROL) {
+            out.push_str("Ctrl+");
+        }
+        if self.mods.contains(KeyModifiers::ALT) {
+            out.push_str("Alt+");
+        }
+        out + &name
+    }
+}
+
+/// Keys and what they do.
+#[derive(Debug)]
+pub struct Binding {
+    pub keys: &'static [Key],
+    pub action: Action,
+    pub help: &'static str,
+    /// Named on the status line (by its first key).
+    pub hint: bool,
+}
+
+impl Binding {
+    /// Every key of the binding, as the help names them.
+    pub fn keys_label(&self) -> String {
+        self.keys
+            .iter()
+            .map(Key::label)
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+}
+
+/// A titled group of bindings.
+#[derive(Debug)]
+pub struct Section {
+    pub title: &'static str,
+    pub bindings: &'static [Binding],
+}
+
+impl Section {
+    /// The hints of the section: "key help" of each hinted binding.
+    pub fn hints(&self) -> impl Iterator<Item = String> + '_ {
+        self.bindings
+            .iter()
+            .filter(|b| b.hint)
+            .map(|b| format!("{} {}", b.keys[0].label(), b.help))
+    }
+}
+
+const fn bind(keys: &'static [Key], action: Action, help: &'static str) -> Binding {
+    Binding {
+        keys,
+        action,
+        help,
+        hint: false,
+    }
+}
+
+const fn hint(keys: &'static [Key], action: Action, help: &'static str) -> Binding {
+    Binding {
+        keys,
+        action,
+        help,
+        hint: true,
+    }
+}
+
+/// The keys taken everywhere, dialogs and the reply box included.
+pub static ALWAYS: Section = Section {
+    title: "Everywhere",
+    bindings: &[bind(&[ctrl('c')], Action::Quit, "quit")],
+};
+
+/// The keys of every screen while no box or dialog is open.
+pub static SCREENS: Section = Section {
+    title: "Screens",
+    bindings: &[
+        bind(&[ch('1'), ch('i')], Action::Inbox, "inbox"),
+        bind(&[ch('2'), ch('b')], Action::Board, "board"),
+        bind(&[ch('3'), ch('c')], Action::Chats, "chats"),
+        bind(&[ch('r')], Action::Reload, "reload"),
+        hint(&[ch('?')], Action::Help, "help"),
+        hint(&[ch('q')], Action::Quit, "quit"),
+    ],
+};
+
+/// The inbox's and the board's keys.
+pub static LIST: Section = Section {
+    title: "List",
+    bindings: &[
+        bind(&[ch('j'), plain(KeyCode::Down)], Action::Down, "next"),
+        bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "previous"),
+        bind(&[plain(KeyCode::PageDown)], Action::PageDown, "page down"),
+        bind(&[plain(KeyCode::PageUp)], Action::PageUp, "page up"),
+        bind(&[ch('g'), plain(KeyCode::Home)], Action::First, "first"),
+        bind(&[ch('G'), plain(KeyCode::End)], Action::Last, "last"),
+        hint(&[plain(KeyCode::Enter)], Action::Open, "open"),
+    ],
+};
+
+/// The board's own keys.
+pub static BOARD: Section = Section {
+    title: "Board",
+    bindings: &[
+        hint(&[ch('p')], Action::PickProject, "project"),
+        bind(&[ch('[')], Action::PrevProject, "previous project"),
+        bind(&[ch(']')], Action::NextProject, "next project"),
+    ],
+};
+
+/// The chats screen's keys.
+pub static CHATS: Section = Section {
+    title: "Chats",
+    bindings: &[
+        bind(&[ch('j'), plain(KeyCode::Down)], Action::Down, "next"),
+        bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "previous"),
+        hint(&[plain(KeyCode::Enter)], Action::Open, "open"),
+    ],
+};
+
+/// The task page's keys.
+pub static TASK: Section = Section {
+    title: "Task page",
+    bindings: &[
+        hint(&[ch('a'), ch('m')], Action::Reply, "reply"),
+        bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "scroll up"),
+        bind(
+            &[ch('j'), plain(KeyCode::Down)],
+            Action::Down,
+            "scroll down",
+        ),
+        bind(&[plain(KeyCode::PageUp)], Action::PageUp, "page up"),
+        bind(&[plain(KeyCode::PageDown)], Action::PageDown, "page down"),
+        hint(&[ch('G'), plain(KeyCode::End)], Action::Last, "tail"),
+        hint(&[plain(KeyCode::Tab)], Action::Pane, "pane"),
+        hint(
+            &[plain(KeyCode::Esc), plain(KeyCode::Backspace)],
+            Action::Back,
+            "back",
+        ),
+    ],
+};
+
+/// The reply box's keys; any other character is typed.
+pub static COMPOSE: Section = Section {
+    title: "Reply box",
+    bindings: &[
+        hint(&[plain(KeyCode::Enter)], Action::Send, "send"),
+        hint(&[plain(KeyCode::Tab)], Action::NextMode, "mode"),
+        hint(
+            &[
+                Key {
+                    code: KeyCode::Enter,
+                    mods: KeyModifiers::ALT,
+                },
+                ctrl('j'),
+            ],
+            Action::NewLine,
+            "new line",
+        ),
+        bind(&[plain(KeyCode::Backspace)], Action::Delete, "delete"),
+        hint(&[plain(KeyCode::Esc)], Action::Close, "close"),
+    ],
+};
+
+/// The confirm dialog's keys.
+pub static CONFIRM: Section = Section {
+    title: "Confirm",
+    bindings: &[
+        hint(&[ch('y'), plain(KeyCode::Enter)], Action::Yes, "yes"),
+        hint(&[ch('n'), plain(KeyCode::Esc)], Action::No, "no"),
+    ],
+};
+
+/// The picker's keys; any other character filters.
+pub static PICKER: Section = Section {
+    title: "Picker",
+    bindings: &[
+        bind(&[plain(KeyCode::Down), ctrl('n')], Action::Down, "next"),
+        bind(&[plain(KeyCode::Up), ctrl('p')], Action::Up, "previous"),
+        bind(&[plain(KeyCode::Backspace)], Action::Delete, "delete"),
+        hint(&[plain(KeyCode::Enter)], Action::Choose, "choose"),
+        hint(&[plain(KeyCode::Esc)], Action::Close, "cancel"),
+    ],
+};
+
+/// The keys of a picker of several choices.
+pub static PICKER_MULTI: Section = Section {
+    title: "Several choices",
+    bindings: &[hint(&[plain(KeyCode::Tab)], Action::Toggle, "mark")],
+};
+
+/// The help overlay's keys.
+pub static HELP: Section = Section {
+    title: "Help",
+    bindings: &[
+        bind(
+            &[ch('j'), plain(KeyCode::Down)],
+            Action::Down,
+            "scroll down",
+        ),
+        bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "scroll up"),
+        hint(
+            &[plain(KeyCode::Esc), ch('?'), ch('q')],
+            Action::Close,
+            "close",
+        ),
+    ],
+};
+
+/// The sections of the screen shown, a box or a dialog over it aside:
+/// what the help overlay lists.
+pub fn screen_sections(app: &App) -> Vec<&'static Section> {
+    if app.composing() {
+        return vec![&ALWAYS, &COMPOSE];
+    }
+    let own: &[&'static Section] = match app.screen {
+        Screen::Inbox => &[&LIST],
+        Screen::Board => &[&LIST, &BOARD],
+        Screen::Chats => &[&CHATS],
+        Screen::Task => &[&TASK],
+    };
+    let mut out = vec![&ALWAYS];
+    out.extend_from_slice(own);
+    out.push(&SCREENS);
+    out
+}
+
+/// The sections that take keys now: the help's, a dialog's, or the
+/// screen's.
+pub fn active(app: &App) -> Vec<&'static Section> {
+    if app.help.is_some() {
+        return vec![&ALWAYS, &HELP];
+    }
+    match &app.modal {
+        Some(Modal::Confirm(_)) => vec![&ALWAYS, &CONFIRM],
+        Some(Modal::Picker(p)) if p.multi => vec![&ALWAYS, &PICKER, &PICKER_MULTI],
+        Some(Modal::Picker(_)) => vec![&ALWAYS, &PICKER],
+        None => screen_sections(app),
+    }
+}
+
+/// The action k does in sections, the first section binding it winning.
+pub fn lookup(sections: &[&Section], k: &KeyEvent) -> Option<Action> {
+    sections
+        .iter()
+        .flat_map(|s| s.bindings)
+        .find(|b| b.keys.iter().any(|key| key.matches(k)))
+        .map(|b| b.action)
+}
+
+/// The status line's hints of sections, joined.
+pub fn hints(sections: &[&Section]) -> String {
+    sections
+        .iter()
+        .flat_map(|s| s.hints())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+#[cfg(test)]
+#[path = "keymap_test.rs"]
+mod tests;

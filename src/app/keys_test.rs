@@ -3,7 +3,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::*;
 use crate::api::model::Inbox;
 use crate::app::Msg;
-use crate::fixtures::{app, on_task, summary};
+use crate::app::notice::Level;
+use crate::fixtures::{app, on_task, summary, told, work};
 
 fn press(a: &mut App, code: KeyCode) -> Vec<Effect> {
     a.key(KeyEvent::new(code, KeyModifiers::NONE))
@@ -224,7 +225,7 @@ fn a_types_an_ask_and_enter_sends_it_under_the_boxs_key() {
     typed(&mut a, "x");
     press(&mut a, KeyCode::Backspace);
     press(&mut a, KeyCode::Backspace);
-    let fx = press(&mut a, KeyCode::Enter);
+    let fx = work(press(&mut a, KeyCode::Enter));
     assert_eq!(
         fx,
         vec![Effect::Send {
@@ -235,7 +236,7 @@ fn a_types_an_ask_and_enter_sends_it_under_the_boxs_key() {
             text: "why q?".into()
         }]
     );
-    assert_eq!(a.status, "sending ask…");
+    assert_eq!(told(&a), Some((Level::Info, "sending ask…".into())));
     assert!(
         press(&mut a, KeyCode::Enter).is_empty(),
         "no second send while one is in flight"
@@ -251,7 +252,7 @@ fn tab_changes_the_mode_and_esc_closes_the_box() {
     typed(&mut a, "go");
     a.key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL));
     typed(&mut a, "on");
-    let fx = press(&mut a, KeyCode::Enter);
+    let fx = work(press(&mut a, KeyCode::Enter));
     assert!(
         matches!(&fx[..], [Effect::Send { mode, text, .. }] if mode == "DO" && text == "go\non")
     );
@@ -285,5 +286,8 @@ fn an_empty_box_sends_nothing_and_a_task_without_modes_says_so() {
     assert!(press(&mut a, KeyCode::Enter).is_empty());
     let mut a = on_task(&[]);
     press(&mut a, KeyCode::Char('a'));
-    assert_eq!(a.status, "this task takes no message");
+    assert_eq!(
+        told(&a),
+        Some((Level::Info, "this task takes no message".into()))
+    );
 }

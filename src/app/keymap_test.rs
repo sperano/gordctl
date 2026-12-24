@@ -1,0 +1,143 @@
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::*;
+use crate::app::picker::{Pick, Picker};
+use crate::app::{Confirmed, Help};
+use crate::fixtures::{app, on_task};
+
+fn press(k: &Key) -> KeyEvent {
+    KeyEvent::new(k.code, k.mods)
+}
+
+/// The app in every layer the key map has.
+fn layers() -> Vec<(&'static str, App)> {
+    let mut board = app();
+    board.screen = Screen::Board;
+    let mut chats = app();
+    chats.screen = Screen::Chats;
+    let mut compose = on_task(&["ASK"]);
+    compose.task.as_mut().unwrap().open_compose("k".into());
+    let mut confirm = on_task(&["ASK"]);
+    confirm.confirm("Discard the reply", Confirmed::DiscardReply(1));
+    let mut multi = app();
+    let p = Picker::new("P".into(), vec!["a".into()], true, 0, Pick::Project);
+    multi.modal = Some(Modal::Picker(p));
+    let mut help = app();
+    help.help = Some(Help::default());
+    vec![
+        ("inbox", app()),
+        ("board", board),
+        ("chats", chats),
+        ("task", on_task(&["ASK"])),
+        ("compose", compose),
+        ("confirm", confirm),
+        ("multi picker", multi),
+        ("help", help),
+    ]
+}
+
+/// No binding is shadowed: every key the help names does its action.
+#[test]
+fn every_key_named_does_what_it_is_named_for() {
+    for (name, a) in layers() {
+        let sections = active(&a);
+        for b in sections.iter().flat_map(|s| s.bindings) {
+            for k in b.keys {
+                assert_eq!(
+                    lookup(&sections, &press(k)),
+                    Some(b.action),
+                    "{name}: {}",
+                    k.label()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_layers_take_their_own_keys() {
+    let titles = |a: &App| active(a).iter().map(|s| s.title).collect::<Vec<_>>();
+    let l = layers();
+    let want: [&[&str]; 8] = [
+        &["Everywhere", "List", "Screens"],
+        &["Everywhere", "List", "Board", "Screens"],
+        &["Everywhere", "Chats", "Screens"],
+        &["Everywhere", "Task page", "Screens"],
+        &["Everywhere", "Reply box"],
+        &["Everywhere", "Confirm"],
+        &["Everywhere", "Picker", "Several choices"],
+        &["Everywhere", "Help"],
+    ];
+    for ((name, a), want) in l.iter().zip(want) {
+        assert_eq!(titles(a), want, "{name}");
+    }
+    let mut single = app();
+    let p = Picker::new("P".into(), vec![], false, 0, Pick::Project);
+    single.modal = Some(Modal::Picker(p));
+    assert_eq!(titles(&single), ["Everywhere", "Picker"]);
+}
+
+#[test]
+fn shift_is_part_of_the_character_but_ctrl_and_alt_tell_keys_apart() {
+    let g = ch('G');
+    assert!(g.matches(&KeyEvent::new(KeyCode::Char('G'), KeyModifiers::SHIFT)));
+    assert!(!g.matches(&KeyEvent::new(KeyCode::Char('G'), KeyModifiers::CONTROL)));
+    let q = ch('q');
+    assert!(!q.matches(&KeyEvent::new(KeyCode::Char('q'), KeyModifiers::ALT)));
+    assert!(ctrl('c').matches(&KeyEvent::new(
+        KeyCode::Char('c'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT
+    )));
+    assert!(!ctrl('c').matches(&KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE)));
+}
+
+#[test]
+fn keys_are_named_as_on_the_keyboard() {
+    let alt_enter = Key {
+        code: KeyCode::Enter,
+        mods: KeyModifiers::ALT,
+    };
+    let names: Vec<String> = [
+        ctrl('c'),
+        alt_enter,
+        plain(KeyCode::Up),
+        plain(KeyCode::Down),
+        plain(KeyCode::PageUp),
+        plain(KeyCode::PageDown),
+        plain(KeyCode::Home),
+        plain(KeyCode::End),
+        plain(KeyCode::Backspace),
+        ch(' '),
+        plain(KeyCode::F(1)),
+    ]
+    .iter()
+    .map(Key::label)
+    .collect();
+    assert_eq!(
+        names,
+        [
+            "Ctrl+c",
+            "Alt+Enter",
+            "↑",
+            "↓",
+            "PgUp",
+            "PgDn",
+            "Home",
+            "End",
+            "Backspace",
+            "Space",
+            "F(1)"
+        ]
+    );
+    assert_eq!(TASK.bindings.last().unwrap().keys_label(), "Esc/Backspace");
+}
+
+#[test]
+fn the_hints_name_the_first_key_of_each_hinted_binding() {
+    assert_eq!(
+        hints(&active(&app())),
+        "Enter open · ? help · q quit",
+        "Ctrl+C is not hinted"
+    );
+    assert_eq!(hints(&[&CONFIRM]), "y yes · n no");
+}

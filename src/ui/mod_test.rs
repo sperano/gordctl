@@ -5,8 +5,9 @@ use serde_json::json;
 use super::*;
 use crate::api::ApiError;
 use crate::api::model::{Draft, Inbox, PullRequest, RunEventData, RunStream};
+use crate::app::notice::Level;
 use crate::app::{Msg, Screen};
-use crate::fixtures::{app, entry, on_task, summary};
+use crate::fixtures::{app, entry, notice_timer, on_task, summary};
 use crate::stream::{Event, Status, Update};
 
 const WIDTH: u16 = 100;
@@ -15,7 +16,7 @@ const HEIGHT: u16 = 24;
 /// The screen app draws, one string per row, trailing blanks trimmed.
 fn screen(app: &App) -> Vec<String> {
     let mut t = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
-    t.draw(|f| draw(f, app)).unwrap();
+    t.draw(|f| draw(f, app, true)).unwrap();
     let buf = t.backend().buffer();
     (0..HEIGHT)
         .map(|y| {
@@ -62,7 +63,7 @@ fn inbox_lists_its_sections_and_the_tab_bar_names_the_host() {
     );
     assert!(has(&rows, "In review (1)"));
     assert!(has(&rows, "Fix the board  review · do"));
-    assert!(rows[HEIGHT as usize - 1].starts_with("j/k move · Enter open"));
+    assert!(rows[HEIGHT as usize - 1].starts_with("Enter open · ? help · q quit"));
 }
 
 #[test]
@@ -79,20 +80,21 @@ fn an_empty_list_says_so_and_an_error_shows_in_the_status_line() {
     let last = &rows[HEIGHT as usize - 1];
     assert_eq!(
         last,
-        "Gordon refused the API token: missing, invalid, expired or revoked API token"
+        "✗ Gordon refused the API token: missing, invalid, expired or revoked API token"
     );
-    a.status = "ask sent".into();
+    notice_timer(&mut a); // the error had its minimum
+    a.tell(Level::Success, "ask sent");
     assert_eq!(
         screen(&a)[HEIGHT as usize - 1],
-        "ask sent - j/k move · Enter open · r reload · q quit"
+        "✓ ask sent - Enter open · ? help · q quit"
     );
 }
 
 #[test]
 fn a_status_wider_than_the_line_is_cut_without_the_keys() {
     let mut a = app();
-    a.status = "x".repeat(usize::from(WIDTH) + 20);
-    let want = format!("{}…", "x".repeat(usize::from(WIDTH) - 1));
+    a.tell(Level::Info, "x".repeat(usize::from(WIDTH) + 20));
+    let want = format!("• {}…", "x".repeat(usize::from(WIDTH) - 3));
     assert_eq!(screen(&a)[HEIGHT as usize - 1], want);
 }
 
@@ -189,7 +191,7 @@ fn task_page_shows_header_thread_drafts_and_the_live_run() {
     assert!(has(&rows, "2026-12-23 10:05 claude (writing…)"));
     assert!(has(&rows, "Run task-151 · live"), "{rows:#?}");
     assert!(has(&rows, "▸ Bash: cargo test"));
-    assert!(rows[HEIGHT as usize - 1].starts_with("a ask/reply"));
+    assert!(rows[HEIGHT as usize - 1].starts_with("a reply · G tail · Tab pane · Esc back"));
     a.task.as_mut().unwrap().thread_scroll = 100;
     let rows = screen(&a);
     assert!(has(&rows, "│Description"), "scrolled to the top: {rows:#?}");
@@ -205,7 +207,10 @@ fn the_reply_box_names_its_mode() {
     let rows = screen(&a);
     assert!(has(&rows, " ask (Tab: mode) "), "{rows:#?}");
     assert!(has(&rows, "why▏"));
-    assert!(rows[HEIGHT as usize - 1].starts_with("Enter send · Tab mode"));
+    assert!(
+        rows[HEIGHT as usize - 1]
+            .starts_with("Enter send · Tab mode · Alt+Enter new line · Esc close")
+    );
     a.task.as_mut().unwrap().compose.as_mut().unwrap().sending = true;
     assert!(has(&screen(&a), " ask · sending… (Tab: mode) "));
 }

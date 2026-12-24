@@ -1,6 +1,6 @@
 use super::*;
 use crate::api::model::{BoardColumn, BoardLane};
-use crate::fixtures::{app, entry, fixed_key, on_task, summary, task};
+use crate::fixtures::{app, entry, fixed_key, notice_timer, on_task, summary, task, told, work};
 use crate::stream::{Event, Status};
 
 fn inbox() -> Inbox {
@@ -25,7 +25,10 @@ fn answers_fill_the_lists_and_errors_are_told() {
     a.update(Msg::Inbox(1, Ok(inbox())));
     assert_eq!(a.inbox.task().map(|t| t.id.as_str()), Some("1"));
     a.update(Msg::Inbox(1, Err(ApiError::Unavailable("busy".into()))));
-    assert_eq!(a.status, "Gordon is unavailable: busy");
+    assert_eq!(
+        told(&a),
+        Some((Level::Error, "Gordon is unavailable: busy".into()))
+    );
     assert_eq!(
         a.inbox.task().map(|t| t.id.as_str()),
         Some("1"),
@@ -66,7 +69,7 @@ fn an_older_board_read_answering_late_is_dropped() {
     a.update(Msg::Board(2, Ok(board("6"))));
     assert_eq!(a.board.rows.task().map(|t| t.id.as_str()), Some("5"));
     a.update(Msg::Board(2, Err(ApiError::Unavailable("busy".into()))));
-    assert_eq!(a.status, "", "a superseded read's error is not told");
+    assert_eq!(told(&a), None, "a superseded read's error is not told");
 }
 
 #[test]
@@ -90,7 +93,7 @@ fn an_older_inbox_read_answering_late_is_dropped() {
     a.update(Msg::Inbox(1, Ok(older)));
     assert_eq!(a.inbox.task().map(|t| t.id.as_str()), Some("1"));
     a.update(Msg::Inbox(1, Err(ApiError::Unavailable("busy".into()))));
-    assert_eq!(a.status, "", "a superseded read's error is not told");
+    assert_eq!(told(&a), None, "a superseded read's error is not told");
 }
 
 #[test]
@@ -142,18 +145,22 @@ fn answers_for_an_older_page_are_dropped() {
         (t.id.as_str(), t.task.is_none(), t.stream.is_none()),
         ("152", true, true)
     );
-    assert_eq!(a.status, "");
+    assert_eq!(told(&a), None);
 }
 
 #[test]
 fn a_missing_task_or_a_failed_read_is_told() {
     let mut a = app();
     a.open_task("404".into());
-    assert!(a.update(Msg::Task(1, Ok(None))).is_empty());
-    assert_eq!(a.status, "no task 404");
+    assert!(work(a.update(Msg::Task(1, Ok(None)))).is_empty());
+    assert_eq!(told(&a), Some((Level::Error, "no task 404".into())));
+    notice_timer(&mut a);
     assert!(a.task.as_ref().unwrap().gone);
     a.update(Msg::Task(1, Err(ApiError::Transport("refused".into()))));
-    assert_eq!(a.status, "cannot reach Gordon: refused");
+    assert_eq!(
+        told(&a),
+        Some((Level::Error, "cannot reach Gordon: refused".into()))
+    );
 }
 
 /// A page already read whose reload finds no task drops the task read
@@ -163,13 +170,13 @@ fn a_missing_task_or_a_failed_read_is_told() {
 fn a_task_gone_on_reload_drops_its_page_until_found_again() {
     let mut a = on_task(&["ASK"]);
     a.task.as_mut().unwrap().open_compose("key-1".into());
-    assert!(a.update(Msg::Task(1, Ok(None))).is_empty());
+    assert!(work(a.update(Msg::Task(1, Ok(None)))).is_empty());
     let t = a.task.as_ref().unwrap();
     assert_eq!(
         (t.gone, t.task.is_none(), t.compose.is_none(), t.header()),
         (true, true, true, None)
     );
-    assert_eq!(a.status, "no task 151");
+    assert_eq!(told(&a), Some((Level::Error, "no task 151".into())));
     a.update(Msg::Task(
         1,
         Ok(Some((task("151", &["ASK"], vec![]), false))),
@@ -227,7 +234,10 @@ fn a_chat_opened_opens_its_task() {
         3,
         Err(ApiError::GraphQL(vec!["project not configured".into()])),
     ));
-    assert_eq!(a.status, "project not configured");
+    assert_eq!(
+        told(&a),
+        Some((Level::Error, "project not configured".into()))
+    );
 }
 
 #[test]
@@ -290,7 +300,8 @@ fn a_send_received_closes_the_box() {
     };
     a.update(Msg::Sent(1, Ok(receipt.clone())));
     assert_eq!(a.task.as_ref().unwrap().compose, None);
-    assert_eq!(a.status, "ask sent");
+    assert_eq!(told(&a), Some((Level::Success, "ask sent".into())));
+    notice_timer(&mut a);
     sending(&mut a);
     a.update(Msg::Sent(
         1,
@@ -299,7 +310,7 @@ fn a_send_received_closes_the_box() {
             ..receipt
         }),
     ));
-    assert_eq!(a.status, "ask already sent");
+    assert_eq!(told(&a), Some((Level::Success, "ask already sent".into())));
 }
 
 #[test]
@@ -313,8 +324,11 @@ fn a_transient_failure_keeps_the_text_and_the_key_for_the_retry() {
         ("why?", "key-1", false)
     );
     assert_eq!(
-        a.status,
-        "not sent (cannot reach Gordon: reset): Enter retries"
+        told(&a),
+        Some((
+            Level::Error,
+            "not sent (cannot reach Gordon: reset): Enter retries".into()
+        ))
     );
 }
 
@@ -332,7 +346,7 @@ fn a_retry_keeps_the_key_of_the_text_and_mode_sent() {
     }
     let press = |a: &mut App, code| a.key(KeyEvent::new(code, KeyModifiers::NONE));
     let send_failing = |a: &mut App| {
-        let fx = press(a, KeyCode::Enter);
+        let fx = work(press(a, KeyCode::Enter));
         a.update(Msg::Sent(1, Err(ApiError::Transport("reset".into()))));
         match &fx[..] {
             [
@@ -421,7 +435,10 @@ fn a_refusal_keeps_the_text_and_resends_it_with_a_fresh_key() {
     let c = a.task.as_ref().unwrap().compose.clone().unwrap();
     assert_eq!((c.text.as_str(), c.key.as_str()), ("why?", "key-2"));
     assert_eq!(c.sent, vec![]);
-    assert_eq!(a.status, "refused: bad command: empty text");
+    assert_eq!(
+        told(&a),
+        Some((Level::Error, "refused: bad command: empty text".into()))
+    );
     let fx = a.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     match &fx[..] {
         [Effect::Send { key, text, .. }] => {
@@ -449,6 +466,7 @@ fn a_send_answer_after_its_box_closed_is_still_told() {
     let mut a = on_task(&["ASK"]);
     sending(&mut a);
     a.update(Msg::Task(1, Ok(None)));
+    notice_timer(&mut a);
     a.update(Msg::Sent(
         1,
         Ok(CommandReceipt {
@@ -457,11 +475,16 @@ fn a_send_answer_after_its_box_closed_is_still_told() {
             duplicate: false,
         }),
     ));
-    assert_eq!(a.status, "ask sent");
+    assert_eq!(told(&a), Some((Level::Success, "ask sent".into())));
+    notice_timer(&mut a);
     a.update(Msg::Sent(1, Err(ApiError::Transport("reset".into()))));
-    assert_eq!(a.status, "not sent (cannot reach Gordon: reset)");
+    assert_eq!(
+        told(&a),
+        Some((Level::Error, "not sent (cannot reach Gordon: reset)".into()))
+    );
+    notice_timer(&mut a);
     a.update(Msg::Sent(1, Err(ApiError::GraphQL(vec!["no task".into()]))));
-    assert_eq!(a.status, "refused: no task");
+    assert_eq!(told(&a), Some((Level::Error, "refused: no task".into())));
     assert_eq!(a.task.as_ref().unwrap().compose, None);
 }
 
@@ -471,5 +494,5 @@ fn a_send_answer_for_an_older_page_is_dropped() {
     sending(&mut a);
     a.update(Msg::Sent(9, Err(ApiError::Transport("x".into()))));
     assert!(a.task.as_ref().unwrap().compose.as_ref().unwrap().sending);
-    assert_eq!(a.status, "");
+    assert_eq!(told(&a), None);
 }

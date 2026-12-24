@@ -37,10 +37,11 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, client: Client) -> 
     let mut exec = Executor::new(client, tx);
     let (mut app, fx) = App::new(host, ops::new_key);
     exec.run(fx);
+    let color = ui::color_enabled(std::env::var_os("NO_COLOR").as_deref());
     let mut keys = EventStream::new();
     let mut refresh = refresh_clock();
     while !app.quit {
-        terminal.draw(|f| ui::draw(f, &app))?;
+        terminal.draw(|f| ui::draw(f, &app, color))?;
         let fx = tokio::select! {
             ev = keys.next() => match ev {
                 Some(Ok(Event::Key(k))) if k.kind == KeyEventKind::Press => app.key(k),
@@ -138,6 +139,10 @@ impl Executor {
                     generation,
                     ops::send_message(&c, &id, &key, &mode, &text).await,
                 )
+            }),
+            Effect::NoticeTimer { id, after } => self.answer(async move {
+                tokio::time::sleep(after).await;
+                Msg::NoticeTimer(id)
             }),
         }
     }
