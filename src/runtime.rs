@@ -144,6 +144,13 @@ impl Executor {
                 tokio::time::sleep(after).await;
                 Msg::NoticeTimer(id)
             }),
+            Effect::SearchTimer { edit, after } => self.answer(async move {
+                tokio::time::sleep(after).await;
+                Msg::SearchTimer(edit)
+            }),
+            Effect::Search { query, edit } => {
+                self.answer(async move { Msg::Search(edit, ops::search_tasks(&c, &query).await) });
+            }
         }
     }
 

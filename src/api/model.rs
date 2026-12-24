@@ -18,6 +18,15 @@ pub struct TaskSummary {
     pub agent: Option<String>,
     #[serde(default)]
     pub updated_at: String,
+    /// The owner's tags on the task, by name.
+    #[serde(default)]
+    pub tags: Vec<TaskTag>,
+}
+
+/// A tag as a task carries it (`TaskTag`); its colour is not drawn.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TaskTag {
+    pub name: String,
 }
 
 /// The inbox page (`Inbox`).
