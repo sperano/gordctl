@@ -210,16 +210,16 @@ impl Executor {
     }
 }
 
-/// Writes save n of project to f unless a newer save was written: saves
-/// finishing out of order leave the newest project.
+/// Writes save n of project to f unless a newer save was attempted:
+/// saves finishing out of order leave the newest project, and a newer
+/// save that failed is not undone by an older one.
 fn save_newest(saved: &Mutex<u64>, n: u64, f: &Path, project: Option<&str>) -> io::Result<()> {
     let mut last = saved.lock().unwrap_or_else(PoisonError::into_inner);
     if n < *last {
         return Ok(());
     }
-    state::save_project(f, project)?;
     *last = n;
-    Ok(())
+    state::save_project(f, project)
 }
 
 /// The chat's task id.

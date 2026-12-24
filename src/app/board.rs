@@ -103,6 +103,9 @@ impl App {
         mark: ProjectMark,
         r: Result<ProjectEntry, ApiError>,
     ) -> Vec<Effect> {
+        // A read sent while the mark was on its way may have been served
+        // before the mark was written.
+        self.supersede_projects_reads();
         let Some(entry) = self.ok(r) else {
             return vec![];
         };

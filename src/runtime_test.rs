@@ -327,6 +327,19 @@ fn a_save_finishing_after_a_newer_one_is_not_written() {
     assert_eq!(remembered_project(Some(&f)), Ok(None));
 }
 
+#[test]
+fn a_save_older_than_a_failed_newer_one_is_not_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("project");
+    let saved = Mutex::new(0);
+    std::fs::create_dir(state::temp_path(&f)).unwrap();
+    let e = save_newest(&saved, 2, &f, Some("gordon")).unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::IsADirectory);
+    std::fs::remove_dir(state::temp_path(&f)).unwrap();
+    save_newest(&saved, 1, &f, Some("puckdb")).unwrap();
+    assert_eq!(remembered_project(Some(&f)), Ok(None));
+}
+
 #[tokio::test]
 async fn without_a_project_file_nothing_is_saved_or_remembered() {
     let s = MockServer::start().await;

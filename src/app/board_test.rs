@@ -357,12 +357,37 @@ fn a_projects_read_sent_before_a_mark_or_a_newer_read_is_dropped() {
         "the read before the mark dropped"
     );
     let fx = a.update(Msg::Refresh);
-    assert_eq!(fx[0], Effect::LoadProjects(3));
+    assert_eq!(fx[0], Effect::LoadProjects(4));
     a.update(Msg::Refresh);
-    a.update(Msg::Projects(3, Ok(projects(&["old"]))));
-    assert_eq!(a.board.projects.len(), 4, "superseded by read 4");
-    a.update(Msg::Projects(4, Ok(projects(&["new"]))));
+    a.update(Msg::Projects(4, Ok(projects(&["old"]))));
+    assert_eq!(a.board.projects.len(), 4, "superseded by read 5");
+    a.update(Msg::Projects(5, Ok(projects(&["new"]))));
     assert_eq!(a.board.projects, projects(&["new"]));
+}
+
+#[test]
+fn a_projects_read_sent_while_a_mark_was_on_its_way_is_dropped() {
+    let mut a = picking();
+    ctrl(&mut a, 'f');
+    let fx = a.update(Msg::Refresh);
+    assert_eq!(fx[0], Effect::LoadProjects(3));
+    a.update(Msg::Marked(
+        ProjectMark::Favorite,
+        Ok(project("gordon", true, false)),
+    ));
+    a.update(Msg::Projects(3, Ok(projects(&["gordon"]))));
+    assert!(
+        a.board
+            .projects
+            .iter()
+            .any(|p| p.name == "gordon" && p.favorite),
+        "the mark is kept"
+    );
+    assert_eq!(
+        a.board.projects.len(),
+        4,
+        "the read before the answer dropped"
+    );
 }
 
 #[test]
