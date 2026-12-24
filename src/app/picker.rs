@@ -4,12 +4,25 @@
 
 use std::collections::BTreeSet;
 
+use super::outbox::Target;
+use crate::api::commands::Command;
+
 /// What a picker's choice is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pick {
     /// The board's project: item 0 is every project, item i+1 the
     /// project projects[i].
     Project,
+    /// The command menu of task: item i is commands[i]. agents are what a
+    /// start may assign when the task has none (None: it has one).
+    Command {
+        task: Target,
+        commands: Vec<Command>,
+        agents: Option<Vec<String>>,
+    },
+    /// The agent a start of task assigns: item 0 is the project's
+    /// default, every other item an agent's name.
+    Agent { task: Target },
 }
 
 /// The picker's state.

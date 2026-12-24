@@ -241,7 +241,7 @@ pub fn refusal_key(task: &str, key: &str) -> String {
 /// the copy of Gordon's schema in `schema/`.
 #[cfg(test)]
 pub fn documents() -> Vec<String> {
-    vec![
+    let mut out = vec![
         inbox_query(),
         board_query(),
         task_query(),
@@ -252,7 +252,9 @@ pub fn documents() -> Vec<String> {
         GLOBAL_CHAT_QUERY.to_string(),
         OPEN_PROJECT_CHAT.to_string(),
         SEND_MESSAGE.to_string(),
-    ]
+    ];
+    out.extend(super::commands::documents());
+    out
 }
 
 #[cfg(test)]
