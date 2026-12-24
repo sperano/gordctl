@@ -36,6 +36,13 @@ impl App {
         if self.composing() {
             return self.compose_key(action, k);
         }
+        if self.screen == Screen::Search {
+            return self.search_key(action, k);
+        }
+        if self.filtering() {
+            self.filter_key(action, k);
+            return vec![];
+        }
         let Some(action) = action else {
             return vec![];
         };
@@ -47,6 +54,7 @@ impl App {
             Screen::Board => self.list_key(action, true),
             Screen::Chats => self.chats_key(action),
             Screen::Task => self.task_key(action),
+            Screen::Search => vec![],
         }
     }
 
@@ -57,6 +65,7 @@ impl App {
             Action::Board => self.show(Screen::Board),
             Action::Chats => self.show(Screen::Chats),
             Action::Reload => self.reads(self.screen),
+            Action::Search => self.open_search(),
             Action::Help => {
                 self.open_help();
                 vec![]
@@ -87,6 +96,8 @@ impl App {
                     return self.open_task(id);
                 }
             }
+            Action::Filter => self.edit_filter(),
+            Action::ClearFilter => self.set_filter(String::new()),
             _ => {}
         }
         vec![]

@@ -8,12 +8,20 @@ use serde_json::json;
 
 use super::model::{
     Board, CommandReceipt, GlobalChat, Inbox, ProjectChat, ProjectEntry, ProjectMark, Task,
-    TranscriptEntry, TranscriptPage,
+    TaskSummary, TranscriptEntry, TranscriptPage,
 };
 use super::{ApiError, Client};
 
 /// The fields of a task row.
-const SUMMARY_FIELDS: &str = "id project title status mode agent updatedAt";
+const SUMMARY_FIELDS: &str = "id project title status mode agent updatedAt tags { name }";
+
+/// The most tasks a search shows (the web app's `SEARCH_LIMIT`).
+pub const SEARCH_LIMIT: usize = 50;
+/// The tasks a search asks for: one more than it shows, so a longer
+/// answer says the list was cut.
+const SEARCH_ASK: usize = SEARCH_LIMIT + 1;
+/// The longest query Gordon searches, in bytes (trimmed).
+pub const MAX_SEARCH_BYTES: usize = 200;
 
 /// The entries one transcript read returns: this client's own page, a
 /// fifth of the web app's (`PAGE_LIMIT` in web/src/lib/thread.ts).
@@ -58,6 +66,13 @@ fn transcript_query() -> String {
     )
 }
 
+fn search_query() -> String {
+    format!(
+        "query SearchTasks($query: String!, $limit: Int) {{ \
+         searchTasks(query: $query, limit: $limit) {{ {SUMMARY_FIELDS} }} }}"
+    )
+}
+
 const PROJECTS_QUERY: &str = "query Projects { projects }";
 const PROJECT_LIST_QUERY: &str = "query ProjectList { projectList { name favorite archived } }";
 const SET_PROJECT_FAVORITE: &str = "mutation SetProjectFavorite($project: String!, $on: Boolean!) { \
@@ -91,6 +106,21 @@ pub async fn board(c: &Client, project: Option<&str>) -> Result<Board, ApiError>
         .graphql(&board_query(), json!({ "project": project }))
         .await?;
     Ok(d.board)
+}
+
+/// The tasks of every project query (trimmed) finds, best first: up to
+/// `SEARCH_LIMIT`, and whether Gordon found more.
+pub async fn search_tasks(c: &Client, query: &str) -> Result<(Vec<TaskSummary>, bool), ApiError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Data {
+        search_tasks: Vec<TaskSummary>,
+    }
+    let vars = json!({ "query": query.trim(), "limit": SEARCH_ASK });
+    let mut d: Data = c.graphql(&search_query(), vars).await?;
+    let cut = d.search_tasks.len() > SEARCH_LIMIT;
+    d.search_tasks.truncate(SEARCH_LIMIT);
+    Ok((d.search_tasks, cut))
 }
 
 /// The projects that have tasks.
@@ -257,6 +287,7 @@ pub fn documents() -> Vec<String> {
         board_query(),
         task_query(),
         transcript_query(),
+        search_query(),
         PROJECTS_QUERY.to_string(),
         PROJECT_LIST_QUERY.to_string(),
         SET_PROJECT_FAVORITE.to_string(),

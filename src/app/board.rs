@@ -4,6 +4,7 @@
 
 use std::cell::Cell;
 
+use super::filter::ListFilter;
 use super::keymap::Action;
 use super::notice::Level;
 use super::picker::{Pick, Picker};
@@ -22,6 +23,7 @@ pub struct BoardView {
     pub projects: Vec<ProjectEntry>,
     pub project: Option<String>,
     pub rows: Rows,
+    pub filter: ListFilter,
     /// Whether the columns were drawn side by side, as last drawn
     /// (written by the view): h/l then move between them and the list's
     /// keys within one.
@@ -161,6 +163,7 @@ impl App {
         let changed = self.board.project != project;
         self.board.project = project;
         self.board.rows = Rows::default();
+        self.board.filter.clear_loaded();
         let mut fx = vec![self.load_board()];
         if changed {
             fx.push(Effect::SaveProject(self.board.project.clone()));

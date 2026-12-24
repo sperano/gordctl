@@ -27,13 +27,14 @@ pub fn draw(frame: &mut Frame, area: Rect, b: &BoardView) {
         Some(p) => format!("Board · {p}"),
         None => "Board · every project".to_string(),
     };
+    let (title, empty) = lists::filter_title(&title, &b.rows, &b.filter);
     let sections = b.rows.sections();
     let inner_width = area.width.saturating_sub(BORDERS);
     let n = to_u16(sections.len());
     let columns = n > 0 && inner_width >= n.saturating_mul(COLUMN_MIN_WIDTH);
     b.columns.set(columns);
     if !columns {
-        lists::rows(frame, area, &title, &b.rows);
+        lists::rows(frame, area, &title, &b.rows, empty);
         return;
     }
     let block = Block::bordered().title(format!(" {title} "));
