@@ -2,12 +2,15 @@
 //! a message to `App`, which answers the effects to run (reads, the
 //! stream, sends). No I/O happens here, so all of it is tested directly.
 
+pub mod buildoutput;
+pub mod builds;
 pub mod commands;
 pub mod dialog;
 pub mod filter;
 pub mod keymap;
 pub mod keys;
 pub mod notice;
+pub mod ops;
 pub mod outbox;
 pub mod picker;
 pub mod rows;
@@ -18,13 +21,17 @@ use std::time::Duration;
 
 use crate::api::ApiError;
 use crate::api::commands::Command;
+use crate::api::infra::OutputRead;
+use crate::api::infra::model::{AccountLimit, CancelBuildReceipt, GitHubRateLimit, Pods};
 use crate::api::model::{
     Board, CommandOutcome, CommandReceipt, CommandTask, Inbox, Task, TaskSummary,
 };
 use crate::stream::Update;
+use crate::stream::builds::BuildsUpdate;
 pub use dialog::{Confirm, Confirmed, Help, Modal};
 use filter::ListFilter;
 use notice::{Level, Notice, Notices};
+use ops::Ops;
 use outbox::Sent;
 use rows::Rows;
 use search::SearchView;
@@ -38,6 +45,9 @@ pub enum Screen {
     Chats,
     Task,
     Search,
+    Builds,
+    Pods,
+    Limits,
 }
 
 /// The chats screen: the global chat, then each project with an ask Session.
@@ -93,6 +103,27 @@ pub enum Msg {
     /// The tasks found for the search's edit of that number, and whether
     /// Gordon found more.
     Search(u64, Result<(Vec<TaskSummary>, bool), ApiError>),
+    /// The pods' status, read once at the start.
+    PodsStatus(Result<String, ApiError>),
+    /// The answer to the pods read of that number.
+    Pods(u64, Result<Pods, ApiError>),
+    /// The answer to the limits read of that number: the accounts' and
+    /// GitHub's, read apart.
+    Limits(
+        u64,
+        Result<Vec<AccountLimit>, ApiError>,
+        Result<Vec<GitHubRateLimit>, ApiError>,
+    ),
+    /// The poll timer of that number fired.
+    PollTimer(u64),
+    /// An update of the builds subscription of that number.
+    Builds(u64, BuildsUpdate),
+    /// The answer to the build output read of that number.
+    BuildOutput(u64, Result<Option<OutputRead>, ApiError>),
+    /// The answer to the build cancel sent under that key.
+    CancelBuildSent(String, Result<CancelBuildReceipt, ApiError>),
+    /// What became of the build cancel sent under that key.
+    CancelBuildOutcome(String, Result<CommandOutcome, ApiError>),
 }
 
 /// Work for the runtime.
@@ -160,6 +191,41 @@ pub enum Effect {
         query: String,
         edit: u64,
     },
+    /// Read the pods' status, which hides the pods screen when OFF.
+    LoadPodsStatus,
+    /// Read the pods, answering with the read's number.
+    LoadPods(u64),
+    /// Read the accounts' and GitHub's limits, answering with the read's
+    /// number.
+    LoadLimits(u64),
+    /// Answer `Msg::PollTimer(poll)` once after has passed.
+    PollTimer {
+        poll: u64,
+        after: Duration,
+    },
+    /// Follow the builds subscription, tagging its updates with that
+    /// number, ending any followed before.
+    FollowBuilds(u64),
+    /// End the builds subscription.
+    StopBuilds,
+    /// Read build Task name's output after held (a Task UID and the
+    /// position of its last event held), answering with read.
+    LoadBuildOutput {
+        name: String,
+        held: Option<(String, String)>,
+        read: u64,
+    },
+    /// Send the cancel of build id under key.
+    CancelBuild {
+        id: String,
+        key: String,
+    },
+    /// Read what became of the build cancel sent under key, once after
+    /// has passed.
+    PollCancelBuild {
+        key: String,
+        after: Duration,
+    },
 }
 
 /// The client's state.
@@ -175,6 +241,10 @@ pub struct App {
     pub chats: Chats,
     pub task: Option<TaskView>,
     pub search: SearchView,
+    /// The builds, pods and limits screens.
+    pub ops: Ops,
+    /// The time zone times are shown in (the runtime sets the system's).
+    pub zone: jiff::tz::TimeZone,
     /// The status line's notices: info, success and error text.
     pub notices: Notices,
     /// The dialog over the screen, which takes the keys.
@@ -212,6 +282,8 @@ impl App {
             chats: Chats::default(),
             task: None,
             search: SearchView::default(),
+            ops: Ops::default(),
+            zone: jiff::tz::TimeZone::UTC,
             notices: Notices::default(),
             modal: None,
             help: None,
@@ -225,7 +297,7 @@ impl App {
             outbox: Vec::new(),
             new_key,
         };
-        let fx = vec![app.load_inbox()];
+        let fx = vec![app.load_inbox(), Effect::LoadPodsStatus];
         (app, fx)
     }
 
@@ -336,6 +408,20 @@ impl App {
             }
             Msg::SearchTimer(edit) => self.search_timer(edit),
             Msg::Search(edit, r) => self.found(edit, r),
+            Msg::PodsStatus(r) => {
+                self.pods_status_read(r);
+                vec![]
+            }
+            Msg::Pods(n, r) => self.pods_read(n, r),
+            Msg::Limits(n, accounts, github) => self.limits_read(n, accounts, github),
+            Msg::PollTimer(p) => self.poll_fired(p),
+            Msg::Builds(g, u) => {
+                self.builds_update(g, u);
+                vec![]
+            }
+            Msg::BuildOutput(n, r) => self.output_answer(n, r),
+            Msg::CancelBuildSent(key, r) => self.cancel_sent(&key, r),
+            Msg::CancelBuildOutcome(key, r) => self.cancel_outcome(&key, r),
         }
     }
 
@@ -360,6 +446,9 @@ impl App {
         if self.screen == Screen::Task && screen != Screen::Task {
             self.task = None;
             fx.push(Effect::StopFollow);
+        }
+        if self.screen == Screen::Builds && screen != Screen::Builds {
+            fx.push(self.stop_builds());
         }
         if screen != Screen::Chats {
             self.chat_open = None;
@@ -387,13 +476,26 @@ impl App {
                 })
                 .unwrap_or_default(),
             Screen::Search => self.search_read(),
+            Screen::Builds => {
+                let mut fx = vec![self.follow_builds()];
+                fx.extend(self.output_read());
+                fx
+            }
+            Screen::Pods => vec![self.load_pods()],
+            Screen::Limits => vec![self.load_limits()],
         }
     }
 
     fn refresh(&mut self) -> Vec<Effect> {
         match self.screen {
             Screen::Inbox | Screen::Board => self.reads(self.screen),
-            Screen::Chats | Screen::Task | Screen::Search => vec![],
+            // The operations screens poll on their own clock.
+            Screen::Chats
+            | Screen::Task
+            | Screen::Search
+            | Screen::Builds
+            | Screen::Pods
+            | Screen::Limits => vec![],
         }
     }
 

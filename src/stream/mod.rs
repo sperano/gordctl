@@ -2,6 +2,7 @@
 //! summary, transcript entries, followed runs' output and ask drafts,
 //! resumed from the last event id over every reconnection.
 
+pub mod builds;
 pub mod decode;
 pub mod policy;
 

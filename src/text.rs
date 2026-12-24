@@ -77,6 +77,19 @@ pub fn short_time(rfc3339: &str) -> String {
     }
 }
 
+/// How a time is shown in the local zone: date, minutes and the zone's
+/// abbreviation.
+const LOCAL_FORMAT: &str = "%Y-%m-%d %H:%M %Z";
+
+/// An RFC 3339 time in zone (`YYYY-MM-DD HH:MM PST`); anything that is
+/// not a time as it is.
+pub fn local_time(rfc3339: &str, zone: &jiff::tz::TimeZone) -> String {
+    rfc3339.parse::<jiff::Timestamp>().map_or_else(
+        |_| rfc3339.to_string(),
+        |t| t.to_zoned(zone.clone()).strftime(LOCAL_FORMAT).to_string(),
+    )
+}
+
 /// text wrapped at width columns (at least one), each paragraph's lines.
 pub fn wrap(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);

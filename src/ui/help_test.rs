@@ -51,10 +51,11 @@ fn sections_that_fit_stack_in_one_column_with_aligned_keys() {
     let got = texts(&lines(&[&SCREENS, &LIST], 100, 100));
     assert_eq!(got[0], "Screens");
     assert_eq!(got[1], "  1/i     inbox");
-    assert_eq!(got[8], "");
-    assert_eq!(got[9], "List");
-    assert_eq!(got[10], "  j/↓     next");
-    assert_eq!(got.len(), 1 + 7 + 1 + 1 + 10);
+    assert_eq!(got[4], "  5       image builds");
+    assert_eq!(got[11], "");
+    assert_eq!(got[12], "List");
+    assert_eq!(got[13], "  j/↓     next");
+    assert_eq!(got.len(), 1 + 10 + 1 + 1 + 10);
 }
 
 #[test]
@@ -66,13 +67,18 @@ fn sections_too_tall_go_side_by_side_unsplit() {
     assert_eq!(got[0].find("List"), got[1].find("  j/↓"), "aligned");
     assert!(got[1].starts_with("  1/i     inbox"));
     assert!(got[1].ends_with("  j/↓     next"));
+    let first = "  5       image builds".len();
     assert_eq!(
         got[7],
-        format!("{:<16}   {}", "  q       quit", "  Enter   open")
+        format!("{:<first$}   {}", "  r       reload", "  Enter   open")
     );
-    assert_eq!(got[8].trim_start(), "x       commands", "{got:#?}");
-    assert_eq!(got[9].trim_start(), "f       filter", "{got:#?}");
-    assert_eq!(got[10].trim_start(), "F       clear the filter", "{got:#?}");
+    assert_eq!(
+        got[10],
+        format!(
+            "{:<first$}   {}",
+            "  q       quit", "  F       clear the filter"
+        )
+    );
 }
 
 #[test]
@@ -88,7 +94,17 @@ fn the_help_lists_every_key_of_each_screen_at_the_smallest_size() {
     board.screen = Screen::Board;
     let mut chats = app();
     chats.screen = Screen::Chats;
-    for a in [app(), board, chats, on_task(&["ASK"])] {
+    let mut screens = vec![app(), board, chats, on_task(&["ASK"])];
+    for screen in [Screen::Builds, Screen::Pods, Screen::Limits] {
+        let mut a = app();
+        a.screen = screen;
+        screens.push(a);
+    }
+    let mut output = app();
+    output.screen = Screen::Builds;
+    output.ops.builds.output = Some(crate::app::buildoutput::OutputView::default());
+    screens.push(output);
+    for a in screens {
         let a = with_help(a);
         let shown = drawn(&a, MIN_WIDTH, MIN_HEIGHT);
         for s in keymap::screen_sections(&a) {

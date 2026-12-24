@@ -49,7 +49,8 @@ fn inbox_lists_its_sections_and_the_tab_bar_names_the_host() {
     ));
     let rows = screen(&a);
     assert!(
-        rows[0] == " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [/] Search",
+        rows[0]
+            == " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [/] Search [5] Builds [6] Pods [7] Limits",
         "{}",
         rows[0]
     );

@@ -55,6 +55,12 @@ impl App {
             Screen::Chats => self.chats_key(action),
             Screen::Task => self.task_key(action),
             Screen::Search => vec![],
+            Screen::Builds => self.builds_key(action),
+            Screen::Pods => self.pods_key(action),
+            Screen::Limits => {
+                self.limits_key(action);
+                vec![]
+            }
         }
     }
 
@@ -64,6 +70,9 @@ impl App {
             Action::Inbox => self.show(Screen::Inbox),
             Action::Board => self.show(Screen::Board),
             Action::Chats => self.show(Screen::Chats),
+            Action::Builds => self.show(Screen::Builds),
+            Action::Pods => self.show(Screen::Pods),
+            Action::Limits => self.show(Screen::Limits),
             Action::Reload => self.reads(self.screen),
             Action::Search => self.open_search(),
             Action::Help => {

@@ -254,6 +254,7 @@ pub fn documents() -> Vec<String> {
         SEND_MESSAGE.to_string(),
     ];
     out.extend(super::commands::documents());
+    out.extend(super::infra::documents());
     out
 }
 

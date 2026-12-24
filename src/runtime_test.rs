@@ -1,12 +1,13 @@
 use std::time::Duration;
 
 use serde_json::json;
-use wiremock::matchers::{body_partial_json, path};
+use wiremock::matchers::{body_partial_json, body_string_contains, path};
 use wiremock::{Mock, MockServer};
 
 use super::*;
 use crate::api::model::CommandReceipt;
 use crate::fixtures::{client, data, sse};
+use crate::stream::builds::BuildsUpdate;
 use crate::stream::{Status, Update};
 
 /// A stream answer that would hold the connection far past any test.
@@ -283,5 +284,128 @@ async fn a_search_and_its_timer_answer_their_edit() {
     }]);
     assert!(
         matches!(rx.recv().await, Some(Msg::Search(4, Ok((t, false)))) if t.len() == 1 && t[0].id == "12")
+    );
+}
+
+#[tokio::test]
+async fn the_operations_reads_answer_their_message() {
+    let s = MockServer::start().await;
+    Mock::given(body_string_contains("query PodsStatus"))
+        .respond_with(data(&json!({ "pods": { "status": "UP" } })))
+        .mount(&s)
+        .await;
+    Mock::given(body_string_contains("query Pods "))
+        .respond_with(data(&json!({ "pods": crate::fixtures::pods_json() })))
+        .mount(&s)
+        .await;
+    Mock::given(body_string_contains("accountLimits"))
+        .respond_with(data(&json!({ "accountLimits": [] })))
+        .mount(&s)
+        .await;
+    Mock::given(body_string_contains("githubRateLimits"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(503).set_body_json(json!({ "error": "busy" })),
+        )
+        .mount(&s)
+        .await;
+    Mock::given(body_string_contains("buildOutput"))
+        .respond_with(data(&json!({ "buildOutput": null })))
+        .mount(&s)
+        .await;
+    let (mut e, mut rx) = exec(&s);
+    e.run(vec![Effect::LoadPodsStatus]);
+    assert!(matches!(rx.recv().await, Some(Msg::PodsStatus(Ok(st))) if st == "UP"));
+    e.run(vec![Effect::LoadPods(5)]);
+    assert!(matches!(rx.recv().await, Some(Msg::Pods(5, Ok(p))) if p == crate::fixtures::pods()));
+    e.run(vec![Effect::LoadLimits(6)]);
+    assert!(
+        matches!(rx.recv().await, Some(Msg::Limits(6, Ok(a), Err(g))) if a.is_empty() && g.to_string() == "Gordon is unavailable: busy")
+    );
+    e.run(vec![Effect::LoadBuildOutput {
+        name: "build-3".into(),
+        held: Some(("u1".into(), "7".into())),
+        read: 8,
+    }]);
+    assert!(matches!(
+        rx.recv().await,
+        Some(Msg::BuildOutput(8, Ok(None)))
+    ));
+}
+
+#[tokio::test]
+async fn a_build_cancel_and_its_outcome_answer_with_their_key() {
+    let s = MockServer::start().await;
+    Mock::given(body_partial_json(
+        json!({ "variables": { "id": "3", "key": "k1" } }),
+    ))
+    .respond_with(data(
+        &json!({ "cancelBuild": { "build": "3", "duplicate": false } }),
+    ))
+    .mount(&s)
+    .await;
+    Mock::given(body_partial_json(json!({ "variables": { "key": "k1" } })))
+        .respond_with(data(&json!({ "cancelBuildOutcome": {
+            "state": "RECORDED", "unchanged": false, "reason": null } })))
+        .mount(&s)
+        .await;
+    let (mut e, mut rx) = exec(&s);
+    e.run(vec![Effect::CancelBuild {
+        id: "3".into(),
+        key: "k1".into(),
+    }]);
+    assert!(
+        matches!(rx.recv().await, Some(Msg::CancelBuildSent(k, Ok(r))) if k == "k1" && r.build == "3")
+    );
+    e.run(vec![Effect::PollCancelBuild {
+        key: "k1".into(),
+        after: Duration::ZERO,
+    }]);
+    assert!(
+        matches!(rx.recv().await, Some(Msg::CancelBuildOutcome(k, Ok(o))) if k == "k1" && o.state == "RECORDED")
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_poll_timer_answers_once_its_time_has_passed() {
+    const AFTER: Duration = Duration::from_secs(10);
+    const EARLY: Duration = Duration::from_millis(9999);
+    let (tx, mut rx) = mpsc::channel(16);
+    let mut e = Executor::new(client("http://127.0.0.1:9"), tx);
+    e.run(vec![Effect::PollTimer {
+        poll: 3,
+        after: AFTER,
+    }]);
+    assert!(
+        tokio::time::timeout(EARLY, rx.recv()).await.is_err(),
+        "not before its time"
+    );
+    assert!(matches!(rx.recv().await, Some(Msg::PollTimer(3))));
+}
+
+#[tokio::test]
+async fn the_builds_subscription_tags_its_updates_and_a_new_one_or_a_stop_aborts_it() {
+    let s = MockServer::start().await;
+    Mock::given(path("/api/graphql"))
+        .respond_with(sse("").set_delay(HELD))
+        .mount(&s)
+        .await;
+    let (mut e, mut rx) = exec(&s);
+    e.run(vec![Effect::FollowBuilds(1)]);
+    assert!(matches!(
+        rx.recv().await,
+        Some(Msg::Builds(1, BuildsUpdate::Status(Status::Connecting)))
+    ));
+    e.run(vec![Effect::FollowBuilds(2)]);
+    assert!(matches!(
+        rx.recv().await,
+        Some(Msg::Builds(2, BuildsUpdate::Status(Status::Connecting)))
+    ));
+    e.run(vec![Effect::StopBuilds]);
+    assert!(e.builds.is_none());
+    drop(e);
+    let closed = tokio::time::timeout(ABORT_BOUND, rx.recv()).await;
+    assert!(
+        matches!(closed, Ok(None)),
+        "the replaced subscription was not aborted"
     );
 }

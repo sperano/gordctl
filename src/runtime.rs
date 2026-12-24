@@ -9,7 +9,7 @@ use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::api::{Client, commands, ops};
+use crate::api::{Client, commands, infra, ops};
 use crate::app::{App, Chat, Effect, Msg};
 use crate::stream;
 use crate::ui;
@@ -36,6 +36,7 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, client: Client) -> 
     let host = client.server().host().to_string();
     let mut exec = Executor::new(client, tx);
     let (mut app, fx) = App::new(host, ops::new_key);
+    app.zone = jiff::tz::TimeZone::system();
     exec.run(fx);
     let color = ui::color_enabled(std::env::var_os("NO_COLOR").as_deref());
     let mut keys = EventStream::new();
@@ -55,6 +56,7 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, client: Client) -> 
         exec.run(fx);
     }
     exec.stop_follow();
+    exec.stop_builds();
     Ok(())
 }
 
@@ -76,6 +78,8 @@ pub struct Executor {
     tx: mpsc::Sender<Msg>,
     /// The stream followed, aborted when another is followed.
     follow: Option<JoinHandle<()>>,
+    /// The builds subscription followed, aborted when another is.
+    builds: Option<JoinHandle<()>>,
 }
 
 impl Executor {
@@ -84,6 +88,7 @@ impl Executor {
             client,
             tx,
             follow: None,
+            builds: None,
         }
     }
 
@@ -163,6 +168,52 @@ impl Executor {
             Effect::Search { query, edit } => {
                 self.answer(async move { Msg::Search(edit, ops::search_tasks(&c, &query).await) });
             }
+            e => self.start_ops(c, e),
+        }
+    }
+
+    /// Starts an effect of the operations screens.
+    fn start_ops(&mut self, c: Client, e: Effect) {
+        match e {
+            Effect::LoadPodsStatus => {
+                self.answer(async move { Msg::PodsStatus(infra::pods_status(&c).await) });
+            }
+            Effect::LoadPods(n) => self.answer(async move { Msg::Pods(n, infra::pods(&c).await) }),
+            Effect::LoadLimits(n) => self.answer(async move {
+                let (accounts, github) =
+                    tokio::join!(infra::account_limits(&c), infra::github_rate_limits(&c));
+                Msg::Limits(n, accounts, github)
+            }),
+            Effect::PollTimer { poll, after } => self.answer(async move {
+                tokio::time::sleep(after).await;
+                Msg::PollTimer(poll)
+            }),
+            Effect::FollowBuilds(g) => {
+                self.stop_builds();
+                self.builds = Some(tokio::spawn(follow_builds(c, g, self.tx.clone())));
+            }
+            Effect::StopBuilds => self.stop_builds(),
+            Effect::LoadBuildOutput { name, held, read } => self.answer(async move {
+                let held = held.as_ref().map(|(u, p)| (u.as_str(), p.as_str()));
+                Msg::BuildOutput(read, infra::build_output(&c, &name, held).await)
+            }),
+            Effect::CancelBuild { id, key } => self.answer(async move {
+                let r = infra::cancel_build(&c, &id, &key).await;
+                Msg::CancelBuildSent(key, r)
+            }),
+            Effect::PollCancelBuild { key, after } => self.answer(async move {
+                tokio::time::sleep(after).await;
+                let r = infra::cancel_build_outcome(&c, &key).await;
+                Msg::CancelBuildOutcome(key, r)
+            }),
+            other => unreachable!("not an operations effect: {other:?}"),
+        }
+    }
+
+    /// Ends the builds subscription, if any.
+    pub fn stop_builds(&mut self) {
+        if let Some(h) = self.builds.take() {
+            h.abort();
         }
     }
 
@@ -187,6 +238,19 @@ async fn open_chat(c: &Client, chat: &Chat) -> Result<String, crate::api::ApiErr
         Chat::Global => ops::global_chat(c).await.map(|g| g.id),
         Chat::Project(p) => ops::open_project_chat(c, p).await.map(|p| p.id),
     }
+}
+
+/// Follows the builds subscription, each update tagged with g.
+async fn follow_builds(c: Client, g: u64, tx: mpsc::Sender<Msg>) {
+    let (utx, mut urx) = mpsc::channel(UPDATE_QUEUE);
+    let forward = async move {
+        while let Some(u) = urx.recv().await {
+            if tx.send(Msg::Builds(g, u)).await.is_err() {
+                return;
+            }
+        }
+    };
+    tokio::join!(stream::builds::follow(c, utx), forward);
 }
 
 /// Follows task id's stream, each update tagged with the page's generation.

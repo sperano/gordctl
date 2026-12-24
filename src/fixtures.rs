@@ -149,3 +149,86 @@ pub fn command_task(status: &str) -> crate::api::model::CommandTask {
         runs: vec![],
     }
 }
+
+/// Build id of image web, environment prod, in state, as Gordon answers it.
+pub fn build_json(id: &str, state: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": id, "image": "web", "environment": "prod", "kind": "manual",
+        "ref": "main", "branch": "main", "sha": "abc1234", "state": state,
+        "reason": null, "requestedBy": "owner", "source": "api", "attempt": 1,
+        "taskName": format!("build-{id}"), "createdAt": "2026-12-23T10:00:00Z",
+        "startedAt": null, "finishedAt": null, "cancelledBy": null, "node": null
+    })
+}
+
+/// Build id in state.
+pub fn build(id: &str, state: &str) -> crate::api::infra::model::Build {
+    serde_json::from_value(build_json(id, state)).unwrap()
+}
+
+/// The builds answer: one builder, and web/prod's queue running build 3,
+/// with 4 pending and 2 finished.
+pub fn builds_json() -> serde_json::Value {
+    serde_json::json!({ "snapshot": {
+        "generatedAt": "2026-12-23T10:00:00Z",
+        "builders": [{ "platform": "linux/amd64", "address": "tcp://buildkit:1234",
+            "state": "healthy", "workers": 2, "checkedAt": "2026-12-23T10:00:00Z",
+            "since": "2026-12-23T09:00:00Z", "error": null }],
+        "queues": [{ "image": "web", "environment": "prod",
+            "running": build_json("3", "running"),
+            "pending": [build_json("4", "queued")],
+            "finished": [build_json("2", "succeeded")] }]
+    }})
+}
+
+/// The builds of `builds_json`.
+pub fn builds() -> crate::api::infra::model::Builds {
+    serde_json::from_value(builds_json()).unwrap()
+}
+
+/// The pods answer: UP, with a run's pod of task 151 and another pod.
+pub fn pods_json() -> serde_json::Value {
+    let res = |cpu: i64, mem: i64| serde_json::json!({ "cpuMillis": cpu, "memoryBytes": mem });
+    serde_json::json!({
+        "status": "UP", "namespace": "agents", "metrics": true, "truncated": false,
+        "pods": [
+            { "name": "task-151-run", "kind": "RUN",
+              "description": "implementation of gordon task 151 with claude-opus",
+              "detail": "implementation of Rust TUI with claude-opus", "taskId": "151",
+              "phase": "Running", "node": "node-a", "ready": 1, "containers": 1, "restarts": 0,
+              "requests": res(500, 1 << 30), "limits": res(2000, 4 << 30),
+              "usage": res(250, 512 << 20) },
+            { "name": "other-pod", "kind": "OTHER", "description": "", "detail": null,
+              "taskId": null, "phase": "Pending", "node": "", "ready": 0, "containers": 2,
+              "restarts": 3, "requests": res(0, 0), "limits": res(0, 0), "usage": null }
+        ]
+    })
+}
+
+/// The pods of `pods_json`.
+pub fn pods() -> crate::api::infra::model::Pods {
+    serde_json::from_value(pods_json()).unwrap()
+}
+
+/// The rows the whole app draws at width by height, trailing blanks
+/// trimmed.
+pub fn drawn(a: &App, width: u16, height: u16) -> Vec<String> {
+    let backend = ratatui::backend::TestBackend::new(width, height);
+    let mut t = ratatui::Terminal::new(backend).unwrap();
+    t.draw(|f| crate::ui::draw(f, a, true)).unwrap();
+    let buf = t.backend().buffer();
+    (0..height)
+        .map(|y| {
+            (0..width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect()
+}
+
+/// The time zone of the tests' local times.
+pub fn los_angeles() -> jiff::tz::TimeZone {
+    jiff::tz::TimeZone::get("America/Los_Angeles").unwrap()
+}

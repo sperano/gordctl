@@ -1,9 +1,12 @@
 //! Draws the app: a tab bar, the screen, a status line of the notice
 //! and the keys, and any dialog or help over them.
 
+mod builds;
 mod help;
+mod limits;
 mod lists;
 mod overlay;
+mod pods;
 mod search;
 pub(crate) mod task;
 mod thread;
@@ -66,13 +69,16 @@ fn draw_app(frame: &mut Frame, app: &App) {
         Constraint::Length(1),
     ])
     .areas(frame.area());
-    frame.render_widget(tabs(app), top);
+    frame.render_widget(tabs(app, usize::from(top.width)), top);
     match app.screen {
         Screen::Inbox => lists::filtered(frame, main, "Inbox", &app.inbox, &app.inbox_filter),
         Screen::Board => lists::board(frame, main, &app.board),
         Screen::Chats => lists::chats(frame, main, &app.chats),
         Screen::Task => task::draw(frame, main, app.task.as_ref()),
         Screen::Search => search::draw(frame, main, &app.search),
+        Screen::Builds => builds::draw(frame, main, &app.ops.builds, &app.zone),
+        Screen::Pods => pods::draw(frame, main, &app.ops.pods),
+        Screen::Limits => limits::draw(frame, main, &app.ops.limits, &app.zone),
     }
     frame.render_widget(status(app, bottom), bottom);
     match &app.modal {
@@ -83,14 +89,25 @@ fn draw_app(frame: &mut Frame, app: &App) {
     help::draw(frame, main, app);
 }
 
-fn tabs(app: &App) -> Line<'static> {
-    let mut spans = vec![Span::from(format!(" Gordon · {} ", app.host)).bold()];
-    for (key, name, screen) in [
-        ("1", "Inbox", Screen::Inbox),
-        ("2", "Board", Screen::Board),
-        ("3", "Chats", Screen::Chats),
-        ("/", "Search", Screen::Search),
-    ] {
+/// The tab bar's tabs: key, name and screen.
+const TABS: [(&str, &str, Screen); 7] = [
+    ("1", "Inbox", Screen::Inbox),
+    ("2", "Board", Screen::Board),
+    ("3", "Chats", Screen::Chats),
+    ("/", "Search", Screen::Search),
+    ("5", "Builds", Screen::Builds),
+    ("6", "Pods", Screen::Pods),
+    ("7", "Limits", Screen::Limits),
+];
+
+/// The tab bar in width columns: the host, then the tabs (the pods'
+/// only while offered); the host is left out when both do not fit.
+fn tabs(app: &App, width: usize) -> Line<'static> {
+    let mut spans = Vec::new();
+    for (key, name, screen) in TABS {
+        if screen == Screen::Pods && !app.pods_offered() {
+            continue;
+        }
         let style = if app.screen == screen || (app.screen == Screen::Task && app.back == screen) {
             Style::new().add_modifier(Modifier::REVERSED)
         } else {
@@ -98,6 +115,11 @@ fn tabs(app: &App) -> Line<'static> {
         };
         spans.push(Span::from(" "));
         spans.push(Span::styled(format!("[{key}] {name}"), style));
+    }
+    let host = Span::from(format!(" Gordon · {} ", app.host)).bold();
+    let tabs_width: usize = spans.iter().map(Span::width).sum();
+    if host.width() + tabs_width <= width {
+        spans.insert(0, host);
     }
     Line::from(spans)
 }

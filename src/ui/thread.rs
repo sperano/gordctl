@@ -83,14 +83,7 @@ fn push_body(out: &mut Vec<Line<'static>>, body: &str, width: usize) {
 pub fn run_lines(p: &RunPane, width: usize) -> Vec<Line<'static>> {
     let mut out = Vec::new();
     for l in &p.lines {
-        let style = match l.kind {
-            Kind::Assistant => Style::new(),
-            Kind::Reasoning => Style::new().italic().dim(),
-            Kind::User => Style::new().cyan(),
-            Kind::Tool => Style::new().blue(),
-            Kind::Failure => Style::new().red(),
-            Kind::Result | Kind::Lifecycle | Kind::Other => Style::new().dim(),
-        };
+        let style = kind_style(l.kind);
         out.extend(
             wrap(&l.text, width)
                 .into_iter()
@@ -98,6 +91,18 @@ pub fn run_lines(p: &RunPane, width: usize) -> Vec<Line<'static>> {
         );
     }
     out
+}
+
+/// The style of a run line of kind.
+pub fn kind_style(kind: Kind) -> Style {
+    match kind {
+        Kind::Assistant => Style::new(),
+        Kind::Reasoning => Style::new().italic().dim(),
+        Kind::User => Style::new().cyan(),
+        Kind::Tool => Style::new().blue(),
+        Kind::Failure => Style::new().red(),
+        Kind::Result | Kind::Lifecycle | Kind::Other => Style::new().dim(),
+    }
 }
 
 /// The visible slice of lines in height rows, scrolled up from the bottom

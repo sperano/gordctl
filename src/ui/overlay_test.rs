@@ -93,11 +93,17 @@ fn every_screen_fits_the_smallest_terminal() {
     let mut search = app();
     search.open_search();
     assert_eq!(search.screen, Screen::Search);
-    for a in [app(), board, on_task(&["ASK"]), search] {
+    let mut screens = vec![app(), board, on_task(&["ASK"]), search];
+    for screen in [Screen::Builds, Screen::Pods, Screen::Limits] {
+        let mut a = app();
+        a.screen = screen;
+        screens.push(a);
+    }
+    for a in screens {
         let shown = smallest(&a);
         assert_eq!(
             shown[0],
-            " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [/] Search"
+            " [1] Inbox [2] Board [3] Chats [/] Search [5] Builds [6] Pods [7] Limits"
         );
         let hints = keymap::hints(&keymap::active(&a));
         assert_eq!(shown[usize::from(MIN_HEIGHT) - 1], hints);

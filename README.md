@@ -63,11 +63,15 @@ setting to fix. `gordctl --version` prints its version.
 | Where | Keys |
 | --- | --- |
 | everywhere | `Ctrl+C` quit |
-| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `/` search, `r` reload, `?` the screen's keys, `q` quit |
+| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `5` image builds, `6` pods, `7` limits, `/` search, `r` reload, `?` the screen's keys, `q` quit |
 | lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `x` the selected task's commands, `f` filter, `F` clear the filter |
 | filter line | type to narrow the list, `Enter` keep, `Esc` put back the filter the edit started from |
 | search | type the query, arrows or `Ctrl+N`/`Ctrl+P` move, `PgUp`/`PgDn`, `Enter` open, `Esc` back to the list |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
+| builds | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` the build's output, `x` cancel the build |
+| build output | `j`/`k` scroll, `PgUp`/`PgDn`, `g` top, `G` tail, `x` cancel the build, `Esc` back to the builds |
+| pods | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` the pod's task |
+| limits | `j`/`k` scroll, `PgUp`/`PgDn`, `g`/`G` top/bottom |
 | task page | `a` (or `m`) reply box, `x` the task's commands, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `Esc` back |
 | reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close (asks first when text is typed) |
 | confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
@@ -118,6 +122,34 @@ on a refused token, a task gone or an event it cannot read (`r` reads
 the page again). A send that fails without an answer keeps its text and
 its idempotency key, so `Enter` retries it and Gordon decides it once;
 editing the text or changing the mode before the retry takes a new key.
+
+### Operations screens
+
+`5` shows the image builds: the BuildKit builders' latest probes, then
+each (image, environment) queue's running build, pending builds and
+last finished ones. They come from Gordon's `builds` subscription,
+which the token listener serves over server-sent events like the web
+listener: the screen follows it while shown (reconnecting as the task
+page does) and ends it when left. `Enter` opens the selected build's
+output, the stream Gordon stored from its Kelos Task's pods, read again
+every 3 s until it ends (the newest 5000 lines are kept). `x` cancels a
+queued, waiting or running build after a confirmation; Gordon queues
+the cancel and decides it later, so the status line says it is stored,
+then whether the build was cancelled, had already finished, was not
+found, or image builds are off. A cancel whose answer was lost is sent
+again under the same key when chosen again.
+
+`6` shows the agents' live pods: what each is for, its phase,
+readiness and restarts, and its CPU and memory use against its limits
+(no use without metrics-server). `Enter` opens a run's task. The screen
+and its key are hidden when Gordon names no pods namespace (status
+`OFF`). `7` shows each subscription account's limits (the limit stops
+its runs met, and its provider's share used of each window when Gordon
+holds the account's token) and GitHub's rate limit budgets. Every time
+on these screens is in the local time zone.
+
+The pods are read again every 10 s and the limits every 30 s while
+shown, each read once the one before answered.
 
 ### The ask lane from a shell
 

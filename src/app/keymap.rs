@@ -14,6 +14,9 @@ pub enum Action {
     Inbox,
     Board,
     Chats,
+    Builds,
+    Pods,
+    Limits,
     Reload,
     Search,
     Help,
@@ -43,6 +46,7 @@ pub enum Action {
     No,
     Toggle,
     Choose,
+    CancelBuild,
 }
 
 /// A key: its code and the Ctrl and Alt it is pressed with (Shift is
@@ -109,7 +113,7 @@ impl Key {
 }
 
 /// Keys and what they do.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct Binding {
     pub keys: &'static [Key],
     pub action: Action,
@@ -171,16 +175,118 @@ pub static ALWAYS: Section = Section {
 };
 
 /// The keys of every screen while no box or dialog is open.
+const SCREEN_KEYS: [Binding; 10] = [
+    bind(&[ch('1'), ch('i')], Action::Inbox, "inbox"),
+    bind(&[ch('2'), ch('b')], Action::Board, "board"),
+    bind(&[ch('3'), ch('c')], Action::Chats, "chats"),
+    bind(&[ch('5')], Action::Builds, "image builds"),
+    bind(&[ch('6')], Action::Pods, "pods"),
+    bind(&[ch('7')], Action::Limits, "limits"),
+    bind(&[ch('r')], Action::Reload, "reload"),
+    hint(&[ch('/')], Action::Search, "search"),
+    hint(&[ch('?')], Action::Help, "help"),
+    hint(&[ch('q')], Action::Quit, "quit"),
+];
+
+/// The keys of every screen while no box or dialog is open.
 pub static SCREENS: Section = Section {
     title: "Screens",
+    bindings: &SCREEN_KEYS,
+};
+
+/// The keys of every screen while Gordon lists no pods: the pods' key
+/// (`SCREEN_KEYS[4]`) left out.
+pub static SCREENS_NO_PODS: Section = Section {
+    title: "Screens",
     bindings: &[
-        bind(&[ch('1'), ch('i')], Action::Inbox, "inbox"),
-        bind(&[ch('2'), ch('b')], Action::Board, "board"),
-        bind(&[ch('3'), ch('c')], Action::Chats, "chats"),
-        bind(&[ch('r')], Action::Reload, "reload"),
-        hint(&[ch('/')], Action::Search, "search"),
-        hint(&[ch('?')], Action::Help, "help"),
-        hint(&[ch('q')], Action::Quit, "quit"),
+        SCREEN_KEYS[0],
+        SCREEN_KEYS[1],
+        SCREEN_KEYS[2],
+        SCREEN_KEYS[3],
+        SCREEN_KEYS[5],
+        SCREEN_KEYS[6],
+        SCREEN_KEYS[7],
+        SCREEN_KEYS[8],
+        SCREEN_KEYS[9],
+    ],
+};
+
+/// The moves of a list of builds or pods.
+const LIST_MOVES: [Binding; 6] = [
+    bind(&[ch('j'), plain(KeyCode::Down)], Action::Down, "next"),
+    bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "previous"),
+    bind(&[plain(KeyCode::PageDown)], Action::PageDown, "page down"),
+    bind(&[plain(KeyCode::PageUp)], Action::PageUp, "page up"),
+    bind(&[ch('g'), plain(KeyCode::Home)], Action::First, "first"),
+    bind(&[ch('G'), plain(KeyCode::End)], Action::Last, "last"),
+];
+
+/// The builds screen's keys.
+pub static BUILDS: Section = Section {
+    title: "Builds",
+    bindings: &[
+        LIST_MOVES[0],
+        LIST_MOVES[1],
+        LIST_MOVES[2],
+        LIST_MOVES[3],
+        LIST_MOVES[4],
+        LIST_MOVES[5],
+        hint(&[plain(KeyCode::Enter)], Action::Open, "output"),
+        hint(&[ch('x')], Action::CancelBuild, "cancel the build"),
+    ],
+};
+
+/// A build output's keys.
+pub static BUILD_OUTPUT: Section = Section {
+    title: "Build output",
+    bindings: &[
+        bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "scroll up"),
+        bind(
+            &[ch('j'), plain(KeyCode::Down)],
+            Action::Down,
+            "scroll down",
+        ),
+        bind(&[plain(KeyCode::PageUp)], Action::PageUp, "page up"),
+        bind(&[plain(KeyCode::PageDown)], Action::PageDown, "page down"),
+        bind(&[ch('g'), plain(KeyCode::Home)], Action::First, "top"),
+        hint(&[ch('G'), plain(KeyCode::End)], Action::Last, "tail"),
+        hint(&[ch('x')], Action::CancelBuild, "cancel the build"),
+        hint(
+            &[plain(KeyCode::Esc), plain(KeyCode::Backspace)],
+            Action::Back,
+            "back",
+        ),
+    ],
+};
+
+/// The pods screen's keys.
+pub static PODS: Section = Section {
+    title: "Pods",
+    bindings: &[
+        LIST_MOVES[0],
+        LIST_MOVES[1],
+        LIST_MOVES[2],
+        LIST_MOVES[3],
+        LIST_MOVES[4],
+        LIST_MOVES[5],
+        hint(&[plain(KeyCode::Enter)], Action::Open, "open its task"),
+    ],
+};
+
+/// The limits screen's keys.
+pub static LIMITS: Section = Section {
+    title: "Limits",
+    bindings: &[
+        bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "scroll up"),
+        bind(
+            &[ch('j'), plain(KeyCode::Down)],
+            Action::Down,
+            "scroll down",
+        ),
+        bind(&[plain(KeyCode::PageUp)], Action::PageUp, "page up"),
+        bind(&[plain(KeyCode::PageDown)], Action::PageDown, "page down"),
+        bind(&[ch('g'), plain(KeyCode::Home)], Action::First, "top"),
+        bind(&[ch('G'), plain(KeyCode::End)], Action::Last, "bottom"),
     ],
 };
 
@@ -355,10 +461,18 @@ pub fn screen_sections(app: &App) -> Vec<&'static Section> {
         Screen::Chats => &[&CHATS],
         Screen::Task => &[&TASK],
         Screen::Search => &[],
+        Screen::Builds if app.ops.builds.output.is_some() => &[&BUILD_OUTPUT],
+        Screen::Builds => &[&BUILDS],
+        Screen::Pods => &[&PODS],
+        Screen::Limits => &[&LIMITS],
     };
     let mut out = vec![&ALWAYS];
     out.extend_from_slice(own);
-    out.push(&SCREENS);
+    out.push(if app.pods_offered() {
+        &SCREENS
+    } else {
+        &SCREENS_NO_PODS
+    });
     out
 }
 

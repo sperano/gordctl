@@ -65,3 +65,22 @@ fn printable_drops_control_characters_but_newline_and_tab() {
         "a[31mb\n\tcd"
     );
 }
+
+#[test]
+fn local_time_shows_a_time_in_the_zone_given_and_anything_else_as_it_is() {
+    let la = jiff::tz::TimeZone::get("America/Los_Angeles").unwrap();
+    assert_eq!(
+        local_time("2026-12-23T14:12:00Z", &la),
+        "2026-12-23 06:12 PST"
+    );
+    assert_eq!(
+        local_time("2026-07-01T14:12:00Z", &la),
+        "2026-07-01 07:12 PDT"
+    );
+    let fixed = jiff::tz::TimeZone::fixed(jiff::tz::offset(2));
+    assert_eq!(
+        local_time("2026-12-23T23:30:00.5Z", &fixed),
+        "2026-12-24 01:30 +02"
+    );
+    assert_eq!(local_time("soon", &la), "soon");
+}
