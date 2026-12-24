@@ -153,6 +153,54 @@ pub fn work(fx: Vec<Effect>) -> Vec<Effect> {
         .collect()
 }
 
+/// Notification id of task, waiting on the owner.
+pub fn notification(id: &str, task: &str) -> crate::api::model::Notification {
+    crate::api::model::Notification {
+        id: id.into(),
+        task: task.into(),
+        title: format!("Task {task}"),
+        project: "gordon".into(),
+        kind: "WAITING_ON_YOU".into(),
+        at: "2026-12-23T10:00:00Z".into(),
+    }
+}
+
+/// The notifications list of items, as many unread as listed.
+pub fn notifications(
+    items: Vec<crate::api::model::Notification>,
+) -> crate::api::model::Notifications {
+    crate::api::model::Notifications {
+        unread: u32::try_from(items.len()).unwrap(),
+        items,
+    }
+}
+
+/// A writer the test reads back, as the terminal an alert goes to.
+#[derive(Clone, Default)]
+pub struct Shared(pub std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl Shared {
+    /// What was written.
+    pub fn written(&self) -> Vec<u8> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+impl std::io::Write for Shared {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// An alerter that alerts of nothing.
+pub fn no_alerts() -> crate::alert::Alerter {
+    crate::alert::Alerter::new(crate::alert::Alert::Off, Box::new(Shared::default()))
+}
+
 /// The header of stream uid of run name, ended (empty: live).
 pub fn stream(uid: &str, name: &str, ended: &str) -> RunStream {
     RunStream {

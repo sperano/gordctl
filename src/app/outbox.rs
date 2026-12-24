@@ -71,7 +71,7 @@ impl App {
                 .map(|t| t.gordon_id().unwrap_or(&t.id).to_owned()),
             Screen::Inbox => self.inbox.task().map(|t| t.id.clone()),
             Screen::Board => self.board.rows.task().map(|t| t.id.clone()),
-            Screen::Chats | Screen::Search => None,
+            Screen::Chats | Screen::Notifications | Screen::Search => None,
         };
         let Some(id) = id else { return vec![] };
         let request = self.next_request();
@@ -284,7 +284,7 @@ impl App {
     fn reload_list(&mut self) -> Vec<Effect> {
         match self.screen {
             Screen::Inbox | Screen::Board => self.reads(self.screen),
-            Screen::Chats | Screen::Task | Screen::Search => vec![],
+            Screen::Chats | Screen::Notifications | Screen::Task | Screen::Search => vec![],
         }
     }
 }

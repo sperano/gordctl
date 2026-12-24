@@ -15,6 +15,8 @@ pub enum Action {
     Inbox,
     Board,
     Chats,
+    Notifications,
+    MarkAllRead,
     Reload,
     Search,
     Help,
@@ -189,6 +191,7 @@ pub static SCREENS: Section = Section {
         bind(&[ch('1'), ch('i')], Action::Inbox, "inbox"),
         bind(&[ch('2'), ch('b')], Action::Board, "board"),
         bind(&[ch('3'), ch('c')], Action::Chats, "chats"),
+        bind(&[ch('4'), ch('n')], Action::Notifications, "notifications"),
         bind(&[ch('r')], Action::Reload, "reload"),
         hint(&[ch('/')], Action::Search, "search"),
         hint(&[ch('?')], Action::Help, "help"),
@@ -245,6 +248,22 @@ pub static BOARD: Section = Section {
         hint(&[ch('p')], Action::PickProject, "project"),
         bind(&[ch('[')], Action::PrevProject, "previous project"),
         bind(&[ch(']')], Action::NextProject, "next project"),
+    ],
+};
+
+/// The notifications screen's keys: the list's moves, without its
+/// filter (it lists notifications, not tasks).
+pub static NOTIFICATIONS: Section = Section {
+    title: "Notifications",
+    bindings: &[
+        bind(&[ch('j'), plain(KeyCode::Down)], Action::Down, "next"),
+        bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "previous"),
+        bind(&[plain(KeyCode::PageDown)], Action::PageDown, "page down"),
+        bind(&[plain(KeyCode::PageUp)], Action::PageUp, "page up"),
+        bind(&[ch('g'), plain(KeyCode::Home)], Action::First, "first"),
+        bind(&[ch('G'), plain(KeyCode::End)], Action::Last, "last"),
+        hint(&[plain(KeyCode::Enter)], Action::Open, "open"),
+        hint(&[ch('m')], Action::MarkAllRead, "mark all read"),
     ],
 };
 
@@ -425,6 +444,7 @@ pub fn screen_sections(app: &App) -> Vec<&'static Section> {
         Screen::Board if app.board.columns.get() => &[&LIST, &COLUMNS, &BOARD],
         Screen::Board => &[&LIST, &BOARD],
         Screen::Chats => &[&CHATS],
+        Screen::Notifications => &[&NOTIFICATIONS],
         Screen::Task if run_focus => &[&RUN, &TASK],
         Screen::Task => &[&TASK],
         Screen::Search => &[],

@@ -105,7 +105,11 @@ fn the_periodic_reload_keeps_the_selection_on_the_same_task() {
     let fx = a.update(Msg::Refresh);
     assert_eq!(
         fx,
-        vec![Effect::LoadProjects(2), Effect::LoadBoard(None, 3)]
+        vec![
+            Effect::LoadProjects(2),
+            Effect::LoadBoard(None, 3),
+            Effect::LoadNotifications(2)
+        ]
     );
     a.update(Msg::Board(3, Ok(board(&["0", "3", "1"], &["2"]))));
     assert_eq!(selected(&a), Some("3"), "followed into its new column");

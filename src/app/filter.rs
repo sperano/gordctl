@@ -169,7 +169,7 @@ impl App {
         match self.screen {
             Screen::Inbox => Some((&mut self.inbox_filter, &mut self.inbox)),
             Screen::Board => Some((&mut self.board.filter, &mut self.board.rows)),
-            Screen::Chats | Screen::Task | Screen::Search => None,
+            Screen::Chats | Screen::Notifications | Screen::Task | Screen::Search => None,
         }
     }
 
@@ -178,7 +178,7 @@ impl App {
         match self.screen {
             Screen::Inbox => Some(&self.inbox_filter),
             Screen::Board => Some(&self.board.filter),
-            Screen::Chats | Screen::Task | Screen::Search => None,
+            Screen::Chats | Screen::Notifications | Screen::Task | Screen::Search => None,
         }
     }
 

@@ -11,14 +11,17 @@ use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use crate::alert::Alerter;
 use crate::api::{Client, commands, ops};
 use crate::app::{App, Chat, Effect, Msg};
 use crate::browser;
+use crate::settings::Settings;
 use crate::ui;
 use crate::{state, stream};
 
-/// How often the inbox and the board are read again while shown: they
-/// have no stream (the web app's 30 s).
+/// How often the inbox and the board are read again while shown, and
+/// the notifications on every screen: they have no stream (the web
+/// app's 30 s).
 pub const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 /// The answers and stream events waiting for the app at most: a stream
 /// waits while the app catches up.
@@ -26,11 +29,17 @@ pub const MSG_QUEUE: usize = 1024;
 /// The stream events waiting for the forwarder at most.
 const UPDATE_QUEUE: usize = 256;
 
-/// Runs the client until the user quits; project_file remembers the
-/// board's project between runs (None: nothing is remembered).
-pub async fn run(client: Client, project_file: Option<PathBuf>) -> io::Result<()> {
+/// Runs the client until the user quits, as settings say; project_file
+/// remembers the board's project between runs (None: nothing is
+/// remembered).
+pub async fn run(
+    client: Client,
+    settings: &Settings,
+    project_file: Option<PathBuf>,
+) -> io::Result<()> {
+    let alerter = Alerter::new(settings.notifications.alert, Box::new(io::stdout()));
     let mut terminal = ratatui::init();
-    let result = event_loop(&mut terminal, client, project_file).await;
+    let result = event_loop(&mut terminal, client, alerter, project_file).await;
     ratatui::restore();
     result
 }
@@ -38,12 +47,13 @@ pub async fn run(client: Client, project_file: Option<PathBuf>) -> io::Result<()
 async fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
     client: Client,
+    alerter: Alerter,
     project_file: Option<PathBuf>,
 ) -> io::Result<()> {
     let (tx, mut rx) = mpsc::channel(MSG_QUEUE);
     let host = client.server().host().to_string();
     let remembered = remembered_project(project_file.as_deref());
-    let mut exec = Executor::new(client, tx, project_file);
+    let mut exec = Executor::new(client, tx, alerter, project_file);
     let (mut app, mut fx) = App::new(host, ops::new_key);
     fx.extend(app.restore_project(remembered));
     exec.run(fx);
@@ -95,6 +105,7 @@ pub struct Executor {
     project_file: Option<PathBuf>,
     /// The stream followed, aborted when another is followed.
     follow: Option<JoinHandle<()>>,
+    alerter: Alerter,
     /// The program a link is opened with (`browser::opener`).
     opener: &'static str,
     /// The number of the last save started.
@@ -105,12 +116,18 @@ pub struct Executor {
 }
 
 impl Executor {
-    pub fn new(client: Client, tx: mpsc::Sender<Msg>, project_file: Option<PathBuf>) -> Self {
+    pub fn new(
+        client: Client,
+        tx: mpsc::Sender<Msg>,
+        alerter: Alerter,
+        project_file: Option<PathBuf>,
+    ) -> Self {
         Self {
             client,
             tx,
             project_file,
             follow: None,
+            alerter,
             opener: browser::opener(),
             saves: 0,
             saved: Arc::default(),
@@ -197,10 +214,10 @@ impl Executor {
                     ops::send_message(&c, &id, &key, &mode, &text).await,
                 )
             }),
-            Effect::OpenUrl(url) => {
-                let opener = self.opener;
-                self.answer(async move { Msg::Opened(browser::open(opener, &url).await) });
-            }
+            Effect::LoadNotifications(n) => self.load_notifications(c, n),
+            Effect::MarkRead { up_to, task } => self.mark_read(c, up_to, task),
+            Effect::Alert(text) => self.alerter.alert(&text),
+            Effect::OpenUrl(url) => self.open_url(url),
             Effect::LoadCommandTask { id, request } => self.answer(async move {
                 Msg::CommandTask(request, commands::command_task(&c, &id).await)
             }),
@@ -225,6 +242,25 @@ impl Executor {
                 self.answer(async move { Msg::Search(edit, ops::search_tasks(&c, &query).await) });
             }
         }
+    }
+
+    /// Opens url with the opener, answering what it did.
+    fn open_url(&self, url: String) {
+        let opener = self.opener;
+        self.answer(async move { Msg::Opened(browser::open(opener, &url).await) });
+    }
+
+    /// Reads the notifications, answering with read n's number.
+    fn load_notifications(&self, c: Client, n: u64) {
+        self.answer(async move { Msg::Notifications(n, ops::notifications(&c).await) });
+    }
+
+    /// Marks read the notifications up to that id, only task's when given.
+    fn mark_read(&self, c: Client, up_to: String, task: Option<String>) {
+        self.answer(async move {
+            let r = ops::mark_notifications_read(&c, &up_to, task.as_deref()).await;
+            Msg::NotificationsMarked(task, r)
+        });
     }
 
     /// Writes project to the project file off the event loop, answering

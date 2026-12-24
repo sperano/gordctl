@@ -57,6 +57,7 @@ impl App {
             Screen::Inbox => self.list_key(action, false),
             Screen::Board => self.list_key(action, true),
             Screen::Chats => self.chats_key(action),
+            Screen::Notifications => self.notifications_key(action),
             Screen::Task => self.task_key(action),
             Screen::Search => vec![],
         }
@@ -68,6 +69,7 @@ impl App {
             Action::Inbox => self.show(Screen::Inbox),
             Action::Board => self.show(Screen::Board),
             Action::Chats => self.show(Screen::Chats),
+            Action::Notifications => self.show(Screen::Notifications),
             Action::Reload => {
                 if let Some(o) = self.task.as_mut().and_then(|t| t.output.as_mut()) {
                     o.retry();
