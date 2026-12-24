@@ -2,6 +2,7 @@
 //! a message to `App`, which answers the effects to run (reads, the
 //! stream, sends). No I/O happens here, so all of it is tested directly.
 
+pub mod details;
 pub mod dialog;
 pub mod keymap;
 pub mod keys;
@@ -14,6 +15,7 @@ use std::time::Duration;
 
 use crate::api::ApiError;
 use crate::api::model::{Board, CommandReceipt, Inbox, Task};
+use crate::config::WebUrl;
 use crate::stream::Update;
 pub use dialog::{Confirm, Confirmed, Help, Modal};
 use notice::{Level, Notice, Notices};
@@ -63,13 +65,19 @@ pub enum Msg {
     ChatProjects(Result<Vec<String>, ApiError>),
     /// A chat's task id, to open, for the chat request of that number.
     ChatOpened(u64, Result<String, ApiError>),
-    Task(u64, Result<Option<(Task, bool)>, ApiError>),
+    /// The task read for the page of that generation, boxed: it is far
+    /// larger than the other answers.
+    Task(u64, Result<Option<(Box<Task>, bool)>, ApiError>),
     Stream(u64, Update),
     Sent(u64, Result<CommandReceipt, ApiError>),
     /// The refresh clock: the inbox and the board have no stream.
     Refresh,
     /// The timer of the notice of that id fired.
     NoticeTimer(u64),
+    /// The browser opening that URL answered.
+    Opened(String, Result<(), String>),
+    /// The clipboard write failed.
+    CopyFailed(String),
 }
 
 /// Work for the runtime.
@@ -108,6 +116,10 @@ pub enum Effect {
         id: u64,
         after: Duration,
     },
+    /// Open the URL in the browser, answering `Msg::Opened`.
+    OpenUrl(String),
+    /// Put the text on the terminal's clipboard.
+    Copy(String),
 }
 
 /// The client's state.
@@ -121,6 +133,11 @@ pub struct App {
     pub board: BoardView,
     pub chats: Chats,
     pub task: Option<TaskView>,
+    /// The tasks visited before the one shown, oldest first: Esc goes
+    /// back through them, then to the back screen.
+    pub visited: Vec<String>,
+    /// The web app's URL, for the task pages opened and copied.
+    pub web: Option<WebUrl>,
     /// The status line's notices: info, success and error text.
     pub notices: Notices,
     /// The dialog over the screen, which takes the keys.
@@ -152,6 +169,8 @@ impl App {
             board: BoardView::default(),
             chats: Chats::default(),
             task: None,
+            visited: Vec::new(),
+            web: None,
             notices: Notices::default(),
             modal: None,
             help: None,
@@ -266,6 +285,14 @@ impl App {
                 self.notices.timer(id);
                 vec![]
             }
+            Msg::Opened(url, r) => {
+                self.opened(&url, r);
+                vec![]
+            }
+            Msg::CopyFailed(e) => {
+                self.tell(Level::Error, format!("cannot copy the link: {e}"));
+                vec![]
+            }
         }
     }
 
@@ -289,6 +316,7 @@ impl App {
         let mut fx = Vec::new();
         if self.screen == Screen::Task && screen != Screen::Task {
             self.task = None;
+            self.visited.clear();
             fx.push(Effect::StopFollow);
         }
         if screen != Screen::Chats {
@@ -325,12 +353,18 @@ impl App {
         }
     }
 
-    /// Opens task id's page; the screen it was opened from is where Esc
-    /// goes back to.
+    /// Opens task id's page from a screen, which is where Esc goes back
+    /// to.
     pub fn open_task(&mut self, id: String) -> Vec<Effect> {
         if self.screen != Screen::Task {
             self.back = self.screen;
+            self.visited.clear();
         }
+        self.open_page(id)
+    }
+
+    /// Shows task id's page, read afresh, in place of the page shown.
+    pub(crate) fn open_page(&mut self, id: String) -> Vec<Effect> {
         self.generation += 1;
         self.task = Some(TaskView::new(id.clone(), self.generation));
         self.screen = Screen::Task;
@@ -348,7 +382,7 @@ impl App {
         self.task.as_mut().filter(|t| t.generation == g)
     }
 
-    fn task_read(&mut self, g: u64, r: Result<Option<(Task, bool)>, ApiError>) -> Vec<Effect> {
+    fn task_read(&mut self, g: u64, r: Result<Option<(Box<Task>, bool)>, ApiError>) -> Vec<Effect> {
         let r = match r {
             Ok(r) => r,
             Err(e) => {
@@ -371,7 +405,7 @@ impl App {
             return vec![];
         };
         let id = task.id.clone();
-        page.loaded(task, truncated);
+        page.loaded(*task, truncated);
         vec![Effect::Follow {
             id,
             cursor: page.cursor(),

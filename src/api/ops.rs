@@ -19,6 +19,18 @@ pub const TRANSCRIPT_PAGE: u32 = 200;
 /// app reads, though of fewer entries.
 pub const MAX_TRANSCRIPT_PAGES: usize = 5;
 
+/// The details pane's fields of a task page.
+fn details_fields() -> String {
+    let rel = format!("{{ {SUMMARY_FIELDS} }}");
+    format!(
+        "effort local manualSteps fixSuggestions autoMerge snoozedUntil snoozedUntilUnblocked \
+         openBlockers priority tags {{ name color }} \
+         relations {{ parents {rel} subtasks {rel} blockedBy {rel} blocking {rel} related {rel} }} \
+         runs {{ name family state phase createdAt end {{ phase message durationSeconds }} }} \
+         cost {{ status costUSD omittedRuns }}"
+    )
+}
+
 const ENTRY_FIELDS: &str = "id at source kind author detail ref body key";
 
 fn inbox_query() -> String {
@@ -39,8 +51,9 @@ fn board_query() -> String {
 fn task_query() -> String {
     format!(
         "query Task($id: ID!) {{ task(id: $id) {{ id project title status mode agent kind messageModes \
-         description descriptionFormat pullRequests {{ repository number url }} \
-         transcript(limit: {TRANSCRIPT_PAGE}) {{ entries {{ {ENTRY_FIELDS} }} next }} }} }}"
+         description descriptionFormat pullRequests {{ repository number url }} {} \
+         transcript(limit: {TRANSCRIPT_PAGE}) {{ entries {{ {ENTRY_FIELDS} }} next }} }} }}",
+        details_fields()
     )
 }
 

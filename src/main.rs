@@ -10,6 +10,7 @@ mod app;
 mod ask;
 mod check;
 mod config;
+mod desktop;
 mod runevent;
 mod runtime;
 mod stream;
@@ -31,7 +32,7 @@ use crate::api::Client;
 use crate::app::Chat;
 use crate::ask::Target;
 use crate::check::Origins;
-use crate::config::{ServerSource, TokenSource};
+use crate::config::{ConfigError, ServerSource, TokenSource, WebUrl};
 
 /// The prefix of every error printed.
 const NAME: &str = env!("CARGO_PKG_NAME");
@@ -42,6 +43,10 @@ const NAME: &str = env!("CARGO_PKG_NAME");
 struct Cli {
     #[command(flatten)]
     conn: Conn,
+    /// The web app's URL, under which the task pages opened in the
+    /// browser and the links copied are.
+    #[arg(long, env = "GORDON_WEB_URL")]
+    web_url: Option<String>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -135,6 +140,15 @@ async fn checked_client(conn: &Conn) -> Result<Client, String> {
     Ok(c)
 }
 
+/// The web app's URL the interactive client takes: None for a
+/// subcommand, which opens no page, or when none is set.
+fn web_url(command: Option<&Command>, raw: Option<&str>) -> Result<Option<WebUrl>, ConfigError> {
+    match raw.filter(|r| command.is_none() && !r.trim().is_empty()) {
+        Some(r) => WebUrl::parse(r).map(Some),
+        None => Ok(None),
+    }
+}
+
 fn target(task: Option<String>, project: Option<String>, global: bool) -> Target {
     match (task, project) {
         (Some(t), _) => Target::Task(t),
@@ -165,6 +179,13 @@ async fn main() -> ExitCode {
     if let Some(Command::Completions { shell }) = cli.command {
         return print_completions(shell, &mut std::io::stdout(), &mut std::io::stderr());
     }
+    let web = match web_url(cli.command.as_ref(), cli.web_url.as_deref()) {
+        Ok(w) => w,
+        Err(e) => {
+            eprintln!("{NAME}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let c = match checked_client(&cli.conn).await {
         Ok(c) => c,
         Err(e) => {
@@ -173,7 +194,7 @@ async fn main() -> ExitCode {
         }
     };
     let result = match cli.command {
-        None => runtime::run(c).await.map_err(|e| e.to_string()),
+        None => runtime::run(c, web).await.map_err(|e| e.to_string()),
         Some(Command::Ask {
             task,
             project,

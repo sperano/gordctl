@@ -11,6 +11,8 @@ use tokio::task::JoinHandle;
 
 use crate::api::{Client, ops};
 use crate::app::{App, Chat, Effect, Msg};
+use crate::config::WebUrl;
+use crate::desktop;
 use crate::stream;
 use crate::ui;
 
@@ -24,18 +26,23 @@ pub const MSG_QUEUE: usize = 1024;
 const UPDATE_QUEUE: usize = 256;
 
 /// Runs the client until the user quits.
-pub async fn run(client: Client) -> io::Result<()> {
+pub async fn run(client: Client, web: Option<WebUrl>) -> io::Result<()> {
     let mut terminal = ratatui::init();
-    let result = event_loop(&mut terminal, client).await;
+    let result = event_loop(&mut terminal, client, web).await;
     ratatui::restore();
     result
 }
 
-async fn event_loop(terminal: &mut ratatui::DefaultTerminal, client: Client) -> io::Result<()> {
+async fn event_loop(
+    terminal: &mut ratatui::DefaultTerminal,
+    client: Client,
+    web: Option<WebUrl>,
+) -> io::Result<()> {
     let (tx, mut rx) = mpsc::channel(MSG_QUEUE);
     let host = client.server().host().to_string();
     let mut exec = Executor::new(client, tx);
     let (mut app, fx) = App::new(host, ops::new_key);
+    app.web = web;
     exec.run(fx);
     let color = ui::color_enabled(std::env::var_os("NO_COLOR").as_deref());
     let mut keys = EventStream::new();
@@ -76,6 +83,8 @@ pub struct Executor {
     tx: mpsc::Sender<Msg>,
     /// The stream followed, aborted when another is followed.
     follow: Option<JoinHandle<()>>,
+    /// The program opening URLs in the browser.
+    opener: String,
 }
 
 impl Executor {
@@ -84,7 +93,16 @@ impl Executor {
             client,
             tx,
             follow: None,
+            opener: desktop::OPENER.into(),
         }
+    }
+
+    /// The executor opening URLs with program instead of the desktop's
+    /// opener.
+    #[cfg(test)]
+    pub fn with_opener(mut self, program: &str) -> Self {
+        program.clone_into(&mut self.opener);
+        self
     }
 
     /// Starts every effect of fx.
@@ -126,7 +144,13 @@ impl Executor {
                 self.answer(async move { Msg::ChatOpened(n, open_chat(&c, &chat).await) });
             }
             Effect::LoadTask { id, generation } => {
-                self.answer(async move { Msg::Task(generation, ops::task(&c, &id).await) });
+                self.answer(async move {
+                    let r = ops::task(&c, &id).await;
+                    Msg::Task(
+                        generation,
+                        r.map(|t| t.map(|(t, more)| (Box::new(t), more))),
+                    )
+                });
             }
             Effect::Send {
                 generation,
@@ -144,6 +168,23 @@ impl Executor {
                 tokio::time::sleep(after).await;
                 Msg::NoticeTimer(id)
             }),
+            Effect::OpenUrl(url) => {
+                let program = self.opener.clone();
+                self.answer(async move {
+                    let u = url.clone();
+                    let r = tokio::task::spawn_blocking(move || desktop::open(&program, &u))
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()));
+                    Msg::Opened(url, r)
+                });
+            }
+            // The terminal is ours: nothing else writes to it meanwhile.
+            Effect::Copy(text) => {
+                if let Err(e) = desktop::copy(&mut io::stdout(), &text) {
+                    let e = e.to_string();
+                    self.answer(async move { Msg::CopyFailed(e) });
+                }
+            }
         }
     }
 

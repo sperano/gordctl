@@ -28,6 +28,10 @@ pub enum Action {
     PickProject,
     Back,
     Pane,
+    Details,
+    OpenPr,
+    OpenWeb,
+    CopyLink,
     Reply,
     Send,
     NextMode,
@@ -227,11 +231,24 @@ pub static TASK: Section = Section {
         bind(&[plain(KeyCode::PageDown)], Action::PageDown, "page down"),
         hint(&[ch('G'), plain(KeyCode::End)], Action::Last, "tail"),
         hint(&[plain(KeyCode::Tab)], Action::Pane, "pane"),
+        hint(&[ch('d')], Action::Details, "details"),
         hint(
             &[plain(KeyCode::Esc), plain(KeyCode::Backspace)],
             Action::Back,
             "back",
         ),
+    ],
+};
+
+/// The task page's keys of its details: the selected task or pull
+/// request, the browser and the clipboard.
+pub static TASK_LINKS: Section = Section {
+    title: "Task links",
+    bindings: &[
+        bind(&[plain(KeyCode::Enter)], Action::Open, "open selected"),
+        bind(&[ch('p')], Action::OpenPr, "open the PR"),
+        bind(&[ch('o')], Action::OpenWeb, "open web page"),
+        bind(&[ch('y')], Action::CopyLink, "copy link"),
     ],
 };
 
@@ -312,7 +329,7 @@ pub fn screen_sections(app: &App) -> Vec<&'static Section> {
         Screen::Inbox => &[&LIST],
         Screen::Board => &[&LIST, &BOARD],
         Screen::Chats => &[&CHATS],
-        Screen::Task => &[&TASK],
+        Screen::Task => &[&TASK, &TASK_LINKS],
     };
     let mut out = vec![&ALWAYS];
     out.extend_from_slice(own);

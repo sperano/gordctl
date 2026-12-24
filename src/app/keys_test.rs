@@ -4,6 +4,7 @@ use super::*;
 use crate::api::model::Inbox;
 use crate::app::Msg;
 use crate::app::notice::Level;
+use crate::app::thread::Focus;
 use crate::fixtures::{app, on_task, summary, told, work};
 
 fn press(a: &mut App, code: KeyCode) -> Vec<Effect> {
@@ -140,9 +141,11 @@ fn task_keys_scroll_the_focused_pane_and_esc_goes_back() {
     press(&mut a, KeyCode::Tab);
     assert_eq!(
         a.task.as_ref().unwrap().focus,
-        Focus::Thread,
-        "no run: one pane"
+        Focus::Details,
+        "no run: the details next"
     );
+    press(&mut a, KeyCode::Tab);
+    assert_eq!(a.task.as_ref().unwrap().focus, Focus::Thread);
     a.task
         .as_mut()
         .unwrap()

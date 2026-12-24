@@ -33,6 +33,8 @@ pub struct RunPane {
 pub enum Focus {
     Thread,
     Run,
+    /// The details pane: its keys move the selection.
+    Details,
 }
 
 /// The reply box.
@@ -119,6 +121,8 @@ pub struct TaskView {
     /// read before.
     pub gone: bool,
     pub focus: Focus,
+    /// The details pane's selected item (`TaskView::links`).
+    pub details_selected: usize,
     pub compose: Option<Compose>,
 }
 
@@ -142,6 +146,7 @@ impl TaskView {
             run_max: Cell::new(0),
             gone: false,
             focus: Focus::Thread,
+            details_selected: 0,
             compose: None,
         }
     }
@@ -157,6 +162,7 @@ impl TaskView {
         self.truncated = truncated;
         self.gone = false;
         self.task = Some(task);
+        self.step_details(0);
     }
 
     /// The cursor the stream opens after: the last entry read.
@@ -232,6 +238,7 @@ impl TaskView {
         let (scroll, max) = match self.focus {
             Focus::Thread => (&mut self.thread_scroll, self.thread_max.get()),
             Focus::Run => (&mut self.run_scroll, self.run_max.get()),
+            Focus::Details => return self.step_details(-lines),
         };
         *scroll = scroll.saturating_add_signed(lines).min(max);
     }
@@ -241,6 +248,7 @@ impl TaskView {
         match self.focus {
             Focus::Thread => self.thread_scroll = 0,
             Focus::Run => self.run_scroll = 0,
+            Focus::Details => self.last_detail(),
         }
     }
 

@@ -64,7 +64,7 @@ fn the_layers_take_their_own_keys() {
         &["Everywhere", "List", "Screens"],
         &["Everywhere", "List", "Board", "Screens"],
         &["Everywhere", "Chats", "Screens"],
-        &["Everywhere", "Task page", "Screens"],
+        &["Everywhere", "Task page", "Task links", "Screens"],
         &["Everywhere", "Reply box"],
         &["Everywhere", "Confirm"],
         &["Everywhere", "Picker", "Several choices"],

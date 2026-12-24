@@ -319,3 +319,41 @@ fn a_bad_server_setting_is_named() {
         "--server or GORDON_URL: the server URL \"gordon.example\" is not a URL"
     );
 }
+
+#[test]
+fn web_url_puts_task_pages_under_its_path() {
+    let root = WebUrl::parse("https://gordon.example").unwrap();
+    assert_eq!(root.task_page("151"), "https://gordon.example/tasks/151");
+    let based = WebUrl::parse(" http://gordon.example/app/ ").unwrap();
+    assert_eq!(
+        based.task_page("151"),
+        "http://gordon.example/app/tasks/151"
+    );
+    assert_eq!(
+        root.task_page("a/b"),
+        "https://gordon.example/tasks/a%2Fb",
+        "an id stays one segment"
+    );
+}
+
+#[test]
+fn web_url_refuses_what_is_not_a_plain_http_url() {
+    for raw in [
+        "gordon.example",
+        "ftp://gordon.example",
+        "https://u:p@gordon.example",
+        "https://gordon.example/?q=1",
+        "https://gordon.example/#top",
+        "file:///tmp",
+    ] {
+        assert_eq!(
+            WebUrl::parse(raw),
+            Err(ConfigError::BadWebUrl(raw.into())),
+            "{raw}"
+        );
+    }
+    assert_eq!(
+        ConfigError::BadWebUrl("x".into()).to_string(),
+        "--web-url or GORDON_WEB_URL: \"x\" is not an http(s) URL without a user, a password, a query or a fragment"
+    );
+}

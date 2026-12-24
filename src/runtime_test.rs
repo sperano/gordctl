@@ -208,3 +208,17 @@ async fn a_notice_timer_answers_once_its_time_has_passed() {
     );
     assert!(matches!(rx.recv().await, Some(Msg::NoticeTimer(4))));
 }
+
+#[tokio::test]
+async fn open_url_answers_how_the_opener_did() {
+    const URL: &str = "https://github.com/sperano/gordctl/pull/4";
+    let (tx, mut rx) = mpsc::channel(16);
+    let mut ok = Executor::new(client("http://127.0.0.1:9"), tx.clone()).with_opener("true");
+    ok.run(vec![Effect::OpenUrl(URL.into())]);
+    assert!(matches!(rx.recv().await, Some(Msg::Opened(u, Ok(()))) if u == URL));
+    let mut failing = Executor::new(client("http://127.0.0.1:9"), tx).with_opener("false");
+    failing.run(vec![Effect::OpenUrl(URL.into())]);
+    assert!(
+        matches!(rx.recv().await, Some(Msg::Opened(u, Err(e))) if u == URL && e.starts_with("false exited"))
+    );
+}

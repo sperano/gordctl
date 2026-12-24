@@ -1,6 +1,7 @@
 //! Draws the app: a tab bar, the screen, a status line of the notice
 //! and the keys, and any dialog or help over them.
 
+mod details;
 mod help;
 mod lists;
 mod overlay;

@@ -66,10 +66,27 @@ setting to fix. `gordctl --version` prints its version.
 | screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `r` reload, `?` the screen's keys, `q` quit |
 | lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
-| task page | `a` (or `m`) reply box, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `Esc` back |
+| task page | `a` (or `m`) reply box, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` next pane (thread, run, details), `d` details pane (or back to the thread), `Esc` back |
+| task details | `j`/`k` (or `PgUp`/`PgDn`, `G`) select a pull request or related task, `Enter` open it, `p` open the pull request (the selected one, else the newest), `o` open the task's web page, `y` copy its link |
 | reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close (asks first when text is typed) |
 | confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
 | picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
+
+The details pane shows the task's status, mode, agent, effort,
+priority, tags, flags, snooze, open blockers and cost, its pull
+requests, its related tasks by kind (parents, subtasks, blocked by,
+blocking, related) and its runs with how they ended. A terminal at
+least 120 columns wide shows it beside the thread; a narrower one
+shows it in place of the thread while it has the focus. `Enter` on a
+related task opens its page; `Esc` goes back through the tasks visited
+that way, then to the list the first was opened from.
+
+The browser is opened with `open` on macOS, `xdg-open` elsewhere. The
+task's web page and its link are under the web app's URL, which is not
+the token listener's: pass `--web-url` (or set `GORDON_WEB_URL`), e.g.
+`--web-url https://gordon.example`; without it `o` and `y` say so. A
+link is copied with an OSC 52 escape sequence, which works over ssh
+but needs a terminal that accepts it (tmux: `set -g set-clipboard on`).
 
 The status line names the keys taken now; `?` lists them all, from the
 same key map the keys are handled by. Its notices are marked `•` info,
@@ -148,3 +165,5 @@ spent: fix forward with the next one.
   relations, subtask approvals), creating a task, search.
 - Markdown is shown as its text; imported HTML is reduced to text.
 - The run pane shows the newest followed run only.
+- The details pane follows the stream for the status, mode and agent
+  only; the rest is as last read (`r` reads it again).
