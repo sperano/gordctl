@@ -3,7 +3,7 @@
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::{Modifier, Style, Stylize};
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph};
 
 use crate::app::Confirm;
@@ -72,14 +72,13 @@ pub fn confirm(frame: &mut Frame, area: Rect, c: &Confirm) {
 pub fn picker(frame: &mut Frame, area: Rect, p: &Picker) {
     let visible = p.visible();
     let rows = to_u16(visible.len().max(1)) + PICKER_HEAD + BORDERS;
-    let rect = centred(area, DIALOG_WIDTH, rows);
-    let mut sections = vec![&keymap::PICKER];
-    if p.multi {
-        sections.push(&keymap::PICKER_MULTI);
-    }
+    let keys = format!(" {} ", keymap::hints(&keymap::picker_sections(p)));
+    // Wide enough for its keys on its bottom border, corners included.
+    let width = DIALOG_WIDTH.max(to_u16(keys.chars().count()) + BORDERS);
+    let rect = centred(area, width, rows);
     let block = Block::bordered()
         .title(format!(" {} ", p.title))
-        .title_bottom(format!(" {} ", keymap::hints(&sections)))
+        .title_bottom(keys)
         .border_style(Style::new().cyan());
     let inner = block.inner(rect);
     frame.render_widget(Clear, rect);
@@ -103,7 +102,14 @@ pub fn picker(frame: &mut Frame, area: Rect, p: &Picker) {
                 (true, true) => "[x] ",
                 (true, false) => "[ ] ",
             };
-            ListItem::new(format!("{mark}{}", p.items[i]))
+            let note = match p.note(i) {
+                "" => String::new(),
+                n => format!("  {n}"),
+            };
+            ListItem::new(Line::from(vec![
+                Span::from(format!("{mark}{}", p.items[i])),
+                Span::from(note).dim(),
+            ]))
         })
         .collect();
     let list_widget =

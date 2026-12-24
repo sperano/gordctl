@@ -1,4 +1,4 @@
-//! The list screens: the inbox, the board, the chats.
+//! The list screens: the inbox, the board (as one list), the chats.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -6,9 +6,9 @@ use ratatui::style::{Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, List, ListItem, ListState};
 
+use crate::app::Chats;
 use crate::app::filter::{ListFilter, SYNTAX};
 use crate::app::rows::{Row, Rows, status_label};
-use crate::app::{BoardView, Chats};
 
 /// What a list without a row says.
 const NOTHING: &str = "Nothing here.";
@@ -38,22 +38,19 @@ fn item(row: &Row) -> ListItem<'static> {
         }
         Row::Task(t) => {
             let agent = t.agent.as_deref().unwrap_or("-");
-            let tags: String = t
-                .tags
-                .iter()
-                .flat_map(|g| [" #", g.name.as_str()])
-                .collect();
-            ListItem::new(Line::from(vec![
+            let mut spans = vec![
                 Span::from(format!("  #{:<6}", t.id)).dim(),
                 Span::from(format!("{:<14} ", truncate(&t.project, 14))).blue(),
                 Span::from(t.title.clone()),
                 Span::from(format!(
-                    "  {} · {} · {agent}{tags}",
+                    "  {} · {} · {agent}",
                     status_label(&t.status),
                     t.mode.to_ascii_lowercase()
                 ))
                 .dim(),
-            ]))
+            ];
+            spans.extend(super::board::row_extras(t));
+            ListItem::new(Line::from(spans))
         }
     }
 }
@@ -62,19 +59,16 @@ fn truncate(s: &str, n: usize) -> String {
     crate::text::clip_to(s, n)
 }
 
-/// Draws the board of its project.
-pub fn board(frame: &mut Frame, area: Rect, b: &BoardView) {
-    let title = match &b.project {
-        Some(p) => format!("Board · {p}"),
-        None => "Board · every project".to_string(),
-    };
-    filtered(frame, area, &title, &b.rows, &b.filter);
+/// Draws a list under its filter (`filter_title`).
+pub fn filtered(frame: &mut Frame, area: Rect, title: &str, shown: &Rows, f: &ListFilter) {
+    let (title, empty) = filter_title(title, shown, f);
+    rows(frame, area, &title, shown, empty);
 }
 
-/// Draws a list under its filter: the title names the filter while it
-/// is edited or narrows the list, and how many of the tasks loaded it
-/// keeps.
-pub fn filtered(frame: &mut Frame, area: Rect, title: &str, shown: &Rows, f: &ListFilter) {
+/// A list's title under its filter, and what it says without a row: the
+/// title names the filter while it is edited or narrows the list, and
+/// how many of the tasks loaded it keeps.
+pub fn filter_title(title: &str, shown: &Rows, f: &ListFilter) -> (String, &'static str) {
     let kept = shown
         .rows
         .iter()
@@ -93,7 +87,7 @@ pub fn filtered(frame: &mut Frame, area: Rect, title: &str, shown: &Rows, f: &Li
     } else {
         NOTHING
     };
-    rows(frame, area, &title, shown, empty);
+    (title, empty)
 }
 
 /// Draws the chats: the global chat, then each project's.
