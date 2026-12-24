@@ -450,7 +450,7 @@ fn a_lost_answer_is_retried_under_the_same_key() {
         told(&a),
         Some((
             Level::Error,
-            "re-review on #151 Rust TUI sent, no answer (cannot reach Gordon: reset): choose it again to resend under the same key".into()
+            "re-review on #151 Rust TUI: no answer from Gordon (cannot reach Gordon: reset), it may or may not have arrived: choose it again to resend under the same key".into()
         ))
     );
     assert_eq!(a.outbox[0].state, SentState::Lost);

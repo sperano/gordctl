@@ -219,7 +219,7 @@ impl App {
                 self.tell(
                     Level::Error,
                     format!(
-                        "{what} sent, no answer ({e}): choose it again to resend under the same key"
+                        "{what}: no answer from Gordon ({e}), it may or may not have arrived: choose it again to resend under the same key"
                     ),
                 );
                 vec![]
