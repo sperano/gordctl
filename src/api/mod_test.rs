@@ -310,3 +310,54 @@ async fn task_reads_the_details_fields() {
     assert_eq!(task.cost.cost_usd.as_deref(), Some("1.25"));
     assert_eq!(task.cost.omitted_runs, 1);
 }
+
+/// The task's flags as read when only key is true in Gordon's answer.
+async fn flags_with(key: &str) -> [bool; 5] {
+    let s = MockServer::start().await;
+    let mut t = task_json("151", &["ASK"], &[], None);
+    for k in [
+        "local",
+        "manualSteps",
+        "fixSuggestions",
+        "autoMerge",
+        "snoozedUntilUnblocked",
+    ] {
+        t[k] = json!(k == key);
+    }
+    Mock::given(path("/api/graphql"))
+        .respond_with(data(&json!({"task": t})))
+        .mount(&s)
+        .await;
+    let (t, _) = ops::task(&client(&s.uri()), "151").await.unwrap().unwrap();
+    [
+        t.local,
+        t.manual_steps,
+        t.fix_suggestions,
+        t.auto_merge,
+        t.snoozed_until_unblocked,
+    ]
+}
+
+#[tokio::test]
+async fn task_reads_each_flag_from_its_own_key() {
+    assert_eq!(
+        flags_with("local").await,
+        [true, false, false, false, false]
+    );
+    assert_eq!(
+        flags_with("manualSteps").await,
+        [false, true, false, false, false]
+    );
+    assert_eq!(
+        flags_with("fixSuggestions").await,
+        [false, false, true, false, false]
+    );
+    assert_eq!(
+        flags_with("autoMerge").await,
+        [false, false, false, true, false]
+    );
+    assert_eq!(
+        flags_with("snoozedUntilUnblocked").await,
+        [false, false, false, false, true]
+    );
+}

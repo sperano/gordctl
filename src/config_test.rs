@@ -342,6 +342,8 @@ fn web_url_refuses_what_is_not_a_plain_http_url() {
         "gordon.example",
         "ftp://gordon.example",
         "https://u:p@gordon.example",
+        "https://u@gordon.example",
+        "https://:secret@gordon.example",
         "https://gordon.example/?q=1",
         "https://gordon.example/#top",
         "file:///tmp",

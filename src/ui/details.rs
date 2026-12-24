@@ -11,7 +11,8 @@ use crate::api::model::{Run, Task, TaskCost, TaskSummary};
 use crate::app::details::relation_groups;
 use crate::app::rows::status_label;
 use crate::app::thread::{Focus, TaskView};
-use crate::text::{clip_to, short_time};
+use crate::text::{clip_cols, short_time};
+use unicode_width::UnicodeWidthStr;
 
 /// The width of a field's name, its value aligned after it.
 const LABEL_WIDTH: usize = 9;
@@ -158,10 +159,10 @@ fn related(s: &TaskSummary) -> String {
 fn item_line(text: &str, extra: Option<String>, selected: bool, width: usize) -> Line<'static> {
     let mark = if selected { SELECTED } else { ITEM };
     let extra = extra.map(|e| format!(" · {e}")).unwrap_or_default();
-    let room = width.saturating_sub(mark.chars().count() + extra.chars().count());
+    let room = width.saturating_sub(mark.width() + extra.width());
     let line = Line::from(vec![
         Span::from(mark),
-        Span::from(clip_to(text, room)),
+        Span::from(clip_cols(text, room)),
         Span::from(extra).dim(),
     ]);
     if selected { line.reversed() } else { line }
@@ -180,7 +181,13 @@ fn runs(out: &mut Vec<Line<'static>>, runs: &[Run], width: usize) {
             Span::from(run_outcome(r)).dim(),
         ]));
         if let Some(m) = r.end.as_ref().and_then(|e| e.message.as_deref()) {
-            out.push(Line::from(format!("{ITEM}{}", clip_to(m, width))).dim());
+            out.push(
+                Line::from(format!(
+                    "{ITEM}{}",
+                    clip_cols(m, width.saturating_sub(ITEM.width()))
+                ))
+                .dim(),
+            );
         }
     }
 }
@@ -222,7 +229,7 @@ fn clip_line(line: Line<'static>, width: usize) -> Line<'static> {
     let mut room = width;
     let mut spans = Vec::new();
     for span in line.spans {
-        let n = span.content.chars().count();
+        let n = span.width();
         if room == 0 {
             break;
         }
@@ -230,7 +237,7 @@ fn clip_line(line: Line<'static>, width: usize) -> Line<'static> {
             room -= n;
             spans.push(span);
         } else {
-            spans.push(Span::styled(clip_to(&span.content, room), span.style));
+            spans.push(Span::styled(clip_cols(&span.content, room), span.style));
             room = 0;
         }
     }

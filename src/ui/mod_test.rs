@@ -192,7 +192,7 @@ fn task_page_shows_header_thread_drafts_and_the_live_run() {
     assert!(has(&rows, "Run task-151 · live"), "{rows:#?}");
     assert!(has(&rows, "▸ Bash: cargo test"));
     assert!(
-        rows[HEIGHT as usize - 1].starts_with("a reply · G tail · Tab pane · d details · Esc back")
+        rows[HEIGHT as usize - 1].starts_with("a reply · G end · Tab pane · d details · Esc back")
     );
     a.task.as_mut().unwrap().thread_scroll = 100;
     let rows = screen(&a);

@@ -229,7 +229,7 @@ pub static TASK: Section = Section {
         ),
         bind(&[plain(KeyCode::PageUp)], Action::PageUp, "page up"),
         bind(&[plain(KeyCode::PageDown)], Action::PageDown, "page down"),
-        hint(&[ch('G'), plain(KeyCode::End)], Action::Last, "tail"),
+        hint(&[ch('G'), plain(KeyCode::End)], Action::Last, "end"),
         hint(&[plain(KeyCode::Tab)], Action::Pane, "pane"),
         hint(&[ch('d')], Action::Details, "details"),
         hint(

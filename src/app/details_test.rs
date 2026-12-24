@@ -63,7 +63,10 @@ fn read(a: &mut App, id: &str) {
 
 #[test]
 fn links_list_the_pull_requests_then_the_relations_by_kind() {
-    let a = related_page();
+    let mut a = related_page();
+    let r = &mut a.task.as_mut().unwrap().task.as_mut().unwrap().relations;
+    r.blocked_by = vec![summary("20", "Blocker")];
+    r.blocking = vec![summary("30", "Blocked")];
     let links = page(&a).links();
     let task = |id: &str| Link::Task(id.into());
     assert_eq!(
@@ -74,6 +77,8 @@ fn links_list_the_pull_requests_then_the_relations_by_kind() {
             task("12"),
             task("152"),
             task("153"),
+            task("20"),
+            task("30"),
             task("9"),
         ]
     );

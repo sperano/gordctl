@@ -9,6 +9,8 @@ use crate::stream::Event;
 
 const NARROW: u16 = 100;
 const WIDE: u16 = 140;
+/// The narrowest page that shows the details beside the thread.
+const WIDE_FROM: u16 = 120;
 const HEIGHT: u16 = 30;
 const PANE: usize = 40;
 
@@ -186,6 +188,44 @@ fn long_rows_are_cut_to_the_pane() {
 }
 
 #[test]
+fn wide_glyphs_are_cut_by_columns() {
+    let mut a = full();
+    let t = a.task.as_mut().unwrap();
+    t.task.as_mut().unwrap().relations.subtasks = vec![summary("152", &"日".repeat(40))];
+    let (lines, items) = super::lines(t, PANE);
+    for l in &lines {
+        assert!(l.width() <= PANE, "{l}");
+    }
+    let row = lines[items[1]].to_string();
+    assert_eq!(row, format!("  #152 {}… · waiting on you", "日".repeat(7)));
+    assert_eq!(lines[items[1]].width(), PANE - 1, "no glyph split");
+}
+
+#[test]
+fn each_flag_has_its_word() {
+    let mut a = on_task(&["ASK"]);
+    let t = a.task.as_mut().unwrap().task.as_mut().unwrap();
+    assert!(flags(t).is_empty());
+    t.manual_steps = true;
+    assert_eq!(flags(t), ["manual steps"]);
+    t.manual_steps = false;
+    t.fix_suggestions = true;
+    assert_eq!(flags(t), ["fix suggestions"]);
+    t.local = true;
+    t.manual_steps = true;
+    t.auto_merge = true;
+    assert_eq!(
+        flags(t),
+        [
+            "local",
+            "manual steps",
+            "fix suggestions",
+            "merge when green"
+        ]
+    );
+}
+
+#[test]
 fn cost_says_how_complete_it_is() {
     let c = |status: &str, usd: Option<&str>, omitted| {
         cost(&TaskCost {
@@ -200,6 +240,7 @@ fn cost_says_how_complete_it_is() {
         "$0.42 (partial), 3 older runs left out"
     );
     assert_eq!(c("UNKNOWN", None, 0), "unknown");
+    assert_eq!(c("UNKNOWN", None, 2), "unknown, 2 older runs left out");
 }
 
 #[test]
@@ -268,6 +309,16 @@ fn a_wide_page_shows_the_details_beside_the_thread() {
     assert!(has(&rows, "┌ Thread "), "{rows:#?}");
     assert!(has(&rows, "┌ Details "), "{rows:#?}");
     assert!(has(&rows, "│priority urgent"), "{rows:#?}");
+}
+
+#[test]
+fn the_details_sit_beside_the_thread_from_120_columns() {
+    let a = full();
+    let rows = screen(&a, WIDE_FROM - 1);
+    assert!(!has(&rows, "Details"), "{rows:#?}");
+    let rows = screen(&a, WIDE_FROM);
+    assert!(has(&rows, "┌ Thread "), "{rows:#?}");
+    assert!(has(&rows, "┌ Details "), "{rows:#?}");
 }
 
 #[test]
