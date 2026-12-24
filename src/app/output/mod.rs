@@ -1,6 +1,7 @@
 //! The run pane's output of one stream, read by pages (`runEvents`) and
 //! kept live by the task stream, within a bounded window: at most
-//! `MAX_HELD_CHUNKS` chunks of `RUN_EVENT_PAGE` events are held. Gordon
+//! `MAX_HELD_CHUNKS` chunks of `RUN_EVENT_PAGE` events are held (one
+//! more while the oldest holds the first row shown). Gordon
 //! pages forward only (after a position), so the position each chunk was
 //! read after is remembered: a chunk dropped off either end is read
 //! again from it when the pane is scrolled back to it.
@@ -18,8 +19,9 @@ use crate::api::ops::RUN_EVENT_PAGE;
 use crate::runevent::{self, Kind, Line};
 pub use view::Anchor;
 
-/// The most chunks held: the oldest go when a newer one is read, the
-/// newest when an older one is.
+/// The most chunks held: the oldest go when a newer one is read (one
+/// more stays while it holds the first row shown), the newest when an
+/// older one is.
 pub const MAX_HELD_CHUNKS: usize = 5;
 /// How close to either end of what is held the pane may come before the
 /// next chunk that way is read, in events shown.
@@ -232,7 +234,7 @@ impl Output {
             Ok(p) => p,
             Err(e) => {
                 self.error = Some(e);
-                self.buffer = Buffer::default();
+                self.drop_buffer();
                 return true;
             }
         };
@@ -388,12 +390,42 @@ impl Output {
         }
     }
 
+    /// Lets the stream's events held during a failed read go: when any
+    /// came, they are read by pages after the retry.
+    fn drop_buffer(&mut self) {
+        let buffer = std::mem::take(&mut self.buffer);
+        if buffer.overflow || !buffer.events.is_empty() {
+            self.more = true;
+        }
+    }
+
+    /// Drops the oldest chunks past the bound, keeping one more while
+    /// the oldest holds the first row shown, so a read does not move it;
+    /// past that, the first row shown moves to the first event left.
     fn trim_front(&mut self) {
-        while self.chunks.len() > MAX_HELD_CHUNKS {
+        while self.chunks.len() > MAX_HELD_CHUNKS + 1
+            || (self.chunks.len() > MAX_HELD_CHUNKS && !self.front_shown())
+        {
+            let shown = self.front_shown();
             self.chunks.pop_front();
             self.first += 1;
+            if shown {
+                let first = self.items().next().map(|it| it.pos);
+                self.top = first.map(|pos| Anchor { pos, line: 0 });
+            }
         }
         self.keep_held_matches();
+    }
+
+    /// The oldest chunk held holds the first row shown (scrolled up).
+    fn front_shown(&self) -> bool {
+        let Some(front) = self.chunks.front().filter(|_| !self.follow) else {
+            return false;
+        };
+        match self.top {
+            Some(a) => front.items.iter().any(|it| it.pos == a.pos),
+            None => !front.items.is_empty(),
+        }
     }
 
     fn trim_back(&mut self) {

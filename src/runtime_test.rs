@@ -263,8 +263,9 @@ async fn runs_are_read_again_with_their_ends_and_streams() {
     e.run(vec![Effect::LoadRuns {
         id: "151".into(),
         generation: 5,
+        request: 7,
     }]);
-    let Some(Msg::Runs(5, Ok(Some(r)))) = rx.recv().await else {
+    let Some(Msg::Runs(5, 7, Ok(Some(r)))) = rx.recv().await else {
         panic!("no runs answer");
     };
     let end = r.runs[0].end.as_ref().unwrap();
@@ -275,5 +276,18 @@ async fn runs_are_read_again_with_their_ends_and_streams() {
     assert_eq!(
         (r.run_streams[0].task_uid.as_str(), r.run_streams[0].dropped),
         ("u-1", 2)
+    );
+    let st = &r.run_streams[0];
+    assert_eq!(
+        (st.events, st.ended.as_str(), st.created_at.as_str()),
+        (9, "run_finished", "2026-12-23T10:00:00Z")
+    );
+    assert_eq!(
+        (
+            r.runs[0].agent.as_deref(),
+            r.runs[0].created_at.as_str(),
+            end.head_sha.as_deref()
+        ),
+        (Some("claude-opus"), "2026-12-23T10:00:00Z", Some("abc"))
     );
 }

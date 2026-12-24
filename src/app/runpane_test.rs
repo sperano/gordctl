@@ -140,7 +140,10 @@ fn r_picks_a_run_from_the_list_and_shows_it() {
     let t = a.task.as_ref().unwrap();
     assert_eq!((t.focus, t.runs.chosen), (Focus::Run, true));
     press(&mut a, KeyCode::Char('R'));
-    press(&mut a, KeyCode::Down);
+    let Some(Modal::Picker(p)) = &a.modal else {
+        panic!("no picker: {:?}", a.modal)
+    };
+    assert_eq!(p.cursor, 1, "on the run shown, not the first row");
     press(&mut a, KeyCode::Down);
     assert_eq!(work(press(&mut a, KeyCode::Enter)), vec![]);
     assert_eq!(
@@ -160,35 +163,73 @@ fn r_without_runs_says_so() {
     assert!(!a.task.as_ref().unwrap().expanded);
 }
 
+/// A run event entry, its run's name in detail.
+fn run_event(id: &str) -> Msg {
+    let mut e = entry(id, "run_event", "", None);
+    e.detail = "started".into();
+    Msg::Stream(1, Update::Event(Event::Entry(e)))
+}
+
 #[test]
 fn a_run_event_entry_reads_the_runs_again() {
     let (mut a, _) = with_runs();
-    let mut e = entry("8", "run_event", "", None);
-    e.detail = "started".into();
-    let fx = a.update(Msg::Stream(1, Update::Event(Event::Entry(e))));
     assert_eq!(
-        work(fx),
+        work(a.update(run_event("8"))),
         vec![Effect::LoadRuns {
             id: "151".into(),
-            generation: 1
+            generation: 1,
+            request: 3
         }]
     );
     let runs = TaskRuns {
         runs: vec![run("task-152", "agent", "active", None)],
         run_streams: vec![stream("c", "task-152", "")],
     };
-    a.update(Msg::Runs(1, Ok(Some(runs))));
+    a.update(Msg::Runs(1, 3, Ok(Some(runs))));
     let t = a.task.as_ref().unwrap();
     assert_eq!(t.runs.selected.as_deref(), Some("c"));
     assert!(output(&a).follow, "a live run follows its tail");
     a.update(Msg::Runs(
         1,
+        3,
         Err(crate::api::ApiError::Transport("x".into())),
     ));
     assert_eq!(told(&a).unwrap().1, "runs not read: cannot reach Gordon: x");
-    a.update(Msg::Runs(2, Ok(None)));
-    a.update(Msg::Runs(1, Ok(None)));
+    a.update(Msg::Runs(2, 3, Ok(None)));
+    a.update(Msg::Runs(1, 3, Ok(None)));
     assert_eq!(a.task.as_ref().unwrap().runs.rows.len(), 1);
+}
+
+/// Two reads of the runs answering out of order: the older answer,
+/// arriving last, does not replace the newer.
+#[test]
+fn an_older_runs_answer_arriving_last_is_dropped() {
+    let (mut a, _) = with_runs();
+    let requests: Vec<u64> = [run_event("8"), run_event("9")]
+        .into_iter()
+        .flat_map(|m| work(a.update(m)))
+        .filter_map(|fx| match fx {
+            Effect::LoadRuns { request, .. } => Some(request),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(requests, vec![3, 4]);
+    let newer = TaskRuns {
+        runs: vec![run("task-152", "agent", "finished", None)],
+        run_streams: vec![stream("c", "task-152", "run_finished")],
+    };
+    let older = TaskRuns {
+        runs: vec![run("task-152", "agent", "active", None)],
+        run_streams: vec![stream("c", "task-152", "")],
+    };
+    a.update(Msg::Runs(1, 4, Ok(Some(newer))));
+    a.update(Msg::Runs(1, 3, Ok(Some(older))));
+    let t = a.task.as_ref().unwrap();
+    assert_eq!(t.runs.rows.len(), 1);
+    assert!(
+        !t.runs.rows[0].live(),
+        "the newer answer, the run ended, stays"
+    );
 }
 
 #[test]

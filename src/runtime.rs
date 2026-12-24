@@ -128,8 +128,14 @@ impl Executor {
             Effect::LoadTask { id, generation } => {
                 self.answer(async move { Msg::Task(generation, ops::task(&c, &id).await) });
             }
-            Effect::LoadRuns { id, generation } => {
-                self.answer(async move { Msg::Runs(generation, ops::task_runs(&c, &id).await) });
+            Effect::LoadRuns {
+                id,
+                generation,
+                request,
+            } => {
+                self.answer(async move {
+                    Msg::Runs(generation, request, ops::task_runs(&c, &id).await)
+                });
             }
             Effect::LoadRunEvents {
                 generation,

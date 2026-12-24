@@ -19,7 +19,7 @@ pub struct Anchor {
 const DETAIL_INDENT: &str = "  ";
 
 /// The rows of item at width (at least one): its line, then, unfolded,
-/// its detail indented; folded, its line says how many rows it hides.
+/// its detail indented; folded, its line says how many lines it hides.
 pub fn rows_of(item: &Item, width: usize, unfolded: bool) -> Vec<String> {
     let width = width.max(1);
     let mut text = item.line.text.clone();

@@ -11,7 +11,8 @@ use super::picker::{Pick, Picker};
 use super::thread::Focus;
 use super::{App, Effect, Modal, Screen};
 use crate::api::ApiError;
-use crate::api::model::{RunEventPage, TaskRuns};
+use crate::api::model::{RunEventPage, TaskRuns, TranscriptEntry};
+use crate::stream::Event;
 
 impl App {
     /// The read the run pane's output needs now, marked in flight.
@@ -43,11 +44,32 @@ impl App {
         }]
     }
 
-    /// The runs of page g read again.
-    pub(crate) fn runs_read(&mut self, g: u64, r: Result<Option<TaskRuns>, ApiError>) {
+    /// A run event entry on page g: it is shown and the runs read again
+    /// under a new request number.
+    pub(crate) fn run_event_entry(&mut self, g: u64, e: TranscriptEntry) -> Vec<Effect> {
+        let request = self.next_request();
+        let Some(page) = self.page(g) else {
+            return vec![];
+        };
+        page.apply(Event::Entry(e));
+        let id = page.gordon_id().unwrap_or(&page.id).to_string();
+        vec![Effect::LoadRuns {
+            id,
+            generation: g,
+            request,
+        }]
+    }
+
+    /// The runs of page g read again by request.
+    pub(crate) fn runs_read(
+        &mut self,
+        g: u64,
+        request: u64,
+        r: Result<Option<TaskRuns>, ApiError>,
+    ) {
         let Some(page) = self.page(g) else { return };
         match r {
-            Ok(Some(runs)) => page.runs_read(runs),
+            Ok(Some(runs)) => page.runs_read(request, runs),
             // The task is gone: the stream tells it.
             Ok(None) => {}
             Err(e) => self.tell(Level::Error, format!("runs not read: {e}")),

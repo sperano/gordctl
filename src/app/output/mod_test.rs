@@ -297,8 +297,84 @@ fn a_chunk_read_again_stops_at_the_first_held() {
     assert!(o.answered(1, Ok(raw_page(PAGE / 2..PAGE + PAGE / 2, true))));
     let (first, _, _) = positions(&o);
     assert_eq!(first, PAGE / 2);
-    let shown: Vec<u64> = o.items().map(|i| i.pos).take(RUN_EVENT_PAGE).collect();
-    let mut unique = shown.clone();
-    unique.dedup();
-    assert_eq!(shown, unique);
+    let shown: Vec<u64> = o.items().map(|i| i.pos).collect();
+    let last = MAX_HELD_CHUNKS as u64 * PAGE;
+    let want: Vec<u64> = (PAGE / 2..=PAGE).chain(PAGE + 1..=last).collect();
+    assert_eq!(shown, want, "each position once, in order");
+}
+
+/// The stream's events that came during a read that failed are read by
+/// pages after the retry, not lost.
+#[test]
+fn stream_events_during_a_failed_read_are_read_again() {
+    let mut o = output(true, true);
+    let n = (MAX_HELD_CHUNKS as u64 + 1) * PAGE;
+    for pos in 1..=n {
+        o.streamed(pos, &raw_event("x"));
+    }
+    assert!(!o.later());
+    o.show_pos(PAGE + 1);
+    let r = o.want().unwrap();
+    assert_eq!(r.dir, Dir::Prev);
+    o.requested(1, r);
+    o.streamed(n + 1, &raw_event("x"));
+    assert!(o.answered(1, Err("502".into())));
+    assert!(o.later(), "the buffered event is still to read");
+    o.retry();
+    o.jump_tail();
+    assert_eq!(
+        o.want(),
+        Some(Read {
+            after: n,
+            dir: Dir::Next
+        })
+    );
+}
+
+/// The full page after `after` with only its first event shown (the
+/// rest a tool's progress).
+fn sparse_after(after: u64) -> RunEventPage {
+    let progress = serde_json::json!({"kind": "tool_progress", "toolProgress": {}}).to_string();
+    let events = (after + 1..=after + PAGE)
+        .map(|p| crate::api::model::StoredRunEvent {
+            pos: p.to_string(),
+            event: if p == after + 1 {
+                raw_event("x").to_string()
+            } else {
+                progress.clone()
+            },
+        })
+        .collect();
+    RunEventPage {
+        events,
+        next: Some((after + PAGE).to_string()),
+    }
+}
+
+/// A read past the bound keeps the oldest chunk while it holds the first
+/// row shown, one chunk over the bound at most; past it, the first row
+/// shown moves to the first event left.
+#[test]
+fn reading_on_keeps_the_chunk_of_the_first_row_shown() {
+    let mut o = output(false, false);
+    for i in 0..MAX_HELD_CHUNKS as u64 {
+        read(&mut o, i + 1, sparse_after(i * PAGE));
+    }
+    o.show_pos(1);
+    let past = MAX_HELD_CHUNKS as u64;
+    read(&mut o, past + 1, sparse_after(past * PAGE));
+    assert_eq!(positions(&o), (1, past * PAGE + 1, MAX_HELD_CHUNKS + 1));
+    read(&mut o, past + 2, sparse_after((past + 1) * PAGE));
+    assert_eq!(
+        positions(&o),
+        (PAGE + 1, (past + 1) * PAGE + 1, MAX_HELD_CHUNKS + 1),
+        "one chunk over the bound at most"
+    );
+    assert_eq!(
+        o.top,
+        Some(Anchor {
+            pos: PAGE + 1,
+            line: 0
+        })
+    );
 }

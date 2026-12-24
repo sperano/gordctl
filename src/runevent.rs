@@ -6,8 +6,9 @@ use std::fmt::Write;
 
 use serde_json::Value;
 
-/// The longest text kept of one event's line: a pane line, not the
-/// whole output.
+/// The longest text kept of a tool's or another event's line: a pane
+/// line, not the whole output. A message's line is bounded by
+/// `MAX_DETAIL_CHARS` instead.
 pub const MAX_LINE_CHARS: usize = 400;
 /// The longest message, or unfolded tool input or output, kept of one
 /// event: the run pane holds a bounded number of events, each bounded.

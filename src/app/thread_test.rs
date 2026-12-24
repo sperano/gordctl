@@ -158,11 +158,15 @@ fn a_new_follow_forgets_what_was_streamed() {
     let mut t = page();
     t.apply(header("u1", ""));
     t.apply(header("u2", ""));
+    t.runs.choose("u1".into());
+    t.sync_output();
     t.apply(raw("u2", "1", "x"));
     t.follow_started();
     t.runs.choose("u2".into());
     t.sync_output();
-    assert_eq!(t.output.as_ref().unwrap().want(), None);
+    let o = t.output.as_ref().unwrap();
+    assert_eq!(o.uid, "u2", "a new output, made after the reset");
+    assert_eq!(o.want(), None, "the stream sends u2 again from its start");
 }
 
 #[test]

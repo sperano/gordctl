@@ -101,10 +101,13 @@ fn an_empty_output_and_a_run_without_one_say_so() {
     t.apply(Event::Run(stream("u", "task-151", "")));
     assert_eq!(rows(&t, draw)[1], format!("{:<79}│", "│No output yet."));
     let mut none = page();
-    none.runs_read(TaskRuns {
-        runs: vec![run("old", "agent", "finished", Some(end("Succeeded")))],
-        run_streams: vec![],
-    });
+    none.runs_read(
+        1,
+        TaskRuns {
+            runs: vec![run("old", "agent", "finished", Some(end("Succeeded")))],
+            run_streams: vec![],
+        },
+    );
     let got = rows(&none, draw);
     assert!(got[0].starts_with("┌ Runs "), "{}", got[0]);
     assert_eq!(

@@ -72,8 +72,9 @@ pub enum Msg {
     Task(u64, Result<Option<(Task, bool)>, ApiError>),
     Stream(u64, Update),
     Sent(u64, Result<CommandReceipt, ApiError>),
-    /// The runs of page generation's task, read again.
-    Runs(u64, Result<Option<TaskRuns>, ApiError>),
+    /// The runs of page generation's task, read again, for the read
+    /// request of that number.
+    Runs(u64, u64, Result<Option<TaskRuns>, ApiError>),
     /// A page of stream uid's output, for page generation's read request.
     RunEvents {
         generation: u64,
@@ -111,10 +112,12 @@ pub enum Effect {
     },
     /// End the stream followed.
     StopFollow,
-    /// Read task id's runs again, for page generation.
+    /// Read task id's runs again, for page generation, answering with
+    /// the request's number.
     LoadRuns {
         id: String,
         generation: u64,
+        request: u64,
     },
     /// Read run stream uid's events after position after, answering
     /// with the request's number.
@@ -287,8 +290,8 @@ impl App {
                 self.sent(g, &r);
                 vec![]
             }
-            Msg::Runs(g, r) => {
-                self.runs_read(g, r);
+            Msg::Runs(g, request, r) => {
+                self.runs_read(g, request, r);
                 vec![]
             }
             Msg::RunEvents {
@@ -422,17 +425,20 @@ impl App {
     /// A stream update for page g; a run event entry reads the runs
     /// again (their states and ends changed).
     fn stream_update(&mut self, g: u64, u: Update) -> Vec<Effect> {
-        let Some(page) = self.page(g) else {
-            return vec![];
-        };
         match u {
             Update::Event(Event::Entry(e)) if e.kind == RUN_EVENT_ENTRY => {
-                page.apply(Event::Entry(e));
-                let id = page.gordon_id().unwrap_or(&page.id).to_string();
-                return vec![Effect::LoadRuns { id, generation: g }];
+                return self.run_event_entry(g, e);
             }
-            Update::Event(e) => page.apply(e),
-            Update::Status(s) => page.stream = Some(s),
+            Update::Event(e) => {
+                if let Some(page) = self.page(g) {
+                    page.apply(e);
+                }
+            }
+            Update::Status(s) => {
+                if let Some(page) = self.page(g) {
+                    page.stream = Some(s);
+                }
+            }
         }
         vec![]
     }

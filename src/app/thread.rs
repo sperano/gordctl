@@ -96,6 +96,9 @@ pub struct TaskView {
     /// The streams the task stream sent an event of since it was
     /// (re)opened: one it has not is sent from its first event.
     streamed: HashSet<String>,
+    /// The number of the newest runs read applied: an older read's
+    /// answer arriving after it is stale.
+    runs_applied: u64,
     /// The run pane takes the whole page.
     pub expanded: bool,
     /// The run pane's search box, while it is open: its text.
@@ -129,6 +132,7 @@ impl TaskView {
             runs: RunList::default(),
             output: None,
             streamed: HashSet::new(),
+            runs_applied: 0,
             expanded: false,
             search: None,
             drafts: BTreeMap::new(),
@@ -165,8 +169,13 @@ impl TaskView {
         self.streamed.clear();
     }
 
-    /// The runs read again.
-    pub fn runs_read(&mut self, runs: crate::api::model::TaskRuns) {
+    /// The runs read again by request, unless a newer read's answer
+    /// came first.
+    pub fn runs_read(&mut self, request: u64, runs: crate::api::model::TaskRuns) {
+        if request <= self.runs_applied {
+            return;
+        }
+        self.runs_applied = request;
         self.runs.replace(runs.runs, runs.run_streams);
         self.sync_output();
     }

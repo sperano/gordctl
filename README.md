@@ -98,9 +98,9 @@ and state and how it ended (exit, duration, head), and the runs Gordon
 holds no output of. A live run follows its tail as it streams;
 scrolling up stops following and `G` follows again. A finished run
 opens at its start and is read by pages of 200 events (`runEvents`) as
-it is scrolled; at most five pages are held, the farthest dropped and
-read again when scrolled back to. A tool call or result shows one line,
-with the rows it hides; `o` shows every input and output in full (each
+it is scrolled; at most five pages are held (six while the oldest holds
+the top row shown), the farthest dropped and read again when scrolled
+back to. A tool call or result shows one line, with the lines it hides; `o` shows every input and output in full (each
 event's text up to 8192 characters). `/` searches the events held, not
 the pages dropped or not read yet; the title shows the match and the
 count. A run's start or end in the thread reads the runs again.
