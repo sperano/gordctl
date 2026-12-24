@@ -22,6 +22,10 @@ fn control_characters_of_a_title_never_reach_the_terminal() {
         sequence(Alert::Osc9, title).as_deref(),
         Some("\x1b]9;Gordon: ab]0;pwned\\cd e f g\x07")
     );
+    assert_eq!(
+        sequence(Alert::Osc777, title).as_deref(),
+        Some("\x1b]777;notify;Gordon;ab]0;pwned\\cd e f g\x07")
+    );
 }
 
 #[test]
