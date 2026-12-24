@@ -36,6 +36,13 @@ impl App {
         if self.composing() {
             return self.compose_key(action, k);
         }
+        if self.screen == Screen::Search {
+            return self.search_key(action, k);
+        }
+        if self.filtering() {
+            self.filter_key(action, k);
+            return vec![];
+        }
         let Some(action) = action else {
             return vec![];
         };
@@ -47,6 +54,7 @@ impl App {
             Screen::Board => self.list_key(action, true),
             Screen::Chats => self.chats_key(action),
             Screen::Task => self.task_key(action),
+            Screen::Search => vec![],
         }
     }
 
@@ -57,6 +65,7 @@ impl App {
             Action::Board => self.show(Screen::Board),
             Action::Chats => self.show(Screen::Chats),
             Action::Reload => self.reads(self.screen),
+            Action::Search => self.open_search(),
             Action::Help => {
                 self.open_help();
                 vec![]
@@ -88,6 +97,8 @@ impl App {
             Action::PrevProject => return self.switch_project(-1),
             Action::PickProject => self.pick_project(),
             Action::Commands => return self.open_commands(),
+            Action::Filter => self.edit_filter(),
+            Action::ClearFilter => self.set_filter(String::new()),
             _ => {}
         }
         vec![]
@@ -114,6 +125,7 @@ impl App {
     pub(crate) fn show_project(&mut self, project: Option<String>) -> Vec<Effect> {
         self.board.project = project;
         self.board.rows = super::rows::Rows::default();
+        self.board.filter.clear_loaded();
         vec![self.load_board()]
     }
 
@@ -245,7 +257,7 @@ pub(crate) fn types_text(m: KeyModifiers) -> bool {
     chord.is_empty() || chord == KeyModifiers::CONTROL | KeyModifiers::ALT
 }
 
-fn page() -> isize {
+pub(crate) fn page() -> isize {
     PAGE_LINES.cast_signed()
 }
 

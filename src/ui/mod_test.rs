@@ -49,7 +49,7 @@ fn inbox_lists_its_sections_and_the_tab_bar_names_the_host() {
     ));
     let rows = screen(&a);
     assert!(
-        rows[0] == " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats",
+        rows[0] == " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [/] Search",
         "{}",
         rows[0]
     );
@@ -63,7 +63,10 @@ fn inbox_lists_its_sections_and_the_tab_bar_names_the_host() {
     );
     assert!(has(&rows, "In review (1)"));
     assert!(has(&rows, "Fix the board  review · do"));
-    assert!(rows[HEIGHT as usize - 1].starts_with("Enter open · x commands · ? help · q quit"));
+    assert!(
+        rows[HEIGHT as usize - 1]
+            .starts_with("Enter open · x commands · f filter · / search · ? help · q quit")
+    );
 }
 
 #[test]
@@ -86,7 +89,7 @@ fn an_empty_list_says_so_and_an_error_shows_in_the_status_line() {
     a.tell(Level::Success, "ask sent");
     assert_eq!(
         screen(&a)[HEIGHT as usize - 1],
-        "✓ ask sent - Enter open · x commands · ? help · q quit"
+        "✓ ask sent - Enter open · x commands · f filter · / search · ? help · q quit"
     );
 }
 
@@ -248,4 +251,101 @@ fn stream_states_read_as_words() {
         stream_label(Some(&Status::Stopped("the task is gone".into()))),
         "stopped: the task is gone"
     );
+}
+
+fn filtered_inbox() -> App {
+    let mut a = app();
+    let mut other = summary("12", "Fix the board");
+    other.project = "puckdb".into();
+    a.update(Msg::Inbox(
+        1,
+        Ok(Inbox {
+            waiting_on_you: vec![summary("11", "Rust TUI"), other],
+            awaiting_approval: vec![],
+            ready_to_merge: vec![],
+            review: vec![],
+        }),
+    ));
+    a
+}
+
+#[test]
+fn a_filter_being_edited_shows_its_line_or_its_syntax_in_the_title() {
+    let mut a = filtered_inbox();
+    a.edit_filter();
+    assert!(
+        has(
+            &screen(&a),
+            "Inbox · filter: ▏ (words +project @agent #tag status:review)"
+        ),
+        "{:#?}",
+        screen(&a)
+    );
+    a.set_filter("+gor".into());
+    assert!(has(&screen(&a), "Inbox · filter: +gor▏ · 0 of 2 loaded"));
+    a.set_filter("+".into());
+    let rows = screen(&a);
+    assert!(has(&rows, "┌ Inbox · filter: +▏ ─"), "{rows:#?}");
+    assert!(has(&rows, "Enter keep · Esc cancel"), "{rows:#?}");
+}
+
+#[test]
+fn an_active_filter_says_so_with_its_counts_and_an_emptied_list_why() {
+    let mut a = filtered_inbox();
+    a.set_filter(" +gordon ".into());
+    let rows = screen(&a);
+    assert!(
+        has(&rows, "Inbox · filter: +gordon · 1 of 2 loaded"),
+        "{rows:#?}"
+    );
+    assert!(has(&rows, "Waiting on you (1)"), "{rows:#?}");
+    a.set_filter("zzz".into());
+    assert!(has(&screen(&a), "No task loaded matches the filter."));
+    a.set_filter(String::new());
+    let rows = screen(&a);
+    assert!(has(&rows, "┌ Inbox ─"), "{rows:#?}");
+    assert!(has(&rows, "Waiting on you (2)"), "{rows:#?}");
+}
+
+#[test]
+fn the_board_title_names_its_filter_and_a_row_its_tags() {
+    let mut a = app();
+    a.show(Screen::Board);
+    let mut t = summary("11", "Rust TUI");
+    t.tags = vec![crate::api::model::TaskTag { name: "ui".into() }];
+    let n = match a.load_board() {
+        crate::app::Effect::LoadBoard(_, n) => n,
+        other => panic!("{other:?}"),
+    };
+    a.update(Msg::Board(
+        n,
+        Ok(crate::api::model::Board {
+            project: None,
+            columns: vec![crate::api::model::BoardColumn {
+                status: "BACKLOG".into(),
+                total: 1,
+                tasks: vec![t],
+            }],
+            needs_approval: crate::api::model::BoardLane {
+                total: 0,
+                tasks: vec![],
+            },
+        }),
+    ));
+    a.set_filter("#ui".into());
+    let rows = screen(&a);
+    assert!(
+        has(&rows, "Board · every project · filter: #ui · 1 of 1 loaded"),
+        "{rows:#?}"
+    );
+    assert!(has(&rows, "claude-opus #ui"), "{rows:#?}");
+}
+
+#[test]
+fn the_search_screen_draws_and_its_tab_is_marked() {
+    let mut a = app();
+    a.open_search();
+    let rows = screen(&a);
+    assert!(has(&rows, "│› ▏"), "{rows:#?}");
+    assert!(has(&rows, "Enter open · Esc back"), "{rows:#?}");
 }

@@ -90,11 +90,14 @@ fn the_picker_shows_its_filter_its_items_and_its_keys() {
 fn every_screen_fits_the_smallest_terminal() {
     let mut board = app();
     board.screen = Screen::Board;
-    for a in [app(), board, on_task(&["ASK"])] {
+    let mut search = app();
+    search.open_search();
+    assert_eq!(search.screen, Screen::Search);
+    for a in [app(), board, on_task(&["ASK"]), search] {
         let shown = smallest(&a);
         assert_eq!(
             shown[0],
-            " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats"
+            " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [/] Search"
         );
         let hints = keymap::hints(&keymap::active(&a));
         assert_eq!(shown[usize::from(MIN_HEIGHT) - 1], hints);
@@ -131,7 +134,9 @@ fn the_notice_levels_are_told_apart_by_their_mark_and_colour() {
         let last = &shown[usize::from(MIN_HEIGHT) - 1];
         assert_eq!(
             last,
-            &format!("{mark}told - Enter open · x commands · ? help · q quit")
+            &format!(
+                "{mark}told - Enter open · x commands · f filter · / search · ? help · q quit"
+            )
         );
         let first = &buf[(0, MIN_HEIGHT - 1)];
         assert_eq!(first.fg, fg, "{level:?}");
