@@ -162,6 +162,29 @@ impl Executor {
             Effect::LoadTask { id, generation } => {
                 self.answer(async move { Msg::Task(generation, ops::task(&c, &id).await) });
             }
+            Effect::LoadRuns {
+                id,
+                generation,
+                request,
+            } => {
+                self.answer(async move {
+                    Msg::Runs(generation, request, ops::task_runs(&c, &id).await)
+                });
+            }
+            Effect::LoadRunEvents {
+                generation,
+                uid,
+                after,
+                request,
+            } => self.answer(async move {
+                let result = ops::run_events(&c, &uid, after).await;
+                Msg::RunEvents {
+                    generation,
+                    uid,
+                    request,
+                    result,
+                }
+            }),
             Effect::Send {
                 generation,
                 id,

@@ -6,6 +6,7 @@ mod cache;
 mod help;
 mod lists;
 mod overlay;
+mod run;
 mod search;
 pub(crate) mod task;
 mod thread;

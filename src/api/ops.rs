@@ -7,8 +7,8 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::model::{
-    Board, CommandReceipt, GlobalChat, Inbox, ProjectChat, ProjectEntry, ProjectMark, Task,
-    TaskSummary, TranscriptEntry, TranscriptPage,
+    Board, CommandReceipt, GlobalChat, Inbox, ProjectChat, ProjectEntry, ProjectMark, RunEventPage,
+    Task, TaskRuns, TaskSummary, TranscriptEntry, TranscriptPage,
 };
 use super::{ApiError, Client};
 
@@ -36,6 +36,17 @@ const CARD_FIELDS: &str = "priority openBlockers tags { name color }";
 
 const ENTRY_FIELDS: &str = "id at source kind author detail ref body key";
 
+/// The fields of the task's runs and of their stored streams (the run
+/// pane's list).
+const RUNS_FIELDS: &str = "runs { name family agent state phase createdAt \
+     end { phase message durationSeconds headSha exitCode reason } } \
+     runStreams { taskUid runName events dropped ended createdAt }";
+
+/// The events one run event read returns: within the web app's 1000
+/// (`PAGE_LIMIT` in web/src/lib/thread.ts), small enough that a page of
+/// the run pane's held output stays a few megabytes at most.
+pub const RUN_EVENT_PAGE: usize = 200;
+
 fn inbox_query() -> String {
     format!(
         "query Inbox {{ inbox {{ waitingOnYou {{ {SUMMARY_FIELDS} }} awaitingApproval {{ {SUMMARY_FIELDS} }} \
@@ -54,7 +65,7 @@ fn board_query() -> String {
 fn task_query() -> String {
     format!(
         "query Task($id: ID!) {{ task(id: $id) {{ id project title status mode agent kind messageModes \
-         description descriptionFormat pullRequests {{ repository number url }} \
+         description descriptionFormat pullRequests {{ repository number url }} {RUNS_FIELDS} \
          transcript(limit: {TRANSCRIPT_PAGE}) {{ entries {{ {ENTRY_FIELDS} }} next }} }} }}"
     )
 }
@@ -63,6 +74,17 @@ fn transcript_query() -> String {
     format!(
         "query Transcript($id: ID!, $after: ID) {{ task(id: $id) {{ \
          transcript(after: $after, limit: {TRANSCRIPT_PAGE}) {{ entries {{ {ENTRY_FIELDS} }} next }} }} }}"
+    )
+}
+
+fn runs_query() -> String {
+    format!("query TaskRuns($id: ID!) {{ task(id: $id) {{ {RUNS_FIELDS} }} }}")
+}
+
+fn run_events_query() -> String {
+    format!(
+        "query RunEvents($uid: String!, $after: ID) {{ \
+         runEvents(taskUid: $uid, after: $after, limit: {RUN_EVENT_PAGE}) {{ events {{ pos event }} next }} }}"
     )
 }
 
@@ -238,6 +260,32 @@ async fn transcript_page(c: &Client, id: &str, after: &str) -> Result<Transcript
         .ok_or_else(|| ApiError::NotFound("no such task".into()))
 }
 
+/// Task id's runs and their stored streams; None when there is no such
+/// task.
+pub async fn task_runs(c: &Client, id: &str) -> Result<Option<TaskRuns>, ApiError> {
+    #[derive(Deserialize)]
+    struct Data {
+        task: Option<TaskRuns>,
+    }
+    let d: Data = c.graphql(&runs_query(), json!({ "id": id })).await?;
+    Ok(d.task)
+}
+
+/// The page of run stream uid's stored events after position after (0:
+/// from the first).
+pub async fn run_events(c: &Client, uid: &str, after: u64) -> Result<RunEventPage, ApiError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Data {
+        run_events: RunEventPage,
+    }
+    let after = (after > 0).then(|| after.to_string());
+    let d: Data = c
+        .graphql(&run_events_query(), json!({ "uid": uid, "after": after }))
+        .await?;
+    Ok(d.run_events)
+}
+
 /// The newest entry of a transcript, which a stream resumes after.
 pub fn last_entry(entries: &[TranscriptEntry]) -> Option<&str> {
     entries.last().map(|e| e.id.as_str())
@@ -287,6 +335,8 @@ pub fn documents() -> Vec<String> {
         board_query(),
         task_query(),
         transcript_query(),
+        runs_query(),
+        run_events_query(),
         search_query(),
         PROJECTS_QUERY.to_string(),
         PROJECT_LIST_QUERY.to_string(),

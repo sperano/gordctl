@@ -11,8 +11,11 @@ pub mod keys;
 pub mod links;
 pub mod notice;
 pub mod outbox;
+pub mod output;
 pub mod picker;
 pub mod rows;
+pub mod runpane;
+pub mod runs;
 pub mod search;
 pub mod thread;
 
@@ -21,11 +24,14 @@ use std::time::Duration;
 use crate::api::ApiError;
 use crate::api::commands::Command;
 use crate::api::model::{
-    Board, CommandOutcome, CommandReceipt, CommandTask, Inbox, ProjectEntry, ProjectMark, Task,
-    TaskSummary,
+    Board, CommandOutcome, CommandReceipt, CommandTask, Inbox, ProjectEntry, ProjectMark,
+    RunEventPage, Task, TaskRuns, TaskSummary,
 };
-use crate::stream::Update;
+use crate::stream::{Event, Update};
 pub use board::BoardView;
+
+/// The kind of the transcript entry of a run's start or end.
+pub const RUN_EVENT_ENTRY: &str = "run_event";
 pub use dialog::{Confirm, Confirmed, Help, Modal};
 use filter::ListFilter;
 use notice::{Level, Notice, Notices};
@@ -78,6 +84,16 @@ pub enum Msg {
     Task(u64, Result<Option<(Task, bool)>, ApiError>),
     Stream(u64, Update),
     Sent(u64, Result<CommandReceipt, ApiError>),
+    /// The runs of page generation's task, read again, for the read
+    /// request of that number.
+    Runs(u64, u64, Result<Option<TaskRuns>, ApiError>),
+    /// A page of stream uid's output, for page generation's read request.
+    RunEvents {
+        generation: u64,
+        uid: String,
+        request: u64,
+        result: Result<RunEventPage, ApiError>,
+    },
     /// The answer to the command menu's read of that number.
     CommandTask(u64, Result<Option<CommandTask>, ApiError>),
     /// The answer to the command sent under that key.
@@ -131,6 +147,21 @@ pub enum Effect {
     },
     /// End the stream followed.
     StopFollow,
+    /// Read task id's runs again, for page generation, answering with
+    /// the request's number.
+    LoadRuns {
+        id: String,
+        generation: u64,
+        request: u64,
+    },
+    /// Read run stream uid's events after position after, answering
+    /// with the request's number.
+    LoadRunEvents {
+        generation: u64,
+        uid: String,
+        after: u64,
+        request: u64,
+    },
     Send {
         generation: u64,
         id: String,
@@ -287,6 +318,7 @@ impl App {
     /// Applies an answer.
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
         let mut fx = self.apply(msg);
+        fx.extend(self.run_reads());
         fx.extend(self.notice_timers());
         fx
     }
@@ -356,12 +388,19 @@ impl App {
             }
             Msg::ChatOpened(n, r) => self.chat_opened(n, r),
             Msg::Task(g, r) => self.task_read(g, r),
-            Msg::Stream(g, u) => {
-                self.stream_update(g, u);
-                vec![]
-            }
+            Msg::Stream(g, u) => self.stream_update(g, u),
             Msg::Sent(g, r) => {
                 self.sent(g, &r);
+                vec![]
+            }
+            Msg::Runs(g, request, r) => self.runs_read(g, request, r),
+            Msg::RunEvents {
+                generation,
+                uid,
+                request,
+                result,
+            } => {
+                self.run_events_read(generation, &uid, request, result);
                 vec![]
             }
             Msg::CommandTask(n, r) => self.command_task_read(n, r),
@@ -489,6 +528,7 @@ impl App {
         };
         let id = task.id.clone();
         page.loaded(task, truncated);
+        page.follow_started();
         vec![Effect::Follow {
             id,
             cursor: page.cursor(),
@@ -496,12 +536,25 @@ impl App {
         }]
     }
 
-    fn stream_update(&mut self, g: u64, u: Update) {
-        let Some(page) = self.page(g) else { return };
+    /// A stream update for page g; a run event entry reads the runs
+    /// again (their states and ends changed).
+    fn stream_update(&mut self, g: u64, u: Update) -> Vec<Effect> {
         match u {
-            Update::Event(e) => page.apply(e),
-            Update::Status(s) => page.stream = Some(s),
+            Update::Event(Event::Entry(e)) if e.kind == RUN_EVENT_ENTRY => {
+                return self.run_event_entry(g, e);
+            }
+            Update::Event(e) => {
+                if let Some(page) = self.page(g) {
+                    page.apply(e);
+                }
+            }
+            Update::Status(s) => {
+                if let Some(page) = self.page(g) {
+                    page.stream = Some(s);
+                }
+            }
         }
+        vec![]
     }
 
     /// The answer to a send on page g. A reload that found no task may

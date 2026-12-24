@@ -1,4 +1,4 @@
-//! The task thread and the run pane as wrapped lines.
+//! The task thread as wrapped lines.
 
 use std::rc::Rc;
 
@@ -7,10 +7,9 @@ use ratatui::text::{Line, Span};
 
 use super::cache::Cache;
 use crate::api::model::TranscriptEntry;
-use crate::app::thread::{RunPane, TaskView};
+use crate::app::thread::TaskView;
 use crate::markup::{self, Format};
-use crate::runevent::Kind;
-use crate::text::{short_time, wrap};
+use crate::text::short_time;
 
 /// Before each line of a body, under its header.
 const BODY_INDENT: &str = "  ";
@@ -98,27 +97,6 @@ fn body(text: &str, format: Format, width: usize) -> Vec<Line<'static>> {
             l
         })
         .collect()
-}
-
-/// A run pane's lines at width.
-pub fn run_lines(p: &RunPane, width: usize) -> Vec<Line<'static>> {
-    let mut out = Vec::new();
-    for l in &p.lines {
-        let style = match l.kind {
-            Kind::Assistant => Style::new(),
-            Kind::Reasoning => Style::new().italic().dim(),
-            Kind::User => Style::new().cyan(),
-            Kind::Tool => Style::new().blue(),
-            Kind::Failure => Style::new().red(),
-            Kind::Result | Kind::Lifecycle | Kind::Other => Style::new().dim(),
-        };
-        out.extend(
-            wrap(&l.text, width)
-                .into_iter()
-                .map(|w| Line::styled(w, style)),
-        );
-    }
-    out
 }
 
 /// The number of lines of blocks.
