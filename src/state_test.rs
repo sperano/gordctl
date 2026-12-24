@@ -41,3 +41,23 @@ fn a_project_file_that_cannot_be_read_or_written_is_an_error() {
     let e = save_project(dir.path(), Some("g")).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::IsADirectory);
 }
+
+#[test]
+fn a_save_that_cannot_be_written_keeps_the_project_remembered() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join(PROJECT_FILE);
+    save_project(&f, Some("puckdb")).unwrap();
+    assert!(!temp_path(&f).exists(), "renamed over the file");
+    std::fs::create_dir(temp_path(&f)).unwrap();
+    let e = save_project(&f, Some("gordon")).unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::IsADirectory);
+    assert_eq!(load_project(&f).unwrap(), Some("puckdb".into()));
+}
+
+#[test]
+fn the_temporary_file_sits_beside_the_project_file() {
+    assert_eq!(
+        temp_path(Path::new("/s/gordctl/project")),
+        PathBuf::from("/s/gordctl/project.tmp")
+    );
+}

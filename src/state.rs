@@ -33,12 +33,26 @@ pub fn load_project(path: &Path) -> io::Result<Option<String>> {
 }
 
 /// Writes project (None: every project) to path, creating its directory.
+/// The body goes to a file beside it first, renamed over path: a write
+/// that fails leaves the project remembered before.
 pub fn save_project(path: &Path, project: Option<&str>) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let body = project.map_or_else(String::new, |p| format!("{p}\n"));
-    std::fs::write(path, body)
+    let tmp = temp_path(path);
+    let written = std::fs::write(&tmp, body).and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// The file beside path that a save writes before renaming it over path.
+pub fn temp_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    path.with_file_name(name)
 }
 
 #[cfg(test)]

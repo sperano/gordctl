@@ -32,7 +32,7 @@ fn number_keys_switch_screens_and_r_reloads() {
     let mut a = app();
     assert_eq!(
         press(&mut a, KeyCode::Char('2')),
-        vec![Effect::LoadProjects, Effect::LoadBoard(None, 2)]
+        vec![Effect::LoadProjects(1), Effect::LoadBoard(None, 2)]
     );
     assert_eq!(a.screen, Screen::Board);
     assert_eq!(

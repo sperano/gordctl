@@ -217,11 +217,9 @@ impl App {
             ProjectMark::Favorite => !entry.favorite,
             ProjectMark::Archived => !entry.archived,
         };
-        vec![Effect::MarkProject {
-            project: entry.name.clone(),
-            mark,
-            on,
-        }]
+        let project = entry.name.clone();
+        self.supersede_projects_reads();
+        vec![Effect::MarkProject { project, mark, on }]
     }
 }
 

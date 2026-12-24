@@ -53,7 +53,8 @@ pub enum Msg {
     Inbox(u64, Result<Inbox, ApiError>),
     /// The answer to the board read of that number.
     Board(u64, Result<Board, ApiError>),
-    Projects(Result<Vec<ProjectEntry>, ApiError>),
+    /// The answer to the projects read of that number.
+    Projects(u64, Result<Vec<ProjectEntry>, ApiError>),
     /// The answer to a mark set on a project.
     Marked(ProjectMark, Result<ProjectEntry, ApiError>),
     /// The board's project written for the next run, or why it was not.
@@ -78,7 +79,9 @@ pub enum Effect {
     /// Read a project's board (None: every project's), answering with the
     /// read's number.
     LoadBoard(Option<String>, u64),
-    LoadProjects,
+    /// Read the projects with their marks, answering with the read's
+    /// number.
+    LoadProjects(u64),
     /// Set a project's mark to on.
     MarkProject {
         project: String,
@@ -141,6 +144,9 @@ pub struct App {
     requests: u64,
     inbox_read: u64,
     board_read: u64,
+    /// The number of the newest projects read, also moved on by each mark
+    /// sent: a read sent before a mark answers with the marks it had.
+    project_list_read: u64,
     /// The chat request the chats screen waits for, None once it is left.
     chat_open: Option<u64>,
     new_key: fn() -> String,
@@ -166,6 +172,7 @@ impl App {
             requests: 0,
             inbox_read: 0,
             board_read: 0,
+            project_list_read: 0,
             chat_open: None,
             new_key,
         };
@@ -188,6 +195,18 @@ impl App {
     pub(crate) fn load_board(&mut self) -> Effect {
         self.board_read = self.next_request();
         Effect::LoadBoard(self.board.project.clone(), self.board_read)
+    }
+
+    /// The projects read, the newest from now on.
+    fn load_projects(&mut self) -> Effect {
+        self.project_list_read += 1;
+        Effect::LoadProjects(self.project_list_read)
+    }
+
+    /// Drops the answer of every projects read sent so far: a mark is on
+    /// its way, which they do not carry.
+    pub(crate) fn supersede_projects_reads(&mut self) {
+        self.project_list_read += 1;
     }
 
     /// The request opening chat, the one the chats screen now waits for.
@@ -244,8 +263,10 @@ impl App {
             }
             // Superseded by a newer read, which answers in its turn.
             Msg::Inbox(..) | Msg::Board(..) => vec![],
-            Msg::Projects(r) => {
-                self.projects_read(r);
+            Msg::Projects(n, r) => {
+                if n == self.project_list_read {
+                    self.projects_read(r);
+                }
                 vec![]
             }
             Msg::Marked(mark, r) => self.marked(mark, r),
@@ -314,7 +335,7 @@ impl App {
     pub(crate) fn reads(&mut self, screen: Screen) -> Vec<Effect> {
         match screen {
             Screen::Inbox => vec![self.load_inbox()],
-            Screen::Board => vec![Effect::LoadProjects, self.load_board()],
+            Screen::Board => vec![self.load_projects(), self.load_board()],
             Screen::Chats => vec![Effect::LoadChatProjects],
             Screen::Task => self
                 .task

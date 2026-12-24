@@ -35,9 +35,9 @@ async fn reads_answer_their_message() {
     .mount(&s)
     .await;
     let (mut e, mut rx) = exec(&s);
-    e.run(vec![Effect::LoadProjects]);
+    e.run(vec![Effect::LoadProjects(1)]);
     assert!(
-        matches!(rx.recv().await, Some(Msg::Projects(Ok(p))) if p == vec![project("gordon", true, false)])
+        matches!(rx.recv().await, Some(Msg::Projects(1, Ok(p))) if p == vec![project("gordon", true, false)])
     );
     e.run(vec![Effect::LoadChatProjects]);
     assert!(matches!(rx.recv().await, Some(Msg::ChatProjects(Ok(p))) if p == vec!["puckdb"]));
@@ -57,6 +57,36 @@ async fn a_board_answer_carries_its_read_number() {
     e.run(vec![Effect::LoadBoard(Some("gordon".into()), 7)]);
     assert!(
         matches!(rx.recv().await, Some(Msg::Board(7, Ok(b))) if b.project.as_deref() == Some("gordon"))
+    );
+}
+
+#[tokio::test]
+async fn a_board_card_decodes_its_priority_blockers_and_tags() {
+    let s = MockServer::start().await;
+    let task = json!({"id": "9", "project": "gordon", "title": "t", "status": "BACKLOG",
+        "mode": "DO", "priority": "HIGH", "openBlockers": 2,
+        "tags": [{"name": "x", "color": "#aabbcc"}]});
+    let board = json!({"board": {"project": null,
+        "columns": [{"status": "BACKLOG", "total": 1, "tasks": [task]}],
+        "needsApproval": {"total": 0, "tasks": []}}});
+    Mock::given(path("/api/graphql"))
+        .respond_with(data(&board))
+        .mount(&s)
+        .await;
+    let (mut e, mut rx) = exec(&s);
+    e.run(vec![Effect::LoadBoard(None, 1)]);
+    let Some(Msg::Board(1, Ok(b))) = rx.recv().await else {
+        panic!("no board")
+    };
+    let t = &b.columns[0].tasks[0];
+    assert_eq!(t.priority.as_deref(), Some("HIGH"));
+    assert_eq!(t.open_blockers, 2);
+    assert_eq!(
+        t.tags,
+        vec![crate::api::model::TaskTag {
+            name: "x".into(),
+            color: "#aabbcc".into()
+        }]
     );
 }
 
@@ -285,6 +315,18 @@ async fn the_project_is_written_to_the_project_file() {
     );
 }
 
+#[test]
+fn a_save_finishing_after_a_newer_one_is_not_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("project");
+    let saved = Mutex::new(0);
+    save_newest(&saved, 2, &f, Some("gordon")).unwrap();
+    save_newest(&saved, 1, &f, Some("puckdb")).unwrap();
+    assert_eq!(remembered_project(Some(&f)), Ok(Some("gordon".into())));
+    save_newest(&saved, 3, &f, None).unwrap();
+    assert_eq!(remembered_project(Some(&f)), Ok(None));
+}
+
 #[tokio::test]
 async fn without_a_project_file_nothing_is_saved_or_remembered() {
     let s = MockServer::start().await;
@@ -295,10 +337,10 @@ async fn without_a_project_file_nothing_is_saved_or_remembered() {
     let (mut e, mut rx) = exec(&s);
     e.run(vec![
         Effect::SaveProject(Some("g".into())),
-        Effect::LoadProjects,
+        Effect::LoadProjects(1),
     ]);
     assert!(
-        matches!(rx.recv().await, Some(Msg::Projects(Ok(p))) if p.is_empty()),
+        matches!(rx.recv().await, Some(Msg::Projects(1, Ok(p))) if p.is_empty()),
         "the first answer is the read's: no save ran"
     );
     assert_eq!(remembered_project(None), Ok(None));

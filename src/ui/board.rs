@@ -74,9 +74,9 @@ fn column(frame: &mut Frame, area: Rect, title: &str, cards: Vec<ListItem>, curs
 }
 
 /// A card of width cells (borders included): its id and title in bold;
-/// its agent, and its project on the board of every project; then its
-/// priority and open blockers, and its tags, each line only when it has
-/// any.
+/// then its agent ("-" without one), and its project on the board of
+/// every project; then its priority and open blockers, and its tags,
+/// these two lines only when they have any.
 fn card(t: &TaskSummary, with_project: bool, width: u16) -> ListItem<'static> {
     let inner = usize::from(width.saturating_sub(BORDERS));
     let title = clip_to(&format!("#{} {}", t.id, t.title), inner);

@@ -80,8 +80,15 @@ fn h_and_l_move_between_columns_and_j_k_within_one() {
 #[test]
 fn as_one_list_j_crosses_sections_and_h_l_do_nothing() {
     let mut a = on_board(false);
-    press(&mut a, KeyCode::Char('l'));
-    assert_eq!(selected(&a), Some("1"));
+    for k in [
+        KeyCode::Char('l'),
+        KeyCode::Right,
+        KeyCode::Char('h'),
+        KeyCode::Left,
+    ] {
+        press(&mut a, k);
+        assert_eq!(selected(&a), Some("1"), "{k:?}");
+    }
     press(&mut a, KeyCode::Char('j'));
     press(&mut a, KeyCode::Char('j'));
     assert_eq!(selected(&a), Some("3"));
@@ -96,7 +103,10 @@ fn the_periodic_reload_keeps_the_selection_on_the_same_task() {
     press(&mut a, KeyCode::Char('l'));
     assert_eq!(selected(&a), Some("3"));
     let fx = a.update(Msg::Refresh);
-    assert_eq!(fx, vec![Effect::LoadProjects, Effect::LoadBoard(None, 3)]);
+    assert_eq!(
+        fx,
+        vec![Effect::LoadProjects(2), Effect::LoadBoard(None, 3)]
+    );
     a.update(Msg::Board(3, Ok(board(&["0", "3", "1"], &["2"]))));
     assert_eq!(selected(&a), Some("3"), "followed into its new column");
     assert_eq!(a.board.rows.selected_place(), Some((0, 1)));
@@ -104,14 +114,17 @@ fn the_periodic_reload_keeps_the_selection_on_the_same_task() {
 
 #[test]
 fn projects_are_listed_favourites_first_and_archived_last() {
-    let mut a = app();
-    a.update(Msg::Projects(Ok(vec![
-        project("zeta", false, false),
-        project("old", true, true),
-        project("alpha", false, true),
-        project("puckdb", true, false),
-        project("gordon", false, false),
-    ])));
+    let mut a = on_board(false);
+    a.update(Msg::Projects(
+        1,
+        Ok(vec![
+            project("zeta", false, false),
+            project("old", true, true),
+            project("alpha", false, true),
+            project("puckdb", true, false),
+            project("gordon", false, false),
+        ]),
+    ));
     let names: Vec<_> = a.board.projects.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["puckdb", "gordon", "zeta", "alpha", "old"]);
 }
@@ -126,12 +139,15 @@ fn picker(a: &App) -> &Picker {
 /// app on the board of gordon, the picker open on it.
 fn picking() -> App {
     let mut a = on_board(false);
-    a.update(Msg::Projects(Ok(vec![
-        project("puckdb", true, false),
-        project("gordon", false, false),
-        project("attic", false, true),
-        project("old", true, true),
-    ])));
+    a.update(Msg::Projects(
+        1,
+        Ok(vec![
+            project("puckdb", true, false),
+            project("gordon", false, false),
+            project("attic", false, true),
+            project("old", true, true),
+        ]),
+    ));
     a.board.project = Some("gordon".into());
     press(&mut a, KeyCode::Char('p'));
     a
@@ -234,14 +250,17 @@ fn a_redrawn_picker_keeps_its_filter() {
     }
     press(&mut a, KeyCode::Down);
     assert_eq!(picker(&a).highlighted(), Some(2), "gordon");
-    a.update(Msg::Projects(Ok(vec![
-        project("old", false, false),
-        project("gordon", false, false),
-    ])));
+    a.update(Msg::Projects(
+        1,
+        Ok(vec![
+            project("old", false, false),
+            project("gordon", false, false),
+        ]),
+    ));
     let p = picker(&a);
     assert_eq!((p.filter.as_str(), p.highlighted()), ("o", Some(1)));
     assert_eq!(p.items, ["every project", "gordon", "old"]);
-    a.update(Msg::Projects(Ok(vec![project("old", false, false)])));
+    a.update(Msg::Projects(1, Ok(vec![project("old", false, false)])));
     assert_eq!(
         picker(&a).highlighted(),
         Some(0),
@@ -308,6 +327,45 @@ fn an_archive_reads_the_every_project_board_again() {
 }
 
 #[test]
+fn a_favourite_does_not_read_the_every_project_board_again() {
+    let mut a = on_board(false);
+    let fx = a.update(Msg::Marked(
+        ProjectMark::Favorite,
+        Ok(project("gordon", true, false)),
+    ));
+    assert_eq!(work(fx), vec![]);
+}
+
+#[test]
+fn a_projects_read_sent_before_a_mark_or_a_newer_read_is_dropped() {
+    let mut a = picking();
+    ctrl(&mut a, 'f');
+    a.update(Msg::Marked(
+        ProjectMark::Favorite,
+        Ok(project("gordon", true, false)),
+    ));
+    a.update(Msg::Projects(1, Ok(projects(&["gordon"]))));
+    assert!(
+        a.board
+            .projects
+            .iter()
+            .any(|p| p.name == "gordon" && p.favorite)
+    );
+    assert_eq!(
+        a.board.projects.len(),
+        4,
+        "the read before the mark dropped"
+    );
+    let fx = a.update(Msg::Refresh);
+    assert_eq!(fx[0], Effect::LoadProjects(3));
+    a.update(Msg::Refresh);
+    a.update(Msg::Projects(3, Ok(projects(&["old"]))));
+    assert_eq!(a.board.projects.len(), 4, "superseded by read 4");
+    a.update(Msg::Projects(4, Ok(projects(&["new"]))));
+    assert_eq!(a.board.projects, projects(&["new"]));
+}
+
+#[test]
 fn a_refused_mark_is_told_and_changes_nothing() {
     let mut a = picking();
     let before = a.board.projects.clone();
@@ -322,10 +380,13 @@ fn a_refused_mark_is_told_and_changes_nothing() {
 #[test]
 fn the_brackets_follow_the_projects_order() {
     let mut a = on_board(false);
-    a.update(Msg::Projects(Ok(vec![
-        project("gordon", false, false),
-        project("puckdb", true, false),
-    ])));
+    a.update(Msg::Projects(
+        1,
+        Ok(vec![
+            project("gordon", false, false),
+            project("puckdb", true, false),
+        ]),
+    ));
     assert_eq!(
         work(press(&mut a, KeyCode::Char(']'))),
         vec![
@@ -354,7 +415,7 @@ fn the_remembered_project_is_the_boards_first() {
     assert_eq!(
         work(press(&mut a, KeyCode::Char('2'))),
         vec![
-            Effect::LoadProjects,
+            Effect::LoadProjects(1),
             Effect::LoadBoard(Some("puckdb".into()), 2)
         ]
     );

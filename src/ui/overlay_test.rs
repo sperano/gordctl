@@ -99,8 +99,15 @@ fn the_picker_shows_its_filter_its_items_and_its_keys() {
     }
     let shown = smallest(&noted);
     assert!(has(&shown, "│gordon  ★ archived"), "{shown:#?}");
-    assert!(
-        has(&shown, "│puckdb "),
+    let row = shown
+        .iter()
+        .find(|l| l.contains("│puckdb"))
+        .expect("the puckdb row");
+    assert_eq!(
+        row.split('│')
+            .find(|c| c.starts_with("puckdb"))
+            .map(str::trim_end),
+        Some("puckdb"),
         "no note past the notes: {shown:#?}"
     );
     let shown = smallest(&with_picker(false, "zz"));

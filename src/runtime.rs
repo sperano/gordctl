@@ -3,6 +3,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use crossterm::event::{Event, EventStream, KeyEventKind};
@@ -92,6 +93,11 @@ pub struct Executor {
     project_file: Option<PathBuf>,
     /// The stream followed, aborted when another is followed.
     follow: Option<JoinHandle<()>>,
+    /// The number of the last save started.
+    saves: u64,
+    /// The number of the last save written: one finishing after a newer
+    /// one is not written.
+    saved: Arc<Mutex<u64>>,
 }
 
 impl Executor {
@@ -101,6 +107,8 @@ impl Executor {
             tx,
             project_file,
             follow: None,
+            saves: 0,
+            saved: Arc::default(),
         }
     }
 
@@ -133,8 +141,8 @@ impl Executor {
             Effect::LoadBoard(p, n) => {
                 self.answer(async move { Msg::Board(n, ops::board(&c, p.as_deref()).await) });
             }
-            Effect::LoadProjects => {
-                self.answer(async move { Msg::Projects(ops::project_list(&c).await) });
+            Effect::LoadProjects(n) => {
+                self.answer(async move { Msg::Projects(n, ops::project_list(&c).await) });
             }
             Effect::MarkProject { project, mark, on } => self.answer(async move {
                 Msg::Marked(mark, ops::mark_project(&c, &project, mark, on).await)
@@ -170,13 +178,15 @@ impl Executor {
 
     /// Writes project to the project file off the event loop, answering
     /// whether it was written.
-    fn save_project(&self, project: Option<String>) {
+    fn save_project(&mut self, project: Option<String>) {
         let Some(f) = self.project_file.clone() else {
             return;
         };
+        self.saves += 1;
+        let (n, saved) = (self.saves, Arc::clone(&self.saved));
         self.answer(async move {
             let r = tokio::task::spawn_blocking(move || {
-                state::save_project(&f, project.as_deref())
+                save_newest(&saved, n, &f, project.as_deref())
                     .map_err(|e| format!("{}: {e}", f.display()))
             })
             .await
@@ -198,6 +208,18 @@ impl Executor {
             let _ = tx.send(f.await).await;
         });
     }
+}
+
+/// Writes save n of project to f unless a newer save was written: saves
+/// finishing out of order leave the newest project.
+fn save_newest(saved: &Mutex<u64>, n: u64, f: &Path, project: Option<&str>) -> io::Result<()> {
+    let mut last = saved.lock().unwrap_or_else(PoisonError::into_inner);
+    if n < *last {
+        return Ok(());
+    }
+    state::save_project(f, project)?;
+    *last = n;
+    Ok(())
 }
 
 /// The chat's task id.
