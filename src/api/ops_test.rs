@@ -144,3 +144,15 @@ async fn search_past_its_limit_is_cut_to_it() {
     assert_eq!(tasks.len(), SEARCH_LIMIT);
     assert_eq!(tasks.last().map(|t| t.id.as_str()), Some("49"));
 }
+
+#[tokio::test]
+async fn search_of_exactly_its_limit_is_not_cut() {
+    let s = MockServer::start().await;
+    Mock::given(body_partial_json(json!({"variables": {"query": "t"}})))
+        .respond_with(data(&found_json(SEARCH_LIMIT)))
+        .mount(&s)
+        .await;
+    let (tasks, cut) = search_tasks(&client(&s.uri()), "t").await.unwrap();
+    assert!(!cut);
+    assert_eq!(tasks.len(), SEARCH_LIMIT);
+}

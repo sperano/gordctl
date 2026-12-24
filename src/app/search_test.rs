@@ -79,7 +79,7 @@ fn typing_waits_for_a_pause_and_reads_only_the_newest_query() {
     let first = typed(&mut a, "ru");
     let last = typed(&mut a, "st ");
     assert!(last > first);
-    assert!(a.search.pending);
+    assert!(a.search.pending());
     assert_eq!(a.update(Msg::SearchTimer(first)), vec![], "typed since");
     assert_eq!(
         a.update(Msg::SearchTimer(last)),
@@ -98,11 +98,11 @@ fn a_late_answer_to_an_older_query_is_dropped() {
     let new = typed(&mut a, "st");
     a.update(Msg::Search(old, Ok(found(&["1"]))));
     assert!(shown(&a).is_empty());
-    assert!(a.search.pending);
+    assert!(a.search.pending());
     a.update(Msg::Search(new, Ok(found(&["2", "3"]))));
     assert_eq!(shown(&a), vec!["2", "3"]);
     assert_eq!(a.search.found_for.as_deref(), Some("rust"));
-    assert!(!a.search.pending);
+    assert!(!a.search.pending());
     a.update(Msg::Search(old, Ok(found(&["1"]))));
     assert_eq!(
         shown(&a),
@@ -129,9 +129,15 @@ fn a_blank_query_clears_the_results_without_a_read() {
     assert_eq!(press(&mut a, KeyCode::Backspace), vec![]);
     assert!(shown(&a).is_empty());
     assert_eq!(a.search.found_for, None);
-    assert!(!a.search.pending);
+    assert!(!a.search.pending());
     a.update(Msg::Search(edit, Ok(found(&["1"]))));
-    assert!(shown(&a).is_empty(), "the blank query's own answer is none");
+    assert!(shown(&a).is_empty(), "the old query's answer is dropped");
+    a.update(Msg::Search(a.search.edit, Ok(found(&["1"]))));
+    assert!(
+        shown(&a).is_empty(),
+        "the blank query's own edit, never read, shows nothing"
+    );
+    assert_eq!(a.search.found_for, None);
     assert_eq!(
         press(&mut a, KeyCode::Backspace),
         vec![],
@@ -156,7 +162,7 @@ fn a_failed_search_is_told_and_keeps_the_rows() {
         told(&a),
         Some((Level::Error, "Gordon is unavailable: busy".into()))
     );
-    assert!(!a.search.pending);
+    assert!(!a.search.pending());
     assert_eq!(shown(&a), vec!["1"]);
 }
 
@@ -264,7 +270,7 @@ fn every_character_is_typed_and_ctrl_c_still_quits() {
 }
 
 #[test]
-fn the_query_stops_at_gordons_bound() {
+fn the_query_stops_at_gordons_bound_and_a_trailing_blank_is_kept_but_not_sent() {
     let mut a = searching();
     a.search.query = "a".repeat(MAX_SEARCH_BYTES);
     assert_eq!(press(&mut a, KeyCode::Char('b')), vec![]);
@@ -273,11 +279,33 @@ fn the_query_stops_at_gordons_bound() {
         told(&a),
         Some((Level::Info, "a search is at most 200 bytes".into()))
     );
-    typed(&mut a, " ");
+    let edit = typed(&mut a, " ");
     assert_eq!(
         a.search.query.len(),
         MAX_SEARCH_BYTES + 1,
-        "a trailing blank is trimmed"
+        "the blank is kept"
+    );
+    assert_eq!(
+        a.update(Msg::SearchTimer(edit)),
+        vec![Effect::Search {
+            query: "a".repeat(MAX_SEARCH_BYTES),
+            edit
+        }],
+        "the read is trimmed"
+    );
+}
+
+#[test]
+fn the_bound_counts_bytes_not_characters() {
+    let mut a = searching();
+    a.search.query = format!("{}é", "a".repeat(MAX_SEARCH_BYTES - 2));
+    assert_eq!(a.search.query.chars().count(), MAX_SEARCH_BYTES - 1);
+    assert_eq!(a.search.query.len(), MAX_SEARCH_BYTES);
+    assert_eq!(press(&mut a, KeyCode::Char('b')), vec![], "201 bytes");
+    assert_eq!(a.search.query.len(), MAX_SEARCH_BYTES);
+    assert_eq!(
+        told(&a),
+        Some((Level::Info, "a search is at most 200 bytes".into()))
     );
 }
 
@@ -311,4 +339,44 @@ fn an_answer_while_on_a_task_page_is_kept_for_the_return() {
     let fx = press(&mut a, KeyCode::Esc);
     assert_eq!(fx, vec![Effect::StopFollow]);
     assert_eq!(shown(&a), vec!["12"]);
+}
+
+#[test]
+fn a_pause_read_on_the_return_is_not_read_again_by_its_timer() {
+    let mut a = searching();
+    let edit = typed(&mut a, "12");
+    press(&mut a, KeyCode::Enter);
+    let fx = press(&mut a, KeyCode::Esc);
+    assert_eq!(
+        fx,
+        vec![
+            Effect::StopFollow,
+            Effect::Search {
+                query: "12".into(),
+                edit
+            }
+        ],
+        "back before the pause ended"
+    );
+    assert_eq!(a.update(Msg::SearchTimer(edit)), vec![], "already read");
+    let next = typed(&mut a, "3");
+    assert_eq!(
+        a.update(Msg::SearchTimer(next)),
+        vec![Effect::Search {
+            query: "123".into(),
+            edit: next
+        }],
+        "a new edit is read"
+    );
+}
+
+#[test]
+fn a_read_under_way_when_the_search_is_left_is_not_sent_again_on_the_return() {
+    let mut a = searching();
+    let edit = typed(&mut a, "12");
+    assert_eq!(a.update(Msg::SearchTimer(edit)).len(), 1);
+    press(&mut a, KeyCode::Enter);
+    let fx = press(&mut a, KeyCode::Esc);
+    assert_eq!(fx, vec![Effect::StopFollow]);
+    assert!(a.search.pending());
 }

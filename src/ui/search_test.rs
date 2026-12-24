@@ -3,6 +3,7 @@ use ratatui::backend::TestBackend;
 
 use super::*;
 use crate::app::rows::{Row, Rows};
+use crate::app::search::Read;
 use crate::fixtures::summary;
 
 const WIDTH: u16 = 100;
@@ -59,7 +60,7 @@ fn one_task_found_is_singular() {
 #[test]
 fn a_read_under_way_says_so_and_no_answer_yet_says_nothing_found() {
     let mut s = view("rust", &[]);
-    s.pending = true;
+    s.read = Read::Due;
     let got = shown(&s);
     assert!(has(&got, " Searching… "), "{got:#?}");
     assert!(!has(&got, "No task matches."), "{got:#?}");
@@ -84,4 +85,17 @@ fn a_cut_answer_names_the_limit_and_a_task_id_what_enter_opens() {
     );
     s.moved = true;
     assert!(!has(&shown(&s), "Enter opens"));
+}
+
+#[test]
+fn a_query_not_answered_yet_does_not_say_nothing_matches() {
+    let mut s = view("rust", &[]);
+    s.query = "rusty".into();
+    let got = shown(&s);
+    assert!(!has(&got, "No task matches."), "{got:#?}");
+    s.query = " rust ".into();
+    assert!(
+        has(&shown(&s), "No task matches."),
+        "the same query, trimmed"
+    );
 }

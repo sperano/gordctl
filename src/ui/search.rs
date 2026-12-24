@@ -21,7 +21,8 @@ pub fn draw(frame: &mut Frame, area: Rect, s: &SearchView) {
     let block = Block::bordered()
         .title(" Search every project: words of a title or description, or a task id ");
     frame.render_widget(Paragraph::new(line).block(block), query);
-    let empty = if s.found_for.is_some() && !s.pending {
+    let answered = s.found_for.as_deref() == Some(s.query.trim());
+    let empty = if answered && !s.pending() {
         "No task matches."
     } else {
         ""
@@ -31,7 +32,7 @@ pub fn draw(frame: &mut Frame, area: Rect, s: &SearchView) {
 
 /// The results' title: what they are, and what Enter opens.
 fn title(s: &SearchView) -> String {
-    let t = if s.pending {
+    let t = if s.pending() {
         "Searching…".to_owned()
     } else if s.found_for.is_none() {
         "Found".to_owned()

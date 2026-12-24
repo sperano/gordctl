@@ -90,7 +90,10 @@ fn the_picker_shows_its_filter_its_items_and_its_keys() {
 fn every_screen_fits_the_smallest_terminal() {
     let mut board = app();
     board.screen = Screen::Board;
-    for a in [app(), board, on_task(&["ASK"])] {
+    let mut search = app();
+    search.open_search();
+    assert_eq!(search.screen, Screen::Search);
+    for a in [app(), board, on_task(&["ASK"]), search] {
         let shown = smallest(&a);
         assert_eq!(
             shown[0],

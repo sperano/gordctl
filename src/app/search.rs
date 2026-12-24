@@ -31,8 +31,8 @@ pub struct SearchView {
     pub found_for: Option<String>,
     /// Gordon found more tasks than the rows hold.
     pub cut: bool,
-    /// A read of the query shown is due or under way.
-    pub pending: bool,
+    /// Where the read of the query shown is.
+    pub read: Read,
     /// The selection was moved since the rows were found: Enter opens
     /// the row chosen even for a query that is a task id.
     pub moved: bool,
@@ -40,6 +40,18 @@ pub struct SearchView {
     edit: u64,
     /// The list screen Esc goes back to.
     pub back: Option<Screen>,
+}
+
+/// Where the read of the last edit is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Read {
+    /// Nothing to read: answered, failed, or a blank query.
+    #[default]
+    Idle,
+    /// Waiting for the typing to pause, or for the return to the search.
+    Due,
+    /// Sent: its timer, or a return to the search, does not send it again.
+    Sent,
 }
 
 /// The task id query names (`12`, `#12`), if it is one.
@@ -50,6 +62,11 @@ pub fn task_id(query: &str) -> Option<&str> {
 }
 
 impl SearchView {
+    /// A read of the query shown is due or under way.
+    pub fn pending(&self) -> bool {
+        self.read != Read::Idle
+    }
+
     /// The id Enter opens directly: the query's, unless a row was chosen.
     pub fn direct_id(&self) -> Option<&str> {
         task_id(&self.query).filter(|_| !self.moved)
@@ -124,14 +141,14 @@ impl App {
         let s = &mut self.search;
         s.edit = edit;
         if s.query.trim().is_empty() {
-            s.pending = false;
+            s.read = Read::Idle;
             s.found_for = None;
             s.cut = false;
             s.moved = false;
             s.rows = Rows::default();
             return vec![];
         }
-        s.pending = true;
+        s.read = Read::Due;
         vec![Effect::SearchTimer {
             edit,
             after: SEARCH_DEBOUNCE,
@@ -147,12 +164,13 @@ impl App {
         self.search_read()
     }
 
-    /// The read of the query shown, if one is due.
-    pub(crate) fn search_read(&self) -> Vec<Effect> {
-        let s = &self.search;
-        if !s.pending {
+    /// The read of the query shown, if one is due and not sent yet.
+    pub(crate) fn search_read(&mut self) -> Vec<Effect> {
+        let s = &mut self.search;
+        if s.read != Read::Due {
             return vec![];
         }
+        s.read = Read::Sent;
         vec![Effect::Search {
             query: s.query.trim().to_owned(),
             edit: s.edit,
@@ -160,16 +178,16 @@ impl App {
     }
 
     /// The answer to the read of edit, applied unless typed since (or a
-    /// new search opened).
+    /// new search opened), and only while its read is pending.
     pub(crate) fn found(
         &mut self,
         edit: u64,
         r: Result<(Vec<TaskSummary>, bool), ApiError>,
     ) -> Vec<Effect> {
-        if self.search.edit != edit {
+        if self.search.edit != edit || !self.search.pending() {
             return vec![];
         }
-        self.search.pending = false;
+        self.search.read = Read::Idle;
         let Some((tasks, cut)) = self.ok(r) else {
             return vec![];
         };
