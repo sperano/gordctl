@@ -66,7 +66,7 @@ setting to fix. `gordctl --version` prints its version.
 | screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `r` reload, `?` the screen's keys, `q` quit |
 | lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
-| task page | `a` (or `m`) reply box, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `Esc` back |
+| task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `Esc` back |
 | reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close (asks first when text is typed) |
 | confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
 | picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
@@ -86,6 +86,15 @@ on a refused token, a task gone or an event it cannot read (`r` reads
 the page again). A send that fails without an answer keeps its text and
 its idempotency key, so `Enter` retries it and Gordon decides it once;
 editing the text or changing the mode before the retry takes a new key.
+
+The thread and the description are rendered, not shown as source:
+Markdown (headings, emphasis, inline code, code blocks, lists, task
+lists, quotes, links, tables) and imported HTML (`descriptionFormat`
+`HTML`, Vikunja comments) go through one renderer, wrapped to the pane
+(code blocks are kept as written) and without their control characters.
+A link shows its text; `o` lists the page's links, bare URLs included,
+and opens the chosen one with `open` (macOS) or `xdg-open`: only `http`
+and `https` links are opened. Each entry is rendered once per width.
 
 ### The ask lane from a shell
 
@@ -146,5 +155,5 @@ spent: fix forward with the next one.
 
 - Task commands beyond messages (start, cancel, merge when green,
   relations, subtask approvals), creating a task, search.
-- Markdown is shown as its text; imported HTML is reduced to text.
+- The run pane shows an agent's Markdown as its text.
 - The run pane shows the newest followed run only.

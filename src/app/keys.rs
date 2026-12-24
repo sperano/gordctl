@@ -158,6 +158,7 @@ impl App {
             Action::Reply if !t.open_compose(new_key()) => {
                 self.tell(Level::Info, "this task takes no message");
             }
+            Action::Links => self.pick_link(),
             _ => {}
         }
         vec![]

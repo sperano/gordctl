@@ -11,6 +11,7 @@ use tokio::task::JoinHandle;
 
 use crate::api::{Client, ops};
 use crate::app::{App, Chat, Effect, Msg};
+use crate::browser;
 use crate::stream;
 use crate::ui;
 
@@ -40,8 +41,9 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, client: Client) -> 
     let color = ui::color_enabled(std::env::var_os("NO_COLOR").as_deref());
     let mut keys = EventStream::new();
     let mut refresh = refresh_clock();
+    let mut cache = ui::Cache::default();
     while !app.quit {
-        terminal.draw(|f| ui::draw(f, &app, color))?;
+        terminal.draw(|f| ui::draw(f, &app, color, &mut cache))?;
         let fx = tokio::select! {
             ev = keys.next() => match ev {
                 Some(Ok(Event::Key(k))) if k.kind == KeyEventKind::Press => app.key(k),
@@ -76,6 +78,8 @@ pub struct Executor {
     tx: mpsc::Sender<Msg>,
     /// The stream followed, aborted when another is followed.
     follow: Option<JoinHandle<()>>,
+    /// The program a link is opened with (`browser::opener`).
+    opener: &'static str,
 }
 
 impl Executor {
@@ -84,6 +88,7 @@ impl Executor {
             client,
             tx,
             follow: None,
+            opener: browser::opener(),
         }
     }
 
@@ -140,6 +145,10 @@ impl Executor {
                     ops::send_message(&c, &id, &key, &mode, &text).await,
                 )
             }),
+            Effect::OpenUrl(url) => {
+                let opener = self.opener;
+                self.answer(async move { Msg::Opened(browser::open(opener, &url).await) });
+            }
             Effect::NoticeTimer { id, after } => self.answer(async move {
                 tokio::time::sleep(after).await;
                 Msg::NoticeTimer(id)

@@ -16,7 +16,8 @@ const HEIGHT: u16 = 24;
 /// The screen app draws, one string per row, trailing blanks trimmed.
 fn screen(app: &App) -> Vec<String> {
     let mut t = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
-    t.draw(|f| draw(f, app, true)).unwrap();
+    t.draw(|f| draw(f, app, true, &mut Cache::default()))
+        .unwrap();
     let buf = t.backend().buffer();
     (0..HEIGHT)
         .map(|y| {
@@ -191,7 +192,9 @@ fn task_page_shows_header_thread_drafts_and_the_live_run() {
     assert!(has(&rows, "2026-12-23 10:05 claude (writing…)"));
     assert!(has(&rows, "Run task-151 · live"), "{rows:#?}");
     assert!(has(&rows, "▸ Bash: cargo test"));
-    assert!(rows[HEIGHT as usize - 1].starts_with("a reply · G tail · Tab pane · Esc back"));
+    assert!(
+        rows[HEIGHT as usize - 1].starts_with("a reply · o links · G tail · Tab pane · Esc back")
+    );
     a.task.as_mut().unwrap().thread_scroll = 100;
     let rows = screen(&a);
     assert!(has(&rows, "│Description"), "scrolled to the top: {rows:#?}");

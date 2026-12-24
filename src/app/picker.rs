@@ -10,6 +10,8 @@ pub enum Pick {
     /// The board's project: item 0 is every project, item i+1 the
     /// project projects[i].
     Project,
+    /// A link of the task page to open: item i is urls[i].
+    Link(Vec<String>),
 }
 
 /// The picker's state.

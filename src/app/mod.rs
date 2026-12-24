@@ -5,6 +5,7 @@
 pub mod dialog;
 pub mod keymap;
 pub mod keys;
+pub mod links;
 pub mod notice;
 pub mod picker;
 pub mod rows;
@@ -70,6 +71,8 @@ pub enum Msg {
     Refresh,
     /// The timer of the notice of that id fired.
     NoticeTimer(u64),
+    /// The browser opened a link, or why it did not.
+    Opened(Result<(), String>),
 }
 
 /// Work for the runtime.
@@ -103,6 +106,9 @@ pub enum Effect {
         mode: String,
         text: String,
     },
+    /// Open an `http` or `https` URL in the browser, answering
+    /// `Msg::Opened`.
+    OpenUrl(String),
     /// Answer `Msg::NoticeTimer(id)` once after has passed.
     NoticeTimer {
         id: u64,
@@ -264,6 +270,12 @@ impl App {
             Msg::Refresh => self.refresh(),
             Msg::NoticeTimer(id) => {
                 self.notices.timer(id);
+                vec![]
+            }
+            Msg::Opened(r) => {
+                if let Err(e) = r {
+                    self.tell(Level::Error, format!("not opened: {e}"));
+                }
                 vec![]
             }
         }

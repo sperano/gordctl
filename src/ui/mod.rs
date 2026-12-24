@@ -1,6 +1,7 @@
 //! Draws the app: a tab bar, the screen, a status line of the notice
 //! and the keys, and any dialog or help over them.
 
+mod cache;
 mod help;
 mod lists;
 mod overlay;
@@ -18,6 +19,7 @@ use ratatui::widgets::{Paragraph, Wrap};
 
 use crate::app::notice::Level;
 use crate::app::{App, Modal, Screen, keymap};
+pub use cache::Cache;
 
 /// The smallest terminal the screens are laid out for.
 pub const MIN_WIDTH: u16 = 80;
@@ -29,14 +31,15 @@ pub fn color_enabled(no_color: Option<&OsStr>) -> bool {
     no_color.is_none_or(OsStr::is_empty)
 }
 
-/// Draws app on frame, in colour unless color is false; a terminal
-/// smaller than `MIN_WIDTH` by `MIN_HEIGHT` gets a message instead.
-pub fn draw(frame: &mut Frame, app: &App, color: bool) {
+/// Draws app on frame, in colour unless color is false, the task
+/// thread's bodies kept in cache between frames; a terminal smaller than
+/// `MIN_WIDTH` by `MIN_HEIGHT` gets a message instead.
+pub fn draw(frame: &mut Frame, app: &App, color: bool, cache: &mut Cache) {
     let area = frame.area();
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         too_small(frame, area);
     } else {
-        draw_app(frame, app);
+        draw_app(frame, app, cache);
     }
     if !color {
         strip_colors(frame.buffer_mut());
@@ -58,7 +61,7 @@ fn strip_colors(buf: &mut Buffer) {
     }
 }
 
-fn draw_app(frame: &mut Frame, app: &App) {
+fn draw_app(frame: &mut Frame, app: &App, cache: &mut Cache) {
     let [top, main, bottom] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(1),
@@ -70,7 +73,7 @@ fn draw_app(frame: &mut Frame, app: &App) {
         Screen::Inbox => lists::rows(frame, main, "Inbox", &app.inbox),
         Screen::Board => lists::board(frame, main, &app.board),
         Screen::Chats => lists::chats(frame, main, &app.chats),
-        Screen::Task => task::draw(frame, main, app.task.as_ref()),
+        Screen::Task => task::draw(frame, main, app.task.as_ref(), cache),
     }
     frame.render_widget(status(app, bottom), bottom);
     match &app.modal {

@@ -159,6 +159,7 @@ impl App {
         self.modal = None;
         match pick {
             Pick::Project => self.show_project((first > 0).then_some(item)),
+            Pick::Link(urls) => self.open_link(&urls[first]),
         }
     }
 }
