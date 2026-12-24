@@ -213,10 +213,7 @@ impl Executor {
             Effect::OpenUrl(url) => {
                 let program = self.opener.clone();
                 self.answer(async move {
-                    let u = url.clone();
-                    let r = tokio::task::spawn_blocking(move || desktop::open(&program, &u))
-                        .await
-                        .unwrap_or_else(|e| Err(e.to_string()));
+                    let r = desktop::open(&program, &url, desktop::OPEN_DEADLINE).await;
                     Msg::Opened(url, r)
                 });
             }
