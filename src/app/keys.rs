@@ -67,6 +67,9 @@ impl App {
     }
 
     fn list_key(&mut self, action: Action, board: bool) -> Vec<Effect> {
+        if board && let Some(fx) = self.board_key(action) {
+            return fx;
+        }
         let rows = if board {
             &mut self.board.rows
         } else {
@@ -84,36 +87,9 @@ impl App {
                     return self.open_task(id);
                 }
             }
-            Action::NextProject => return self.switch_project(1),
-            Action::PrevProject => return self.switch_project(-1),
-            Action::PickProject => self.pick_project(),
             _ => {}
         }
         vec![]
-    }
-
-    /// Shows the next (or previous) project's board; "every project"
-    /// comes before the first.
-    fn switch_project(&mut self, delta: isize) -> Vec<Effect> {
-        let b = &self.board;
-        let n = b.projects.len() + 1;
-        let at = b
-            .project
-            .as_ref()
-            .and_then(|p| b.projects.iter().position(|x| x == p))
-            .map_or(0, |i| i + 1);
-        let to = (at.cast_signed() + delta)
-            .rem_euclid(n.cast_signed())
-            .cast_unsigned();
-        let project = to.checked_sub(1).map(|i| b.projects[i].clone());
-        self.show_project(project)
-    }
-
-    /// Shows project's board (None: every project's).
-    pub(crate) fn show_project(&mut self, project: Option<String>) -> Vec<Effect> {
-        self.board.project = project;
-        self.board.rows = super::rows::Rows::default();
-        vec![self.load_board()]
     }
 
     fn chats_key(&mut self, action: Action) -> Vec<Effect> {
@@ -242,7 +218,7 @@ pub(crate) fn types_text(m: KeyModifiers) -> bool {
     chord.is_empty() || chord == KeyModifiers::CONTROL | KeyModifiers::ALT
 }
 
-fn page() -> isize {
+pub(crate) fn page() -> isize {
     PAGE_LINES.cast_signed()
 }
 

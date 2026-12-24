@@ -37,8 +37,8 @@ fn answers_fill_the_lists_and_errors_are_told() {
         Some("1"),
         "an error keeps what was read"
     );
-    a.update(Msg::Projects(Ok(vec!["gordon".into()])));
-    assert_eq!(a.board.projects, vec!["gordon"]);
+    a.update(Msg::Projects(Ok(crate::fixtures::projects(&["gordon"]))));
+    assert_eq!(a.board.projects, crate::fixtures::projects(&["gordon"]));
     a.chats.selected = 5;
     a.update(Msg::ChatProjects(Ok(vec!["gordon".into()])));
     assert_eq!((a.chats.projects.len(), a.chats.selected), (1, 1));

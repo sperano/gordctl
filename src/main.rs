@@ -12,6 +12,7 @@ mod check;
 mod config;
 mod runevent;
 mod runtime;
+mod state;
 mod stream;
 mod text;
 mod ui;
@@ -135,6 +136,13 @@ async fn checked_client(conn: &Conn) -> Result<Client, String> {
     Ok(c)
 }
 
+/// Where the board's project is remembered between runs.
+fn project_file() -> Option<PathBuf> {
+    let xdg = std::env::var("XDG_STATE_HOME").ok();
+    let home = std::env::var("HOME").ok();
+    state::state_dir(xdg.as_deref(), home.as_deref()).map(|d| d.join(state::PROJECT_FILE))
+}
+
 fn target(task: Option<String>, project: Option<String>, global: bool) -> Target {
     match (task, project) {
         (Some(t), _) => Target::Task(t),
@@ -173,7 +181,9 @@ async fn main() -> ExitCode {
         }
     };
     let result = match cli.command {
-        None => runtime::run(c).await.map_err(|e| e.to_string()),
+        None => runtime::run(c, project_file())
+            .await
+            .map_err(|e| e.to_string()),
         Some(Command::Ask {
             task,
             project,

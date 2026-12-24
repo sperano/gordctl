@@ -1,4 +1,4 @@
-//! The list screens: the inbox, the board, the chats.
+//! The list screens: the inbox, the board (as one list), the chats.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -6,8 +6,8 @@ use ratatui::style::{Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, List, ListItem, ListState};
 
+use crate::app::Chats;
 use crate::app::rows::{Row, Rows, status_label};
-use crate::app::{BoardView, Chats};
 
 /// Draws rows under title, the selection kept in view.
 pub fn rows(frame: &mut Frame, area: Rect, title: &str, rows: &Rows) {
@@ -31,7 +31,7 @@ fn item(row: &Row) -> ListItem<'static> {
         }
         Row::Task(t) => {
             let agent = t.agent.as_deref().unwrap_or("-");
-            ListItem::new(Line::from(vec![
+            let mut spans = vec![
                 Span::from(format!("  #{:<6}", t.id)).dim(),
                 Span::from(format!("{:<14} ", truncate(&t.project, 14))).blue(),
                 Span::from(t.title.clone()),
@@ -41,22 +41,15 @@ fn item(row: &Row) -> ListItem<'static> {
                     t.mode.to_ascii_lowercase()
                 ))
                 .dim(),
-            ]))
+            ];
+            spans.extend(super::board::row_extras(t));
+            ListItem::new(Line::from(spans))
         }
     }
 }
 
 fn truncate(s: &str, n: usize) -> String {
     crate::text::clip_to(s, n)
-}
-
-/// Draws the board of its project.
-pub fn board(frame: &mut Frame, area: Rect, b: &BoardView) {
-    let title = match &b.project {
-        Some(p) => format!("Board · {p}"),
-        None => "Board · every project".to_string(),
-    };
-    rows(frame, area, &title, &b.rows);
 }
 
 /// Draws the chats: the global chat, then each project's.

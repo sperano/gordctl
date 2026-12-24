@@ -81,22 +81,31 @@ fn enter_opens_the_selected_task() {
 fn brackets_cycle_the_boards_project_through_every_project() {
     let mut a = app();
     press(&mut a, KeyCode::Char('2'));
-    a.board.projects = vec!["gordon".into(), "puckdb".into()];
+    a.board.projects = crate::fixtures::projects(&["gordon", "puckdb"]);
     assert_eq!(
         press(&mut a, KeyCode::Char(']')),
-        vec![Effect::LoadBoard(Some("gordon".into()), 3)]
+        vec![
+            Effect::LoadBoard(Some("gordon".into()), 3),
+            Effect::SaveProject(Some("gordon".into()))
+        ]
     );
     assert_eq!(
         press(&mut a, KeyCode::Char(']')),
-        vec![Effect::LoadBoard(Some("puckdb".into()), 4)]
+        vec![
+            Effect::LoadBoard(Some("puckdb".into()), 4),
+            Effect::SaveProject(Some("puckdb".into()))
+        ]
     );
     assert_eq!(
         press(&mut a, KeyCode::Char(']')),
-        vec![Effect::LoadBoard(None, 5)]
+        vec![Effect::LoadBoard(None, 5), Effect::SaveProject(None)]
     );
     assert_eq!(
         press(&mut a, KeyCode::Char('[')),
-        vec![Effect::LoadBoard(Some("puckdb".into()), 6)]
+        vec![
+            Effect::LoadBoard(Some("puckdb".into()), 6),
+            Effect::SaveProject(Some("puckdb".into()))
+        ]
     );
     assert!(
         press(&mut app(), KeyCode::Char(']')).is_empty(),
