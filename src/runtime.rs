@@ -9,7 +9,7 @@ use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::api::{Client, ops};
+use crate::api::{Client, commands, ops};
 use crate::app::{App, Chat, Effect, Msg};
 use crate::browser;
 use crate::stream;
@@ -149,10 +149,29 @@ impl Executor {
                 let opener = self.opener;
                 self.answer(async move { Msg::Opened(browser::open(opener, &url).await) });
             }
+            Effect::LoadCommandTask { id, request } => self.answer(async move {
+                Msg::CommandTask(request, commands::command_task(&c, &id).await)
+            }),
+            Effect::Command { id, key, command } => self.answer(async move {
+                let r = commands::send(&c, &id, &key, &command).await;
+                Msg::CommandSent(key, r)
+            }),
+            Effect::PollOutcome { id, key, after } => self.answer(async move {
+                tokio::time::sleep(after).await;
+                let r = commands::outcome(&c, &id, &key).await;
+                Msg::Outcome(key, r)
+            }),
             Effect::NoticeTimer { id, after } => self.answer(async move {
                 tokio::time::sleep(after).await;
                 Msg::NoticeTimer(id)
             }),
+            Effect::SearchTimer { edit, after } => self.answer(async move {
+                tokio::time::sleep(after).await;
+                Msg::SearchTimer(edit)
+            }),
+            Effect::Search { query, edit } => {
+                self.answer(async move { Msg::Search(edit, ops::search_tasks(&c, &query).await) });
+            }
         }
     }
 
