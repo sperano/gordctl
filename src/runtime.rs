@@ -13,6 +13,7 @@ use tokio::task::JoinHandle;
 
 use crate::api::{Client, commands, ops};
 use crate::app::{App, Chat, Effect, Msg};
+use crate::browser;
 use crate::config::WebUrl;
 use crate::ui;
 use crate::{desktop, state, stream};
@@ -57,8 +58,9 @@ async fn event_loop(
     let color = ui::color_enabled(std::env::var_os("NO_COLOR").as_deref());
     let mut keys = EventStream::new();
     let mut refresh = refresh_clock();
+    let mut cache = ui::Cache::default();
     while !app.quit {
-        terminal.draw(|f| ui::draw(f, &app, color))?;
+        terminal.draw(|f| ui::draw(f, &app, color, &mut cache))?;
         let fx = tokio::select! {
             ev = keys.next() => match ev {
                 Some(Ok(Event::Key(k))) if k.kind == KeyEventKind::Press => app.key(k),
@@ -101,8 +103,8 @@ pub struct Executor {
     project_file: Option<PathBuf>,
     /// The stream followed, aborted when another is followed.
     follow: Option<JoinHandle<()>>,
-    /// The program opening URLs in the browser.
-    opener: String,
+    /// The program a link is opened with (`browser::opener`).
+    opener: &'static str,
     /// The number of the last save started.
     saves: u64,
     /// The number of the last save written: one finishing after a newer
@@ -117,18 +119,10 @@ impl Executor {
             tx,
             project_file,
             follow: None,
-            opener: desktop::OPENER.into(),
+            opener: browser::opener(),
             saves: 0,
             saved: Arc::default(),
         }
-    }
-
-    /// The executor opening URLs with program instead of the desktop's
-    /// opener.
-    #[cfg(test)]
-    pub fn with_opener(mut self, program: &str) -> Self {
-        program.clone_into(&mut self.opener);
-        self
     }
 
     /// Starts every effect of fx.
@@ -146,16 +140,7 @@ impl Executor {
                 id,
                 cursor,
                 generation,
-            } => {
-                self.stop_follow();
-                self.follow = Some(tokio::spawn(follow(
-                    c,
-                    id,
-                    cursor,
-                    generation,
-                    self.tx.clone(),
-                )));
-            }
+            } => self.start_follow(c, id, cursor, generation),
             Effect::LoadInbox(n) => self.answer(async move { Msg::Inbox(n, ops::inbox(&c).await) }),
             Effect::LoadBoard(p, n) => {
                 self.answer(async move { Msg::Board(n, ops::board(&c, p.as_deref()).await) });
@@ -173,15 +158,30 @@ impl Executor {
             Effect::OpenChat(chat, n) => {
                 self.answer(async move { Msg::ChatOpened(n, open_chat(&c, &chat).await) });
             }
-            Effect::LoadTask { id, generation } => {
+            Effect::LoadTask { id, generation } => self.load_task(c, id, generation),
+            Effect::LoadRuns {
+                id,
+                generation,
+                request,
+            } => {
                 self.answer(async move {
-                    let r = ops::task(&c, &id).await;
-                    Msg::Task(
-                        generation,
-                        r.map(|t| t.map(|(t, more)| (Box::new(t), more))),
-                    )
+                    Msg::Runs(generation, request, ops::task_runs(&c, &id).await)
                 });
             }
+            Effect::LoadRunEvents {
+                generation,
+                uid,
+                after,
+                request,
+            } => self.answer(async move {
+                let result = ops::run_events(&c, &uid, after).await;
+                Msg::RunEvents {
+                    generation,
+                    uid,
+                    request,
+                    result,
+                }
+            }),
             Effect::Send {
                 generation,
                 id,
@@ -194,6 +194,7 @@ impl Executor {
                     ops::send_message(&c, &id, &key, &mode, &text).await,
                 )
             }),
+            Effect::OpenUrl(url) => self.open_url(url),
             Effect::LoadCommandTask { id, request } => self.answer(async move {
                 Msg::CommandTask(request, commands::command_task(&c, &id).await)
             }),
@@ -210,20 +211,7 @@ impl Executor {
                 tokio::time::sleep(after).await;
                 Msg::NoticeTimer(id)
             }),
-            Effect::OpenUrl(url) => {
-                let program = self.opener.clone();
-                self.answer(async move {
-                    let r = desktop::open(&program, &url, desktop::OPEN_DEADLINE).await;
-                    Msg::Opened(url, r)
-                });
-            }
-            // The terminal is ours: nothing else writes to it meanwhile.
-            Effect::Copy(text) => {
-                if let Err(e) = desktop::copy(&mut io::stdout(), &text) {
-                    let e = e.to_string();
-                    self.answer(async move { Msg::CopyFailed(e) });
-                }
-            }
+            Effect::Copy(text) => self.copy(&text),
             Effect::SearchTimer { edit, after } => self.answer(async move {
                 tokio::time::sleep(after).await;
                 Msg::SearchTimer(edit)
@@ -231,6 +219,49 @@ impl Executor {
             Effect::Search { query, edit } => {
                 self.answer(async move { Msg::Search(edit, ops::search_tasks(&c, &query).await) });
             }
+        }
+    }
+
+    /// Follows task id's stream after cursor, the one followed before
+    /// stopped.
+    fn start_follow(&mut self, c: Client, id: String, cursor: Option<String>, generation: u64) {
+        self.stop_follow();
+        self.follow = Some(tokio::spawn(follow(
+            c,
+            id,
+            cursor,
+            generation,
+            self.tx.clone(),
+        )));
+    }
+
+    /// Reads task id for the page of generation, its answer boxed.
+    fn load_task(&mut self, c: Client, id: String, generation: u64) {
+        self.answer(async move {
+            let r = ops::task(&c, &id).await;
+            Msg::Task(
+                generation,
+                r.map(|t| t.map(|(t, more)| (Box::new(t), more))),
+            )
+        });
+    }
+
+    /// Opens url in the browser off the event loop, answering how the
+    /// opener did.
+    fn open_url(&mut self, url: String) {
+        let opener = self.opener;
+        self.answer(async move {
+            let r = browser::open(opener, &url).await;
+            Msg::Opened(url, r)
+        });
+    }
+
+    /// Puts text on the terminal's clipboard, answering only a failure.
+    /// The terminal is ours: nothing else writes to it meanwhile.
+    fn copy(&mut self, text: &str) {
+        if let Err(e) = desktop::copy(&mut io::stdout(), text) {
+            let e = e.to_string();
+            self.answer(async move { Msg::CopyFailed(e) });
         }
     }
 

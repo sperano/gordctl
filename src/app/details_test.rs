@@ -67,7 +67,7 @@ fn links_list_the_pull_requests_then_the_relations_by_kind() {
     let r = &mut a.task.as_mut().unwrap().task.as_mut().unwrap().relations;
     r.blocked_by = vec![summary("20", "Blocker")];
     r.blocking = vec![summary("30", "Blocked")];
-    let links = page(&a).links();
+    let links = page(&a).detail_links();
     let task = |id: &str| Link::Task(id.into());
     assert_eq!(
         links,
@@ -83,7 +83,10 @@ fn links_list_the_pull_requests_then_the_relations_by_kind() {
         ]
     );
     assert_eq!(page(&a).link_count(), 8);
-    assert!(TaskView::new("1".into(), 1).links().is_empty(), "not read");
+    assert!(
+        TaskView::new("1".into(), 1).detail_links().is_empty(),
+        "not read"
+    );
     assert_eq!(TaskView::new("1".into(), 1).link_count(), 0);
 }
 
@@ -233,12 +236,12 @@ fn p_without_a_pull_request_says_so() {
 }
 
 #[test]
-fn o_and_y_open_and_copy_the_tasks_web_page() {
+fn w_and_y_open_and_copy_the_tasks_web_page() {
     let mut a = related_page();
     a.web = Some(WebUrl::parse(WEB).unwrap());
     let link = format!("{WEB}/tasks/151");
     assert_eq!(
-        press(&mut a, KeyCode::Char('o')),
+        press(&mut a, KeyCode::Char('w')),
         vec![Effect::OpenUrl(link.clone())]
     );
     let mut a = related_page();
@@ -251,8 +254,8 @@ fn o_and_y_open_and_copy_the_tasks_web_page() {
 }
 
 #[test]
-fn o_and_y_without_a_web_url_name_the_setting() {
-    for key in ['o', 'y'] {
+fn w_and_y_without_a_web_url_name_the_setting() {
+    for key in ['w', 'y'] {
         let mut a = related_page();
         assert_eq!(press(&mut a, KeyCode::Char(key)), vec![], "{key}");
         assert_eq!(told(&a), Some((Level::Error, NO_WEB_URL.into())), "{key}");

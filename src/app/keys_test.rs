@@ -139,7 +139,6 @@ fn task_keys_scroll_the_focused_pane_and_esc_goes_back() {
     const THREAD_MAX: usize = 3 * PAGE_LINES;
     let mut a = on_task(&["ASK"]);
     a.task.as_ref().unwrap().thread_max.set(THREAD_MAX);
-    a.task.as_ref().unwrap().run_max.set(THREAD_MAX);
     press(&mut a, KeyCode::Char('k'));
     press(&mut a, KeyCode::PageUp);
     assert_eq!(a.task.as_ref().unwrap().thread_scroll, 1 + PAGE_LINES);
@@ -155,26 +154,45 @@ fn task_keys_scroll_the_focused_pane_and_esc_goes_back() {
     );
     press(&mut a, KeyCode::Tab);
     assert_eq!(a.task.as_ref().unwrap().focus, Focus::Thread);
-    a.task
-        .as_mut()
-        .unwrap()
-        .apply(crate::stream::Event::Run(crate::api::model::RunStream {
-            task_uid: "u".into(),
-            run_name: "r".into(),
-            events: 0,
-            ended: String::new(),
-        }));
+    live_run(&mut a, 30);
     press(&mut a, KeyCode::Tab);
     press(&mut a, KeyCode::Up);
     let t = a.task.as_ref().unwrap();
-    assert_eq!((t.focus, t.run_scroll, t.thread_scroll), (Focus::Run, 1, 0));
+    let o = t.output.as_ref().unwrap();
+    assert_eq!((t.focus, o.follow, t.thread_scroll), (Focus::Run, false, 0));
+    assert_eq!(
+        o.top.map(|a| a.pos),
+        Some(25),
+        "one row above the last five"
+    );
     press(&mut a, KeyCode::Char('G'));
-    assert_eq!(a.task.as_ref().unwrap().run_scroll, 0);
+    assert!(a.task.as_ref().unwrap().output.as_ref().unwrap().follow);
     assert_eq!(
         press(&mut a, KeyCode::Esc),
         vec![Effect::StopFollow, Effect::LoadInbox(2)]
     );
     assert_eq!(a.screen, Screen::Inbox);
+}
+
+/// a's page with a live run whose stream sent n one-row events
+/// (positions 1 to n), drawn five rows high.
+fn live_run(a: &mut App, n: u64) {
+    let t = a.task.as_mut().unwrap();
+    t.apply(crate::stream::Event::Run(crate::fixtures::stream(
+        "u", "r", "",
+    )));
+    for pos in 1..=n {
+        t.apply(crate::stream::Event::RunEvent(
+            crate::api::model::RunEventData {
+                task_uid: "u".into(),
+                pos: pos.to_string(),
+                event: crate::fixtures::raw_event("x"),
+            },
+        ));
+    }
+    let o = t.output.as_ref().unwrap();
+    o.width.set(40);
+    o.height.set(5);
 }
 
 /// Scrolling stops at the top of the pane as last drawn, so the first
@@ -199,31 +217,25 @@ fn scrolling_past_the_top_stops_there() {
     );
 }
 
-/// The run pane stops at its own top as last drawn, not the thread's.
+/// The run pane stops at its own top, not the thread's.
 #[test]
 fn scrolling_the_run_pane_past_its_top_stops_there() {
-    const RUN_MAX: usize = 2;
     const THREAD_MAX: usize = 10 * PAGE_LINES;
     let mut a = on_task(&["ASK"]);
-    let t = a.task.as_mut().unwrap();
-    t.thread_max.set(THREAD_MAX);
-    t.run_max.set(RUN_MAX);
-    t.apply(crate::stream::Event::Run(crate::api::model::RunStream {
-        task_uid: "u".into(),
-        run_name: "r".into(),
-        events: 0,
-        ended: String::new(),
-    }));
+    a.task.as_ref().unwrap().thread_max.set(THREAD_MAX);
+    live_run(&mut a, 8);
     press(&mut a, KeyCode::Tab);
     press(&mut a, KeyCode::PageUp);
     press(&mut a, KeyCode::Up);
     let t = a.task.as_ref().unwrap();
+    let o = t.output.as_ref().unwrap();
     assert_eq!(
-        (t.focus, t.run_scroll, t.thread_scroll),
-        (Focus::Run, RUN_MAX, 0)
+        (t.focus, o.top.map(|a| a.pos), t.thread_scroll),
+        (Focus::Run, Some(1), 0)
     );
     press(&mut a, KeyCode::Down);
-    assert_eq!(a.task.as_ref().unwrap().run_scroll, RUN_MAX - 1);
+    let o = a.task.as_ref().unwrap().output.as_ref().unwrap();
+    assert_eq!(o.top.map(|a| a.pos), Some(2));
 }
 
 #[test]

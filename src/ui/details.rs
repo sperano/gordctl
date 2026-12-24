@@ -26,7 +26,7 @@ const SECONDS_PER_MINUTE: u64 = 60;
 const SECONDS_PER_HOUR: u64 = 3600;
 
 /// The pane's lines at width, and the line of each selectable item
-/// (`TaskView::links`' order).
+/// (`TaskView::detail_links`' order).
 pub fn lines(t: &TaskView, width: usize) -> (Vec<Line<'static>>, Vec<usize>) {
     let Some(task) = &t.task else {
         return (vec![], vec![]);
@@ -201,7 +201,7 @@ pub fn run_outcome(r: &Run) -> String {
             None => r.state.clone(),
         };
     };
-    match end.duration_seconds {
+    match end.duration_seconds.and_then(|s| u64::try_from(s).ok()) {
         Some(s) => format!("{} · {}", end.phase, duration(s)),
         None => end.phase.clone(),
     }

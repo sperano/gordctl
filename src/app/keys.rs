@@ -15,6 +15,7 @@ impl App {
     /// Applies a key press.
     pub fn key(&mut self, k: KeyEvent) -> Vec<Effect> {
         let mut fx = self.dispatch(k);
+        fx.extend(self.run_reads());
         fx.extend(self.notice_timers());
         fx
     }
@@ -34,6 +35,9 @@ impl App {
         }
         if self.composing() {
             return self.compose_key(action, k);
+        }
+        if self.searching() {
+            return self.run_search_key(action, k);
         }
         if self.screen == Screen::Search {
             return self.search_key(action, k);
@@ -63,7 +67,12 @@ impl App {
             Action::Inbox => self.show(Screen::Inbox),
             Action::Board => self.show(Screen::Board),
             Action::Chats => self.show(Screen::Chats),
-            Action::Reload => self.reads(self.screen),
+            Action::Reload => {
+                if let Some(o) = self.task.as_mut().and_then(|t| t.output.as_mut()) {
+                    o.retry();
+                }
+                self.reads(self.screen)
+            }
             Action::Search => self.open_search(),
             Action::Help => {
                 self.open_help();
@@ -122,13 +131,22 @@ impl App {
 
     fn task_key(&mut self, action: Action) -> Vec<Effect> {
         match action {
-            Action::Back => return self.back_from_task(),
+            Action::Back => {
+                if let Some(t) = self.task.as_mut().filter(|t| t.expanded) {
+                    t.expanded = false;
+                    return vec![];
+                }
+                return self.back_from_task();
+            }
             Action::Open => return self.open_selected(),
             Action::OpenPr => return self.open_pull_request(),
             Action::OpenWeb => return self.open_web_page(),
             Action::CopyLink => return self.copy_link(),
             Action::Commands => return self.open_commands(),
             _ => {}
+        }
+        if let Some(fx) = self.run_key(action) {
+            return fx;
         }
         let new_key = self.new_key;
         let Some(t) = self.task.as_mut() else {
@@ -140,11 +158,12 @@ impl App {
             Action::PageUp => t.scroll_by(page()),
             Action::PageDown => t.scroll_by(-page()),
             Action::Last => t.scroll_to_tail(),
-            Action::Pane => t.next_focus(),
-            Action::Details => t.toggle_details(),
+            Action::Pane if !t.expanded => t.next_focus(),
+            Action::Details if !t.expanded => t.toggle_details(),
             Action::Reply if !t.open_compose(new_key()) => {
                 self.tell(Level::Info, "this task takes no message");
             }
+            Action::Links => self.pick_link(),
             _ => {}
         }
         vec![]

@@ -30,7 +30,7 @@ pub fn relation_groups(r: &Relations) -> [(&'static str, &[TaskSummary]); 5] {
 impl TaskView {
     /// The pane's selectable items: the pull requests, then the related
     /// tasks by kind in `relation_groups` order.
-    pub fn links(&self) -> Vec<Link> {
+    pub fn detail_links(&self) -> Vec<Link> {
         let Some(t) = &self.task else {
             return vec![];
         };
@@ -58,7 +58,7 @@ impl TaskView {
 
     /// The selected item, when there is any.
     pub fn selected_link(&self) -> Option<Link> {
-        self.links().into_iter().nth(self.details_selected)
+        self.detail_links().into_iter().nth(self.details_selected)
     }
 
     /// Moves the selection by delta items, stopping at either end.
@@ -79,7 +79,7 @@ impl TaskView {
     /// followed, the details.
     pub fn next_focus(&mut self) {
         self.focus = match self.focus {
-            Focus::Thread if !self.runs.is_empty() => Focus::Run,
+            Focus::Thread if self.has_runs() => Focus::Run,
             Focus::Thread | Focus::Run => Focus::Details,
             Focus::Details => Focus::Thread,
         };
@@ -108,7 +108,7 @@ impl App {
                 self.visited.push(here);
                 self.open_page(id)
             }
-            Some(Link::PullRequest(url)) => self.browse(url),
+            Some(Link::PullRequest(url)) => self.open_link(&url),
             None => vec![],
         }
     }
@@ -137,7 +137,7 @@ impl App {
                 .map(|p| p.url.clone()),
         };
         match url {
-            Some(url) => self.browse(url),
+            Some(url) => self.open_link(&url),
             None if t.task.is_some() => {
                 self.tell(Level::Info, "this task has no pull request");
                 vec![]
@@ -148,7 +148,7 @@ impl App {
 
     /// Opens the task's web page in the browser.
     pub(crate) fn open_web_page(&mut self) -> Vec<Effect> {
-        self.task_link().map_or(vec![], |url| self.browse(url))
+        self.task_link().map_or(vec![], |url| self.open_link(&url))
     }
 
     /// Copies the link of the task's web page.
@@ -169,11 +169,6 @@ impl App {
             return None;
         };
         Some(web.task_page(&id))
-    }
-
-    fn browse(&mut self, url: String) -> Vec<Effect> {
-        self.tell(Level::Info, format!("opening {url}"));
-        vec![Effect::OpenUrl(url)]
     }
 
     /// The answer of the browser opening url.

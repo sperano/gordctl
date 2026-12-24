@@ -8,9 +8,11 @@
 mod api;
 mod app;
 mod ask;
+mod browser;
 mod check;
 mod config;
 mod desktop;
+mod markup;
 mod runevent;
 mod runtime;
 mod state;

@@ -18,6 +18,7 @@ fn run(name: &str, state: &str, phase: Option<&str>, end: Option<RunEnd>) -> Run
     Run {
         name: name.into(),
         family: "task".into(),
+        agent: None,
         state: state.into(),
         phase: phase.map(str::to_owned),
         created_at: "2026-12-23T10:00:00Z".into(),
@@ -25,11 +26,14 @@ fn run(name: &str, state: &str, phase: Option<&str>, end: Option<RunEnd>) -> Run
     }
 }
 
-fn end(phase: &str, message: Option<&str>, seconds: Option<u64>) -> RunEnd {
+fn end(phase: &str, message: Option<&str>, seconds: Option<i64>) -> RunEnd {
     RunEnd {
         phase: phase.into(),
         message: message.map(str::to_owned),
         duration_seconds: seconds,
+        head_sha: None,
+        exit_code: None,
+        reason: None,
     }
 }
 
@@ -311,7 +315,8 @@ fn the_window_keeps_the_selection_in_view() {
 /// The screen app draws at width, one string per row.
 fn screen(app: &App, width: u16) -> Vec<String> {
     let mut t = Terminal::new(TestBackend::new(width, HEIGHT)).unwrap();
-    t.draw(|f| crate::ui::draw(f, app, true)).unwrap();
+    t.draw(|f| crate::ui::draw(f, app, true, &mut crate::ui::Cache::default()))
+        .unwrap();
     let buf = t.backend().buffer();
     (0..HEIGHT)
         .map(|y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>())

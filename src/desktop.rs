@@ -1,51 +1,8 @@
-//! What the client asks of the desktop: the browser opening a page, and
+//! What the client asks of the desktop besides the browser (`browser`):
 //! the clipboard taking a link (an OSC 52 sequence, which terminals and
 //! tmux pass on, over ssh too).
 
 use std::io::{self, Write};
-use std::process::Stdio;
-use std::time::Duration;
-
-use tokio::process::Command;
-
-/// The program that opens a URL in the default browser.
-pub const OPENER: &str = if cfg!(target_os = "macos") {
-    "open"
-} else {
-    "xdg-open"
-};
-
-/// How long the opener may take to answer before it is killed: `open`
-/// and `xdg-open` hand the page to the browser and exit at once.
-pub const OPEN_DEADLINE: Duration = Duration::from_secs(10);
-
-/// Opens url with program, waiting for it to answer for at most
-/// deadline, then killing it. Only an http(s) URL is opened: what Gordon
-/// sends never reaches the opener as an option or a file.
-pub async fn open(program: &str, url: &str, deadline: Duration) -> Result<(), String> {
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err("not an http(s) URL".into());
-    }
-    let mut child = Command::new(program)
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| format!("{program}: {e}"))?;
-    let Ok(status) = tokio::time::timeout(deadline, child.wait()).await else {
-        // Reaps it too; kill_on_drop stays the fallback if this fails.
-        let _ = child.kill().await;
-        return Err(format!("{program} did not answer within {deadline:?}"));
-    };
-    let status = status.map_err(|e| format!("{program}: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("{program} exited with {status}"))
-    }
-}
 
 /// The OSC 52 sequence setting the clipboard to text.
 pub fn osc52(text: &str) -> String {

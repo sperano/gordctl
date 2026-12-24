@@ -1,12 +1,18 @@
 //! One line per Lucarne event (`lucarne.transcript/v1`, Gordon's
-//! internal/podlog contract): what the live run pane shows.
+//! internal/podlog contract): what the run pane shows, with the full
+//! text of a tool call or result for when it is unfolded.
 
 use std::fmt::Write;
 
 use serde_json::Value;
 
-/// The longest text kept of one event: a pane line, not the whole output.
+/// The longest text kept of a tool's or another event's line: a pane
+/// line, not the whole output. A message's line is bounded by
+/// `MAX_DETAIL_CHARS` instead.
 pub const MAX_LINE_CHARS: usize = 400;
+/// The longest message, or unfolded tool input or output, kept of one
+/// event: the run pane holds a bounded number of events, each bounded.
+pub const MAX_DETAIL_CHARS: usize = 8192;
 
 /// The fields of a tool call's structured `input`, in the order the line
 /// prefers them, that say what the call works on.
@@ -25,11 +31,15 @@ pub enum Kind {
     Other,
 }
 
-/// One drawn line of a run.
+/// One event of a run as the pane shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     pub kind: Kind,
     pub text: String,
+    /// A tool call's input, a result's output or an edit's diff in full
+    /// (up to `MAX_DETAIL_CHARS`), shown when tools are unfolded; None
+    /// when the line says it all.
+    pub detail: Option<String>,
 }
 
 /// The line of event, None for an event the pane leaves out (a tool's
@@ -38,10 +48,15 @@ pub struct Line {
 pub fn line(event: &Value) -> Option<Line> {
     let kind = event.get("kind")?.as_str()?;
     let (k, text) = match kind {
-        "message" => message(event.get("message")?)?,
-        "tool_call" => (Kind::Tool, tool_call(event.get("toolCall")?)),
-        "tool_result" => tool_result(event.get("toolResult")?),
-        "edit" => (Kind::Tool, edit(event.get("edit")?)),
+        "message" => {
+            let (k, text) = message(event.get("message")?)?;
+            return Some(Line {
+                kind: k,
+                text: crate::text::clip_to(&crate::text::printable(&text), MAX_DETAIL_CHARS),
+                detail: None,
+            });
+        }
+        "tool_call" | "tool_result" | "edit" => return tool_line(kind, event),
         "error" => (
             Kind::Failure,
             format!("error: {}", str_of(event.get("error")?, "message")),
@@ -55,8 +70,49 @@ pub fn line(event: &Value) -> Option<Line> {
     };
     Some(Line {
         kind: k,
-        text: clip(&text),
+        text: clip(&crate::text::printable(&text)),
+        detail: None,
     })
+}
+
+/// The line of a tool call, result or edit, with its detail.
+fn tool_line(kind: &str, event: &Value) -> Option<Line> {
+    let (k, text, detail) = match kind {
+        "tool_call" => {
+            let t = event.get("toolCall")?;
+            (Kind::Tool, tool_call(t), tool_input(t))
+        }
+        "tool_result" => {
+            let r = event.get("toolResult")?;
+            let (k, text) = tool_result(r);
+            (k, text, str_of(r, "output").to_string())
+        }
+        _ => {
+            let e = event.get("edit")?;
+            (Kind::Tool, edit(e), str_of(e, "diff").to_string())
+        }
+    };
+    let detail = crate::text::printable(detail.trim_end());
+    Some(Line {
+        kind: k,
+        text: clip(&crate::text::printable(&text)),
+        detail: (!detail.trim().is_empty())
+            .then(|| crate::text::clip_to(&detail, MAX_DETAIL_CHARS)),
+    })
+}
+
+/// A tool call's input in full: its text, else its structured input as
+/// indented JSON; empty without either.
+fn tool_input(t: &Value) -> String {
+    let text = str_of(t, "inputText");
+    if !text.is_empty() {
+        return text.to_string();
+    }
+    match t.get("input") {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        Some(v) => serde_json::to_string_pretty(v).unwrap_or_default(),
+    }
 }
 
 fn str_of<'a>(v: &'a Value, field: &str) -> &'a str {
