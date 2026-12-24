@@ -169,7 +169,11 @@ impl App {
 
     /// The answer to a read mark (of task, or of all for None): the
     /// list is read again for the count.
-    pub(crate) fn marked(&mut self, task: Option<&str>, r: Result<i64, ApiError>) -> Vec<Effect> {
+    pub(crate) fn notifications_marked(
+        &mut self,
+        task: Option<&str>,
+        r: Result<i64, ApiError>,
+    ) -> Vec<Effect> {
         let Some(n) = self.ok(r) else {
             return vec![];
         };

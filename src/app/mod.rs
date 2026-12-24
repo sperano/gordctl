@@ -2,12 +2,15 @@
 //! a message to `App`, which answers the effects to run (reads, the
 //! stream, sends). No I/O happens here, so all of it is tested directly.
 
+pub mod board;
+pub mod commands;
 pub mod dialog;
 pub mod filter;
 pub mod keymap;
 pub mod keys;
 pub mod notice;
 pub mod notifications;
+pub mod outbox;
 pub mod picker;
 pub mod rows;
 pub mod search;
@@ -16,12 +19,18 @@ pub mod thread;
 use std::time::Duration;
 
 use crate::api::ApiError;
-use crate::api::model::{Board, CommandReceipt, Inbox, Notifications, Task, TaskSummary};
+use crate::api::commands::Command;
+use crate::api::model::{
+    Board, CommandOutcome, CommandReceipt, CommandTask, Inbox, Notifications, ProjectEntry,
+    ProjectMark, Task, TaskSummary,
+};
 use crate::stream::Update;
+pub use board::BoardView;
 pub use dialog::{Confirm, Confirmed, Help, Modal};
 use filter::ListFilter;
 use notice::{Level, Notice, Notices};
 use notifications::NotificationsView;
+use outbox::Sent;
 use rows::Rows;
 use search::SearchView;
 use thread::TaskView;
@@ -45,15 +54,6 @@ pub struct Chats {
     pub selected: usize,
 }
 
-/// The board screen: the project shown (None: every project) and its rows.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BoardView {
-    pub projects: Vec<String>,
-    pub project: Option<String>,
-    pub rows: Rows,
-    pub filter: ListFilter,
-}
-
 /// A chat to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Chat {
@@ -68,7 +68,12 @@ pub enum Msg {
     Inbox(u64, Result<Inbox, ApiError>),
     /// The answer to the board read of that number.
     Board(u64, Result<Board, ApiError>),
-    Projects(Result<Vec<String>, ApiError>),
+    /// The answer to the projects read of that number.
+    Projects(u64, Result<Vec<ProjectEntry>, ApiError>),
+    /// The answer to a mark set on a project.
+    Marked(ProjectMark, Result<ProjectEntry, ApiError>),
+    /// The board's project written for the next run, or why it was not.
+    ProjectSaved(Result<(), String>),
     ChatProjects(Result<Vec<String>, ApiError>),
     /// A chat's task id, to open, for the chat request of that number.
     ChatOpened(u64, Result<String, ApiError>),
@@ -79,7 +84,13 @@ pub enum Msg {
     Notifications(u64, Result<Notifications, ApiError>),
     /// The answer to a read mark of task's notifications (None: all),
     /// how many it marked.
-    Marked(Option<String>, Result<i64, ApiError>),
+    NotificationsMarked(Option<String>, Result<i64, ApiError>),
+    /// The answer to the command menu's read of that number.
+    CommandTask(u64, Result<Option<CommandTask>, ApiError>),
+    /// The answer to the command sent under that key.
+    CommandSent(String, Result<CommandReceipt, ApiError>),
+    /// What became of the command sent under that key.
+    Outcome(String, Result<CommandOutcome, ApiError>),
     /// The refresh clock: the inbox and the board have no stream.
     Refresh,
     /// The timer of the notice of that id fired.
@@ -99,7 +110,17 @@ pub enum Effect {
     /// Read a project's board (None: every project's), answering with the
     /// read's number.
     LoadBoard(Option<String>, u64),
-    LoadProjects,
+    /// Read the projects with their marks, answering with the read's
+    /// number.
+    LoadProjects(u64),
+    /// Set a project's mark to on.
+    MarkProject {
+        project: String,
+        mark: ProjectMark,
+        on: bool,
+    },
+    /// Remember the board's project (None: every project) for the next run.
+    SaveProject(Option<String>),
     LoadChatProjects,
     /// Open a chat, answering with the request's number.
     OpenChat(Chat, u64),
@@ -131,6 +152,25 @@ pub enum Effect {
     },
     /// Alert the terminal of a new notification, as the config file says.
     Alert(String),
+    /// Read what the command menu needs of task id, answering with the
+    /// request's number.
+    LoadCommandTask {
+        id: String,
+        request: u64,
+    },
+    /// Send command on task id under key.
+    Command {
+        id: String,
+        key: String,
+        command: Command,
+    },
+    /// Read what became of the command sent on task id under key, once
+    /// after has passed.
+    PollOutcome {
+        id: String,
+        key: String,
+        after: Duration,
+    },
     /// Answer `Msg::NoticeTimer(id)` once after has passed.
     NoticeTimer {
         id: u64,
@@ -177,8 +217,15 @@ pub struct App {
     inbox_read: u64,
     board_read: u64,
     notifications_read: u64,
+    /// The number of the newest projects read, also moved on by each mark
+    /// sent: a read sent before a mark answers with the marks it had.
+    project_list_read: u64,
     /// The chat request the chats screen waits for, None once it is left.
     chat_open: Option<u64>,
+    /// The command menu's read the screen waits for, None once it is left.
+    menu_read: Option<u64>,
+    /// The commands sent and not decided yet.
+    pub outbox: Vec<Sent>,
     new_key: fn() -> String,
 }
 
@@ -206,7 +253,10 @@ impl App {
             inbox_read: 0,
             board_read: 0,
             notifications_read: 0,
+            project_list_read: 0,
             chat_open: None,
+            menu_read: None,
+            outbox: Vec::new(),
             new_key,
         };
         let fx = vec![app.load_inbox(), app.load_notifications()];
@@ -228,6 +278,18 @@ impl App {
     pub(crate) fn load_board(&mut self) -> Effect {
         self.board_read = self.next_request();
         Effect::LoadBoard(self.board.project.clone(), self.board_read)
+    }
+
+    /// The projects read, the newest from now on.
+    fn load_projects(&mut self) -> Effect {
+        self.project_list_read += 1;
+        Effect::LoadProjects(self.project_list_read)
+    }
+
+    /// Drops the answer of every projects read sent so far: a mark is on
+    /// its way, which they do not carry.
+    pub(crate) fn supersede_projects_reads(&mut self) {
+        self.project_list_read += 1;
     }
 
     /// The request opening chat, the one the chats screen now waits for.
@@ -287,9 +349,16 @@ impl App {
             }
             // Superseded by a newer read, which answers in its turn.
             Msg::Inbox(..) | Msg::Board(..) => vec![],
-            Msg::Projects(r) => {
-                if let Some(p) = self.ok(r) {
-                    self.board.projects = p;
+            Msg::Projects(n, r) => {
+                if n == self.project_list_read {
+                    self.projects_read(r);
+                }
+                vec![]
+            }
+            Msg::Marked(mark, r) => self.marked(mark, r),
+            Msg::ProjectSaved(r) => {
+                if let Err(e) = r {
+                    self.tell(Level::Error, format!("cannot remember the project: {e}"));
                 }
                 vec![]
             }
@@ -311,7 +380,10 @@ impl App {
                 vec![]
             }
             Msg::Notifications(n, r) => self.notifications_answered(n, r),
-            Msg::Marked(task, r) => self.marked(task.as_deref(), r),
+            Msg::NotificationsMarked(task, r) => self.notifications_marked(task.as_deref(), r),
+            Msg::CommandTask(n, r) => self.command_task_read(n, r),
+            Msg::CommandSent(key, r) => self.command_sent(&key, r),
+            Msg::Outcome(key, r) => self.outcome_read(&key, r),
             Msg::Refresh => self.refresh(),
             Msg::NoticeTimer(id) => {
                 self.notices.timer(id);
@@ -347,6 +419,7 @@ impl App {
         if screen != Screen::Chats {
             self.chat_open = None;
         }
+        self.menu_read = None;
         self.screen = screen;
         fx.extend(self.reads(screen));
         fx
@@ -356,7 +429,7 @@ impl App {
     pub(crate) fn reads(&mut self, screen: Screen) -> Vec<Effect> {
         match screen {
             Screen::Inbox => vec![self.load_inbox()],
-            Screen::Board => vec![Effect::LoadProjects, self.load_board()],
+            Screen::Board => vec![self.load_projects(), self.load_board()],
             Screen::Chats => vec![Effect::LoadChatProjects],
             Screen::Notifications => vec![self.load_notifications()],
             Screen::Task => self
@@ -391,6 +464,7 @@ impl App {
             self.back = self.screen;
         }
         self.generation += 1;
+        self.menu_read = None;
         self.task = Some(TaskView::new(id.clone(), self.generation));
         self.screen = Screen::Task;
         let mut fx = vec![

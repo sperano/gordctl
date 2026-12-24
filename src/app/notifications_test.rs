@@ -145,7 +145,7 @@ fn a_notification_for_the_open_task_is_marked_once_per_list() {
             }
         ]
     );
-    a.update(Msg::Marked(
+    a.update(Msg::NotificationsMarked(
         Some("151".into()),
         Err(ApiError::Unavailable("busy".into())),
     ));
@@ -175,10 +175,10 @@ fn a_notification_for_the_open_task_is_marked_once_per_list() {
 #[test]
 fn a_mark_answered_reads_the_list_again() {
     let mut a = app();
-    let fx = work(a.update(Msg::Marked(Some("151".into()), Ok(1))));
+    let fx = work(a.update(Msg::NotificationsMarked(Some("151".into()), Ok(1))));
     assert_eq!(fx, vec![Effect::LoadNotifications(2)]);
     assert_eq!(told(&a), None, "a task's mark is not told");
-    let fx = work(a.update(Msg::Marked(None, Ok(3))));
+    let fx = work(a.update(Msg::NotificationsMarked(None, Ok(3))));
     assert_eq!(fx, vec![Effect::LoadNotifications(3)]);
     assert_eq!(told(&a), Some((Level::Success, "3 marked read".into())));
 }

@@ -5,6 +5,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use super::picker::{Pick, Picker};
 use super::{App, Modal, Screen};
 
 /// What a key does.
@@ -29,6 +30,11 @@ pub enum Action {
     PrevProject,
     NextProject,
     PickProject,
+    PrevColumn,
+    NextColumn,
+    Favorite,
+    Archive,
+    Commands,
     Filter,
     ClearFilter,
     Keep,
@@ -197,6 +203,7 @@ pub static LIST: Section = Section {
         bind(&[ch('g'), plain(KeyCode::Home)], Action::First, "first"),
         bind(&[ch('G'), plain(KeyCode::End)], Action::Last, "last"),
         hint(&[plain(KeyCode::Enter)], Action::Open, "open"),
+        hint(&[ch('x')], Action::Commands, "commands"),
         hint(&[ch('f')], Action::Filter, "filter"),
         bind(&[ch('F')], Action::ClearFilter, "clear the filter"),
     ],
@@ -253,6 +260,24 @@ pub static NOTIFICATIONS: Section = Section {
     ],
 };
 
+/// The board's keys while its columns are side by side: j/k (and the
+/// rest of the list's) move within a column.
+pub static COLUMNS: Section = Section {
+    title: "Columns",
+    bindings: &[
+        bind(
+            &[ch('h'), plain(KeyCode::Left)],
+            Action::PrevColumn,
+            "previous column",
+        ),
+        bind(
+            &[ch('l'), plain(KeyCode::Right)],
+            Action::NextColumn,
+            "next column",
+        ),
+    ],
+};
+
 /// The chats screen's keys.
 pub static CHATS: Section = Section {
     title: "Chats",
@@ -268,6 +293,7 @@ pub static TASK: Section = Section {
     title: "Task page",
     bindings: &[
         hint(&[ch('a'), ch('m')], Action::Reply, "reply"),
+        hint(&[ch('x')], Action::Commands, "commands"),
         bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "scroll up"),
         bind(
             &[ch('j'), plain(KeyCode::Down)],
@@ -335,6 +361,15 @@ pub static PICKER_MULTI: Section = Section {
     bindings: &[hint(&[plain(KeyCode::Tab)], Action::Toggle, "mark")],
 };
 
+/// The project picker's own keys: they mark the highlighted project.
+pub static PROJECT_PICKER: Section = Section {
+    title: "Project",
+    bindings: &[
+        hint(&[ctrl('f')], Action::Favorite, "favourite"),
+        hint(&[ctrl('a')], Action::Archive, "archive"),
+    ],
+};
+
 /// The help overlay's keys.
 pub static HELP: Section = Section {
     title: "Help",
@@ -367,6 +402,7 @@ pub fn screen_sections(app: &App) -> Vec<&'static Section> {
     }
     let own: &[&'static Section] = match app.screen {
         Screen::Inbox => &[&LIST],
+        Screen::Board if app.board.columns.get() => &[&LIST, &COLUMNS, &BOARD],
         Screen::Board => &[&LIST, &BOARD],
         Screen::Chats => &[&CHATS],
         Screen::Notifications => &[&NOTIFICATIONS],
@@ -387,10 +423,25 @@ pub fn active(app: &App) -> Vec<&'static Section> {
     }
     match &app.modal {
         Some(Modal::Confirm(_)) => vec![&ALWAYS, &CONFIRM],
-        Some(Modal::Picker(p)) if p.multi => vec![&ALWAYS, &PICKER, &PICKER_MULTI],
-        Some(Modal::Picker(_)) => vec![&ALWAYS, &PICKER],
+        Some(Modal::Picker(p)) => {
+            let mut out = vec![&ALWAYS];
+            out.extend(picker_sections(p));
+            out
+        }
         None => screen_sections(app),
     }
+}
+
+/// The sections of picker p: what it takes and what its frame names.
+pub fn picker_sections(p: &Picker) -> Vec<&'static Section> {
+    let mut out = vec![&PICKER];
+    if p.multi {
+        out.push(&PICKER_MULTI);
+    }
+    if p.pick == Pick::Project {
+        out.push(&PROJECT_PICKER);
+    }
+    out
 }
 
 /// The action k does in sections, the first section binding it winning.

@@ -67,7 +67,8 @@ fn inbox_lists_its_sections_and_the_tab_bar_names_the_host() {
     assert!(has(&rows, "In review (1)"));
     assert!(has(&rows, "Fix the board  review · do"));
     assert!(
-        rows[HEIGHT as usize - 1].starts_with("Enter open · f filter · / search · ? help · q quit")
+        rows[HEIGHT as usize - 1]
+            .starts_with("Enter open · x commands · f filter · / search · ? help · q quit")
     );
 }
 
@@ -91,7 +92,7 @@ fn an_empty_list_says_so_and_an_error_shows_in_the_status_line() {
     a.tell(Level::Success, "ask sent");
     assert_eq!(
         screen(&a)[HEIGHT as usize - 1],
-        "✓ ask sent - Enter open · f filter · / search · ? help · q quit"
+        "✓ ask sent - Enter open · x commands · f filter · / search · ? help · q quit"
     );
 }
 
@@ -196,7 +197,10 @@ fn task_page_shows_header_thread_drafts_and_the_live_run() {
     assert!(has(&rows, "2026-12-23 10:05 claude (writing…)"));
     assert!(has(&rows, "Run task-151 · live"), "{rows:#?}");
     assert!(has(&rows, "▸ Bash: cargo test"));
-    assert!(rows[HEIGHT as usize - 1].starts_with("a reply · G tail · Tab pane · Esc back"));
+    assert!(
+        rows[HEIGHT as usize - 1]
+            .starts_with("a reply · x commands · G tail · Tab pane · Esc back")
+    );
     a.task.as_mut().unwrap().thread_scroll = 100;
     let rows = screen(&a);
     assert!(has(&rows, "│Description"), "scrolled to the top: {rows:#?}");
@@ -421,7 +425,10 @@ fn the_board_title_names_its_filter_and_a_row_its_tags() {
     let mut a = app();
     a.show(Screen::Board);
     let mut t = summary("11", "Rust TUI");
-    t.tags = vec![crate::api::model::TaskTag { name: "ui".into() }];
+    t.tags = vec![crate::api::model::TaskTag {
+        name: "ui".into(),
+        color: String::new(),
+    }];
     let n = match a.load_board() {
         crate::app::Effect::LoadBoard(_, n) => n,
         other => panic!("{other:?}"),
@@ -447,7 +454,7 @@ fn the_board_title_names_its_filter_and_a_row_its_tags() {
         has(&rows, "Board · every project · filter: #ui · 1 of 1 loaded"),
         "{rows:#?}"
     );
-    assert!(has(&rows, "claude-opus #ui"), "{rows:#?}");
+    assert!(has(&rows, "[ui]"), "{rows:#?}");
 }
 
 #[test]
