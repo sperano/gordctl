@@ -248,7 +248,8 @@ fn a_burst_of_run_events_reads_the_runs_once_more_after_the_answer() {
     assert_eq!(runs_reads(work(a.update(run_event("11")))), vec![5]);
 }
 
-/// A failed or empty runs read ends the one in flight all the same.
+/// A failed or empty runs read ends the one in flight all the same, and
+/// reads again when a run event came meanwhile.
 #[test]
 fn a_failed_runs_read_lets_the_next_go() {
     let (mut a, _) = with_runs();
@@ -266,6 +267,16 @@ fn a_failed_runs_read_lets_the_next_go() {
     assert_eq!(
         runs_reads(work(a.update(Msg::Runs(1, 4, Ok(None))))),
         vec![5]
+    );
+    assert_eq!(
+        runs_reads(work(a.update(run_event("11")))),
+        Vec::<u64>::new()
+    );
+    let failed = Err(crate::api::ApiError::Transport("x".into()));
+    assert_eq!(
+        runs_reads(work(a.update(Msg::Runs(1, 5, failed)))),
+        vec![6],
+        "a failed read with a run event pending reads the runs once more"
     );
 }
 
