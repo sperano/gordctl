@@ -124,7 +124,7 @@ impl App {
                     t.focus = Focus::Run;
                 }
             }
-            Action::Search => {
+            Action::Find => {
                 if let Some(t) = self.task.as_mut().filter(|t| t.output.is_some()) {
                     t.search = Some(String::new());
                 }
@@ -180,7 +180,7 @@ impl App {
 
     /// A key in the search box: Enter searches the output held, Esc
     /// closes the box, the search shown kept.
-    pub(crate) fn search_key(&mut self, action: Option<Action>, k: KeyEvent) -> Vec<Effect> {
+    pub(crate) fn run_search_key(&mut self, action: Option<Action>, k: KeyEvent) -> Vec<Effect> {
         let Some(t) = self.task.as_mut() else {
             return vec![];
         };

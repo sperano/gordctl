@@ -15,6 +15,7 @@ pub enum Action {
     Board,
     Chats,
     Reload,
+    Search,
     Help,
     Down,
     Up,
@@ -26,6 +27,9 @@ pub enum Action {
     PrevProject,
     NextProject,
     PickProject,
+    Filter,
+    ClearFilter,
+    Keep,
     Back,
     Pane,
     Reply,
@@ -41,7 +45,7 @@ pub enum Action {
     Runs,
     Fold,
     Expand,
-    Search,
+    Find,
     NextMatch,
     PrevMatch,
 }
@@ -179,6 +183,7 @@ pub static SCREENS: Section = Section {
         bind(&[ch('2'), ch('b')], Action::Board, "board"),
         bind(&[ch('3'), ch('c')], Action::Chats, "chats"),
         bind(&[ch('r')], Action::Reload, "reload"),
+        hint(&[ch('/')], Action::Search, "search"),
         hint(&[ch('?')], Action::Help, "help"),
         hint(&[ch('q')], Action::Quit, "quit"),
     ],
@@ -195,6 +200,33 @@ pub static LIST: Section = Section {
         bind(&[ch('g'), plain(KeyCode::Home)], Action::First, "first"),
         bind(&[ch('G'), plain(KeyCode::End)], Action::Last, "last"),
         hint(&[plain(KeyCode::Enter)], Action::Open, "open"),
+        hint(&[ch('f')], Action::Filter, "filter"),
+        bind(&[ch('F')], Action::ClearFilter, "clear the filter"),
+    ],
+};
+
+/// The filter line's keys; any other character is typed, and each
+/// edit narrows the list at once.
+pub static FILTER: Section = Section {
+    title: "Filter (words +project @agent #tag status:review)",
+    bindings: &[
+        hint(&[plain(KeyCode::Enter)], Action::Keep, "keep"),
+        bind(&[plain(KeyCode::Backspace)], Action::Delete, "delete"),
+        hint(&[plain(KeyCode::Esc)], Action::Close, "cancel"),
+    ],
+};
+
+/// The search screen's keys; any other character is typed.
+pub static SEARCH: Section = Section {
+    title: "Search",
+    bindings: &[
+        hint(&[plain(KeyCode::Enter)], Action::Open, "open"),
+        bind(&[plain(KeyCode::Down), ctrl('n')], Action::Down, "next"),
+        bind(&[plain(KeyCode::Up), ctrl('p')], Action::Up, "previous"),
+        bind(&[plain(KeyCode::PageDown)], Action::PageDown, "page down"),
+        bind(&[plain(KeyCode::PageUp)], Action::PageUp, "page up"),
+        bind(&[plain(KeyCode::Backspace)], Action::Delete, "delete"),
+        hint(&[plain(KeyCode::Esc)], Action::Back, "back"),
     ],
 };
 
@@ -248,7 +280,7 @@ pub static RUN: Section = Section {
     bindings: &[
         hint(&[ch('o')], Action::Fold, "fold tools"),
         hint(&[ch('f')], Action::Expand, "full screen"),
-        hint(&[ch('/')], Action::Search, "search"),
+        hint(&[ch('/')], Action::Find, "search"),
         bind(&[ch('n')], Action::NextMatch, "next match"),
         bind(&[ch('N')], Action::PrevMatch, "previous match"),
         bind(&[ch('g'), plain(KeyCode::Home)], Action::First, "start"),
@@ -256,7 +288,7 @@ pub static RUN: Section = Section {
 };
 
 /// The run pane's search box; any other character is typed.
-pub static SEARCH: Section = Section {
+pub static RUN_SEARCH: Section = Section {
     title: "Search box",
     bindings: &[
         hint(&[plain(KeyCode::Enter)], Action::Choose, "search"),
@@ -339,7 +371,13 @@ pub fn screen_sections(app: &App) -> Vec<&'static Section> {
         return vec![&ALWAYS, &COMPOSE];
     }
     if app.searching() {
+        return vec![&ALWAYS, &RUN_SEARCH];
+    }
+    if app.screen == Screen::Search {
         return vec![&ALWAYS, &SEARCH];
+    }
+    if app.filtering() {
+        return vec![&ALWAYS, &FILTER];
     }
     let run_focus = app
         .task
@@ -351,6 +389,7 @@ pub fn screen_sections(app: &App) -> Vec<&'static Section> {
         Screen::Chats => &[&CHATS],
         Screen::Task if run_focus => &[&TASK, &RUN],
         Screen::Task => &[&TASK],
+        Screen::Search => &[],
     };
     let mut out = vec![&ALWAYS];
     out.extend_from_slice(own);
