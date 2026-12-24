@@ -80,7 +80,7 @@ impl Builder {
         // A block ends an inline code left open; inside one, any other
         // tag is its text only.
         if self.code.is_some() && is_block(&name) {
-            self.close_tag("code");
+            self.close_code();
         }
         if self.code.is_some() {
             self.open.push((name, Open::Other));
@@ -169,6 +169,16 @@ impl Builder {
         };
         while self.open.len() > at {
             self.close_last();
+        }
+    }
+
+    /// Closes the inline code open and every element opened inside it,
+    /// a nested `<code>` included.
+    fn close_code(&mut self) {
+        if let Some(at) = self.open.iter().rposition(|(_, o)| matches!(o, Open::Code)) {
+            while self.open.len() > at {
+                self.close_last();
+            }
         }
     }
 

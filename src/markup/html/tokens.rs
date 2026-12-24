@@ -53,13 +53,17 @@ pub fn tokens(html: &str) -> Vec<Token> {
     out
 }
 
-/// rest from the closing tag of the raw text element name, its text
-/// (where a '<' opens no tag) skipped; "" when it is never closed.
+/// rest from the first `</name` (any case), the raw text before it
+/// skipped whole, a '<' opening a tag included; "" when there is none.
 fn skip_raw_text<'a>(rest: &'a str, name: &str) -> &'a str {
-    // ASCII lower-casing keeps every byte offset.
-    let lower = rest.to_ascii_lowercase();
     let close = format!("</{name}");
-    lower.find(&close).map_or("", |at| &rest[at..])
+    rest.match_indices("</")
+        .find(|(at, _)| {
+            rest.as_bytes()
+                .get(*at..at + close.len())
+                .is_some_and(|b| b.eq_ignore_ascii_case(close.as_bytes()))
+        })
+        .map_or("", |(at, _)| &rest[at..])
 }
 
 /// Whether the text after a '<' starts a tag (`<p`, `</p`, `<!x`, `<?`),

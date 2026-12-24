@@ -92,6 +92,19 @@ fn script_and_style_text_is_skipped_raw_up_to_its_closing_tag() {
 }
 
 #[test]
+fn raw_text_skips_tags_and_other_closings_up_to_its_own() {
+    assert_eq!(
+        tokens("<script></b></scrip><b>é</sCrIpT>z"),
+        vec![
+            open("script", &[]),
+            Token::Close("script".into()),
+            Token::Text("z".into())
+        ]
+    );
+    assert_eq!(tokens("<style>a</"), vec![open("style", &[])]);
+}
+
+#[test]
 fn a_quote_inside_an_unquoted_value_opens_no_quoted_value() {
     assert_eq!(
         tokens("<p class=it's>hi</p><p>more</p>"),

@@ -159,6 +159,52 @@ fn a_block_ends_an_inline_code_left_open() {
 }
 
 #[test]
+fn every_block_tag_ends_an_inline_code_left_open() {
+    for name in [
+        "p",
+        "div",
+        "details",
+        "summary",
+        "figure",
+        "figcaption",
+        "h1",
+        "h6",
+        "blockquote",
+        "ul",
+        "ol",
+        "li",
+        "table",
+        "thead",
+        "tbody",
+        "tr",
+        "th",
+        "td",
+        "pre",
+        "hr",
+    ] {
+        let got = events(&format!("<code>x<{name}>y"));
+        assert_eq!(got.first(), Some(&Event::Code("x".into())), "<{name}>");
+        assert!(
+            got.iter().all(|e| *e != Event::Code("xy".into())),
+            "<{name}> left y in the code"
+        );
+    }
+}
+
+#[test]
+fn a_block_ends_an_inline_code_holding_a_nested_code() {
+    assert_eq!(
+        events("<code>a<code>b<p>c</p>"),
+        vec![
+            Event::Code("ab".into()),
+            Event::Start(Tag::Paragraph),
+            text("c"),
+            Event::End(TagEnd::Paragraph),
+        ]
+    );
+}
+
+#[test]
 fn strikethrough_tags_strike_their_text() {
     let struck = |s: &str| {
         vec![
