@@ -65,11 +65,12 @@ fn draw_app(frame: &mut Frame, app: &App) {
         Constraint::Length(1),
     ])
     .areas(frame.area());
-    frame.render_widget(tabs(app), top);
+    frame.render_widget(tabs(app, usize::from(top.width)), top);
     match app.screen {
         Screen::Inbox => lists::rows(frame, main, "Inbox", &app.inbox),
         Screen::Board => lists::board(frame, main, &app.board),
         Screen::Chats => lists::chats(frame, main, &app.chats),
+        Screen::Notifications => lists::notifications(frame, main, &app.notifications),
         Screen::Task => task::draw(frame, main, app.task.as_ref()),
     }
     frame.render_widget(status(app, bottom), bottom);
@@ -81,23 +82,42 @@ fn draw_app(frame: &mut Frame, app: &App) {
     help::draw(frame, main, app);
 }
 
-fn tabs(app: &App) -> Line<'static> {
-    let mut spans = vec![Span::from(format!(" Gordon · {} ", app.host)).bold()];
+/// The tab bar, width wide: the host, clipped to leave the tabs and
+/// the unread count room, then the tabs.
+fn tabs(app: &App, width: usize) -> Line<'static> {
+    let unread = app.notifications.unread;
+    let mut spans = Vec::new();
     for (key, name, screen) in [
         ("1", "Inbox", Screen::Inbox),
         ("2", "Board", Screen::Board),
         ("3", "Chats", Screen::Chats),
+        ("4", "Notifications", Screen::Notifications),
     ] {
-        let style = if app.screen == screen || (app.screen == Screen::Task && app.back == screen) {
-            Style::new().add_modifier(Modifier::REVERSED)
-        } else {
-            Style::new()
-        };
+        let mut style =
+            if app.screen == screen || (app.screen == Screen::Task && app.back == screen) {
+                Style::new().add_modifier(Modifier::REVERSED)
+            } else {
+                Style::new()
+            };
+        let mut label = format!("[{key}] {name}");
+        if let (Screen::Notifications, Some(n)) = (screen, unread) {
+            label = format!("{label} ({n})");
+            if n > 0 {
+                style = style.yellow().bold();
+            }
+        }
         spans.push(Span::from(" "));
-        spans.push(Span::styled(format!("[{key}] {name}"), style));
+        spans.push(Span::styled(label, style));
     }
+    let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+    let room = width.saturating_sub(used + HOST_FRAME.chars().count());
+    let host = crate::text::clip_to(&app.host, room);
+    spans.insert(0, Span::from(format!(" Gordon · {host} ")).bold());
     Line::from(spans)
 }
+
+/// The host's span less the host.
+const HOST_FRAME: &str = " Gordon ·  ";
 
 /// Between the notice and the keys.
 const SEPARATOR: &str = " - ";

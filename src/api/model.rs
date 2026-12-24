@@ -164,3 +164,23 @@ pub struct ProjectChat {
 pub struct GlobalChat {
     pub id: String,
 }
+
+/// The owner's unread notifications (`Notifications`): the newest listed
+/// and how many are unread in all.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Notifications {
+    pub unread: u32,
+    pub items: Vec<Notification>,
+}
+
+/// A task entering a status that needs the owner (`Notification`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Notification {
+    pub id: String,
+    /// The task's Gordon id.
+    pub task: String,
+    pub title: String,
+    pub project: String,
+    pub kind: String,
+    pub at: String,
+}

@@ -14,6 +14,8 @@ pub enum Action {
     Inbox,
     Board,
     Chats,
+    Notifications,
+    MarkAllRead,
     Reload,
     Help,
     Down,
@@ -172,6 +174,7 @@ pub static SCREENS: Section = Section {
         bind(&[ch('1'), ch('i')], Action::Inbox, "inbox"),
         bind(&[ch('2'), ch('b')], Action::Board, "board"),
         bind(&[ch('3'), ch('c')], Action::Chats, "chats"),
+        bind(&[ch('4'), ch('n')], Action::Notifications, "notifications"),
         bind(&[ch('r')], Action::Reload, "reload"),
         hint(&[ch('?')], Action::Help, "help"),
         hint(&[ch('q')], Action::Quit, "quit"),
@@ -200,6 +203,12 @@ pub static BOARD: Section = Section {
         bind(&[ch('[')], Action::PrevProject, "previous project"),
         bind(&[ch(']')], Action::NextProject, "next project"),
     ],
+};
+
+/// The notifications screen's own keys.
+pub static NOTIFICATIONS: Section = Section {
+    title: "Notifications",
+    bindings: &[hint(&[ch('m')], Action::MarkAllRead, "mark all read")],
 };
 
 /// The chats screen's keys.
@@ -312,6 +321,7 @@ pub fn screen_sections(app: &App) -> Vec<&'static Section> {
         Screen::Inbox => &[&LIST],
         Screen::Board => &[&LIST, &BOARD],
         Screen::Chats => &[&CHATS],
+        Screen::Notifications => &[&LIST, &NOTIFICATIONS],
         Screen::Task => &[&TASK],
     };
     let mut out = vec![&ALWAYS];

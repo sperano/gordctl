@@ -46,6 +46,7 @@ impl App {
             Screen::Inbox => self.list_key(action, false),
             Screen::Board => self.list_key(action, true),
             Screen::Chats => self.chats_key(action),
+            Screen::Notifications => self.notifications_key(action),
             Screen::Task => self.task_key(action),
         }
     }
@@ -56,6 +57,7 @@ impl App {
             Action::Inbox => self.show(Screen::Inbox),
             Action::Board => self.show(Screen::Board),
             Action::Chats => self.show(Screen::Chats),
+            Action::Notifications => self.show(Screen::Notifications),
             Action::Reload => self.reads(self.screen),
             Action::Help => {
                 self.open_help();
@@ -242,7 +244,7 @@ pub(crate) fn types_text(m: KeyModifiers) -> bool {
     chord.is_empty() || chord == KeyModifiers::CONTROL | KeyModifiers::ALT
 }
 
-fn page() -> isize {
+pub(crate) fn page() -> isize {
     PAGE_LINES.cast_signed()
 }
 

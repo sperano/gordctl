@@ -4,10 +4,11 @@ use serde_json::json;
 
 use super::*;
 use crate::api::ApiError;
+use crate::api::model::Notifications;
 use crate::api::model::{Draft, Inbox, PullRequest, RunEventData, RunStream};
 use crate::app::notice::Level;
 use crate::app::{Msg, Screen};
-use crate::fixtures::{app, entry, notice_timer, on_task, summary};
+use crate::fixtures::{app, entry, notice_timer, notification, notifications, on_task, summary};
 use crate::stream::{Event, Status, Update};
 
 const WIDTH: u16 = 100;
@@ -49,7 +50,7 @@ fn inbox_lists_its_sections_and_the_tab_bar_names_the_host() {
     ));
     let rows = screen(&a);
     assert!(
-        rows[0] == " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats",
+        rows[0] == " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [4] Notifications",
         "{}",
         rows[0]
     );
@@ -244,5 +245,64 @@ fn stream_states_read_as_words() {
     assert_eq!(
         stream_label(Some(&Status::Stopped("the task is gone".into()))),
         "stopped: the task is gone"
+    );
+}
+
+#[test]
+fn the_tab_bar_counts_the_unread_once_read_and_keeps_it_beside_a_long_host() {
+    let mut a = app();
+    assert!(screen(&a)[0].ends_with("[4] Notifications"), "not read yet");
+    let list = Notifications {
+        unread: 73,
+        items: vec![notification("40", "151")],
+    };
+    a.update(Msg::Notifications(1, Ok(list)));
+    assert_eq!(
+        screen(&a)[0],
+        " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [4] Notifications (73)"
+    );
+    a.host = "h".repeat(usize::from(WIDTH));
+    let top = &screen(&a)[0];
+    assert!(top.ends_with("[3] Chats [4] Notifications (73)"), "{top}");
+    assert_eq!(top.chars().count(), usize::from(WIDTH), "{top}");
+    assert!(top.starts_with(" Gordon · hhh"), "{top}");
+    assert!(top.contains("h… "), "{top}");
+    a.screen = Screen::Task;
+    assert!(
+        screen(&a)[0].ends_with("[4] Notifications (73)"),
+        "every screen"
+    );
+}
+
+#[test]
+fn the_notifications_screen_lists_them_newest_first() {
+    let mut a = app();
+    a.screen = Screen::Notifications;
+    assert!(has(&screen(&a), "Reading…"));
+    a.update(Msg::Notifications(1, Ok(notifications(vec![]))));
+    let rows = screen(&a);
+    assert!(has(&rows, "Notifications · 0 unread"), "{rows:#?}");
+    assert!(has(&rows, "Nothing unread."));
+    let mut ready = notification("41", "12");
+    ready.kind = "READY_TO_MERGE".into();
+    a.update(Msg::Refresh);
+    a.update(Msg::Notifications(
+        2,
+        Ok(notifications(vec![ready, notification("40", "11")])),
+    ));
+    let rows = screen(&a);
+    assert!(has(&rows, "Notifications · 2 unread"), "{rows:#?}");
+    assert!(
+        has(
+            &rows,
+            "#12    gordon         ready to merge Task 12  2026-12-23 10:00"
+        ),
+        "{rows:#?}"
+    );
+    assert!(has(&rows, "#11    gordon         waiting on you Task 11"));
+    assert!(
+        rows[HEIGHT as usize - 1].starts_with("Enter open · m mark all read · ? help"),
+        "{}",
+        rows[HEIGHT as usize - 1]
     );
 }

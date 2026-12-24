@@ -5,6 +5,7 @@
 //! question to the ask lane from a shell; `gordctl completions` prints a
 //! shell's completion script.
 
+mod alert;
 mod api;
 mod app;
 mod ask;
@@ -12,6 +13,7 @@ mod check;
 mod config;
 mod runevent;
 mod runtime;
+mod settings;
 mod stream;
 mod text;
 mod ui;
@@ -103,9 +105,7 @@ fn completions(shell: Shell) -> Vec<u8> {
 /// The client conn and the environment configure, and where its
 /// settings came from.
 fn client(conn: &Conn) -> Result<(Client, Origins), String> {
-    let xdg = std::env::var("XDG_CONFIG_HOME").ok();
-    let home = std::env::var("HOME").ok();
-    let dir = config::config_dir(xdg.as_deref(), home.as_deref());
+    let dir = user_config_dir();
     let (server, server_origin) = ServerSource {
         value: conn.server.as_deref(),
         config_dir: dir.as_deref(),
@@ -126,6 +126,13 @@ fn client(conn: &Conn) -> Result<(Client, Origins), String> {
     };
     let c = Client::new(server, token).map_err(|e| e.to_string())?;
     Ok((c, origins))
+}
+
+/// The user's configuration directory, from the environment.
+fn user_config_dir() -> Option<PathBuf> {
+    let xdg = std::env::var("XDG_CONFIG_HOME").ok();
+    let home = std::env::var("HOME").ok();
+    config::config_dir(xdg.as_deref(), home.as_deref())
 }
 
 /// The client, checked against Gordon before anything is drawn or sent.
@@ -165,15 +172,16 @@ async fn main() -> ExitCode {
     if let Some(Command::Completions { shell }) = cli.command {
         return print_completions(shell, &mut std::io::stdout(), &mut std::io::stderr());
     }
+    let prefs = match terminal_settings(cli.command.as_ref()) {
+        Ok(p) => p,
+        Err(e) => return fail(&e),
+    };
     let c = match checked_client(&cli.conn).await {
         Ok(c) => c,
-        Err(e) => {
-            eprintln!("{NAME}: {e}");
-            return ExitCode::FAILURE;
-        }
+        Err(e) => return fail(&e),
     };
     let result = match cli.command {
-        None => runtime::run(c).await.map_err(|e| e.to_string()),
+        None => runtime::run(c, &prefs).await.map_err(|e| e.to_string()),
         Some(Command::Ask {
             task,
             project,
@@ -197,11 +205,23 @@ async fn main() -> ExitCode {
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("{NAME}: {e}");
-            ExitCode::FAILURE
-        }
+        Err(e) => fail(&e),
     }
+}
+
+/// The terminal client's preferences (command None), read before
+/// anything is drawn so a malformed file is one message; `ask` reads none.
+fn terminal_settings(command: Option<&Command>) -> Result<settings::Settings, String> {
+    match command {
+        None => settings::load(user_config_dir().as_deref()).map_err(|e| e.to_string()),
+        Some(_) => Ok(settings::Settings::default()),
+    }
+}
+
+/// Reports e and fails.
+fn fail(e: &str) -> ExitCode {
+    eprintln!("{NAME}: {e}");
+    ExitCode::FAILURE
 }
 
 #[cfg(test)]

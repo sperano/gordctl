@@ -16,6 +16,8 @@ fn layers() -> Vec<(&'static str, App)> {
     board.screen = Screen::Board;
     let mut chats = app();
     chats.screen = Screen::Chats;
+    let mut notifications = app();
+    notifications.screen = Screen::Notifications;
     let mut compose = on_task(&["ASK"]);
     compose.task.as_mut().unwrap().open_compose("k".into());
     let mut confirm = on_task(&["ASK"]);
@@ -29,6 +31,7 @@ fn layers() -> Vec<(&'static str, App)> {
         ("inbox", app()),
         ("board", board),
         ("chats", chats),
+        ("notifications", notifications),
         ("task", on_task(&["ASK"])),
         ("compose", compose),
         ("confirm", confirm),
@@ -60,10 +63,11 @@ fn every_key_named_resolves_to_its_bindings_action() {
 fn the_layers_take_their_own_keys() {
     let titles = |a: &App| active(a).iter().map(|s| s.title).collect::<Vec<_>>();
     let l = layers();
-    let want: [&[&str]; 8] = [
+    let want: [&[&str]; 9] = [
         &["Everywhere", "List", "Screens"],
         &["Everywhere", "List", "Board", "Screens"],
         &["Everywhere", "Chats", "Screens"],
+        &["Everywhere", "List", "Notifications", "Screens"],
         &["Everywhere", "Task page", "Screens"],
         &["Everywhere", "Reply box"],
         &["Everywhere", "Confirm"],

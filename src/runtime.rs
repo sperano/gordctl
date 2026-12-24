@@ -9,8 +9,10 @@ use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use crate::alert::Alerter;
 use crate::api::{Client, ops};
 use crate::app::{App, Chat, Effect, Msg};
+use crate::settings::Settings;
 use crate::stream;
 use crate::ui;
 
@@ -23,18 +25,23 @@ pub const MSG_QUEUE: usize = 1024;
 /// The stream events waiting for the forwarder at most.
 const UPDATE_QUEUE: usize = 256;
 
-/// Runs the client until the user quits.
-pub async fn run(client: Client) -> io::Result<()> {
+/// Runs the client until the user quits, as settings say.
+pub async fn run(client: Client, settings: &Settings) -> io::Result<()> {
+    let alerter = Alerter::new(settings.notifications.alert, Box::new(io::stdout()));
     let mut terminal = ratatui::init();
-    let result = event_loop(&mut terminal, client).await;
+    let result = event_loop(&mut terminal, client, alerter).await;
     ratatui::restore();
     result
 }
 
-async fn event_loop(terminal: &mut ratatui::DefaultTerminal, client: Client) -> io::Result<()> {
+async fn event_loop(
+    terminal: &mut ratatui::DefaultTerminal,
+    client: Client,
+    alerter: Alerter,
+) -> io::Result<()> {
     let (tx, mut rx) = mpsc::channel(MSG_QUEUE);
     let host = client.server().host().to_string();
-    let mut exec = Executor::new(client, tx);
+    let mut exec = Executor::new(client, tx, alerter);
     let (mut app, fx) = App::new(host, ops::new_key);
     exec.run(fx);
     let color = ui::color_enabled(std::env::var_os("NO_COLOR").as_deref());
@@ -76,14 +83,16 @@ pub struct Executor {
     tx: mpsc::Sender<Msg>,
     /// The stream followed, aborted when another is followed.
     follow: Option<JoinHandle<()>>,
+    alerter: Alerter,
 }
 
 impl Executor {
-    pub fn new(client: Client, tx: mpsc::Sender<Msg>) -> Self {
+    pub fn new(client: Client, tx: mpsc::Sender<Msg>, alerter: Alerter) -> Self {
         Self {
             client,
             tx,
             follow: None,
+            alerter,
         }
     }
 
@@ -140,6 +149,14 @@ impl Executor {
                     ops::send_message(&c, &id, &key, &mode, &text).await,
                 )
             }),
+            Effect::LoadNotifications(n) => {
+                self.answer(async move { Msg::Notifications(n, ops::notifications(&c).await) });
+            }
+            Effect::MarkRead { up_to, task } => self.answer(async move {
+                let r = ops::mark_notifications_read(&c, &up_to, task.as_deref()).await;
+                Msg::Marked(task, r)
+            }),
+            Effect::Alert(text) => self.alerter.alert(&text),
             Effect::NoticeTimer { id, after } => self.answer(async move {
                 tokio::time::sleep(after).await;
                 Msg::NoticeTimer(id)

@@ -1,12 +1,13 @@
 use std::time::Duration;
 
 use serde_json::json;
-use wiremock::matchers::{body_partial_json, path};
+use wiremock::matchers::{body_partial_json, body_string_contains, path};
 use wiremock::{Mock, MockServer};
 
 use super::*;
+use crate::alert::{Alert, Alerter};
 use crate::api::model::CommandReceipt;
-use crate::fixtures::{client, data, sse};
+use crate::fixtures::{Shared, client, data, no_alerts, sse};
 use crate::stream::{Status, Update};
 
 /// A stream answer that would hold the connection far past any test.
@@ -14,7 +15,7 @@ const HELD: Duration = Duration::from_secs(3600);
 
 fn exec(s: &MockServer) -> (Executor, mpsc::Receiver<Msg>) {
     let (tx, rx) = mpsc::channel(16);
-    (Executor::new(client(&s.uri()), tx), rx)
+    (Executor::new(client(&s.uri()), tx, no_alerts()), rx)
 }
 
 #[tokio::test]
@@ -197,7 +198,7 @@ async fn a_notice_timer_answers_once_its_time_has_passed() {
     const AFTER: Duration = Duration::from_secs(2);
     const EARLY: Duration = Duration::from_millis(1999);
     let (tx, mut rx) = mpsc::channel(16);
-    let mut e = Executor::new(client("http://127.0.0.1:9"), tx);
+    let mut e = Executor::new(client("http://127.0.0.1:9"), tx, no_alerts());
     e.run(vec![Effect::NoticeTimer {
         id: 4,
         after: AFTER,
@@ -207,4 +208,59 @@ async fn a_notice_timer_answers_once_its_time_has_passed() {
         "not before its time"
     );
     assert!(matches!(rx.recv().await, Some(Msg::NoticeTimer(4))));
+}
+
+#[tokio::test]
+async fn notifications_are_read_and_marked_read() {
+    let s = MockServer::start().await;
+    let list = json!({"notifications": {"unread": 3, "items": [
+        {"id": "40", "task": "151", "title": "Rust TUI", "project": "gordon",
+         "kind": "WAITING_ON_YOU", "at": "2026-12-23T10:00:00Z"}]}});
+    Mock::given(body_string_contains("query Notifications"))
+        .respond_with(data(&list))
+        .mount(&s)
+        .await;
+    Mock::given(body_partial_json(
+        json!({"variables": {"upTo": "40", "task": "151"}}),
+    ))
+    .respond_with(data(&json!({"markNotificationsRead": 1})))
+    .mount(&s)
+    .await;
+    Mock::given(body_partial_json(
+        json!({"variables": {"upTo": "40", "task": null}}),
+    ))
+    .respond_with(data(&json!({"markNotificationsRead": 3})))
+    .mount(&s)
+    .await;
+    let (mut e, mut rx) = exec(&s);
+    e.run(vec![Effect::LoadNotifications(7)]);
+    match rx.recv().await {
+        Some(Msg::Notifications(7, Ok(n))) => {
+            assert_eq!((n.unread, n.items[0].task.as_str()), (3, "151"));
+        }
+        other => panic!("{other:?}"),
+    }
+    e.run(vec![Effect::MarkRead {
+        up_to: "40".into(),
+        task: Some("151".into()),
+    }]);
+    assert!(matches!(rx.recv().await, Some(Msg::Marked(Some(t), Ok(1))) if t == "151"));
+    e.run(vec![Effect::MarkRead {
+        up_to: "40".into(),
+        task: None,
+    }]);
+    assert!(matches!(rx.recv().await, Some(Msg::Marked(None, Ok(3)))));
+}
+
+#[tokio::test]
+async fn an_alert_is_written_to_the_terminal_in_the_configured_mode() {
+    let (tx, _rx) = mpsc::channel(16);
+    let out = Shared::default();
+    let alerter = Alerter::new(Alert::Osc777, Box::new(out.clone()));
+    let mut e = Executor::new(client("http://127.0.0.1:9"), tx, alerter);
+    e.run(vec![Effect::Alert("2 new notifications".into())]);
+    assert_eq!(
+        out.written(),
+        b"\x1b]777;notify;Gordon;2 new notifications\x07"
+    );
 }

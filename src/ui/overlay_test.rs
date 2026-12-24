@@ -94,7 +94,7 @@ fn every_screen_fits_the_smallest_terminal() {
         let shown = smallest(&a);
         assert_eq!(
             shown[0],
-            " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats"
+            " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [4] Notifications"
         );
         let hints = keymap::hints(&keymap::active(&a));
         assert_eq!(shown[usize::from(MIN_HEIGHT) - 1], hints);

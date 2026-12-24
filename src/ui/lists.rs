@@ -6,8 +6,10 @@ use ratatui::style::{Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, List, ListItem, ListState};
 
+use crate::app::notifications::NotificationsView;
 use crate::app::rows::{Row, Rows, status_label};
 use crate::app::{BoardView, Chats};
+use crate::text::short_time;
 
 /// Draws rows under title, the selection kept in view.
 pub fn rows(frame: &mut Frame, area: Rect, title: &str, rows: &Rows) {
@@ -72,4 +74,40 @@ pub fn chats(frame: &mut Frame, area: Rect, c: &Chats) {
         .highlight_style(Style::new().add_modifier(Modifier::REVERSED));
     let mut state = ListState::default().with_selected(Some(c.selected));
     frame.render_stateful_widget(list, area, &mut state);
+}
+
+/// Draws the unread notifications, newest first.
+pub fn notifications(frame: &mut Frame, area: Rect, v: &NotificationsView) {
+    let title = match v.unread {
+        Some(n) => format!(" Notifications · {n} unread "),
+        None => " Notifications ".to_string(),
+    };
+    let items: Vec<ListItem> = v
+        .items
+        .iter()
+        .map(|n| {
+            ListItem::new(Line::from(vec![
+                Span::from(format!("  #{:<6}", n.task)).dim(),
+                Span::from(format!("{:<14} ", truncate(&n.project, 14))).blue(),
+                Span::from(format!("{:<15}", status_label(&n.kind))).yellow(),
+                Span::from(n.title.clone()),
+                Span::from(format!("  {}", short_time(&n.at))).dim(),
+            ]))
+        })
+        .collect();
+    let empty = items.is_empty();
+    let list = List::new(items)
+        .block(Block::bordered().title(title))
+        .highlight_style(Style::new().add_modifier(Modifier::REVERSED));
+    let mut state = ListState::default().with_selected(v.selected);
+    frame.render_stateful_widget(list, area, &mut state);
+    if empty {
+        let what = if v.loaded() {
+            "Nothing unread."
+        } else {
+            "Reading…"
+        };
+        let inner = area.inner(ratatui::layout::Margin::new(2, 1));
+        frame.render_widget(Line::from(what).dim(), inner);
+    }
 }

@@ -6,6 +6,7 @@ pub mod dialog;
 pub mod keymap;
 pub mod keys;
 pub mod notice;
+pub mod notifications;
 pub mod picker;
 pub mod rows;
 pub mod thread;
@@ -13,10 +14,11 @@ pub mod thread;
 use std::time::Duration;
 
 use crate::api::ApiError;
-use crate::api::model::{Board, CommandReceipt, Inbox, Task};
+use crate::api::model::{Board, CommandReceipt, Inbox, Notifications, Task};
 use crate::stream::Update;
 pub use dialog::{Confirm, Confirmed, Help, Modal};
 use notice::{Level, Notice, Notices};
+use notifications::NotificationsView;
 use rows::Rows;
 use thread::TaskView;
 
@@ -26,6 +28,7 @@ pub enum Screen {
     Inbox,
     Board,
     Chats,
+    Notifications,
     Task,
 }
 
@@ -66,6 +69,11 @@ pub enum Msg {
     Task(u64, Result<Option<(Task, bool)>, ApiError>),
     Stream(u64, Update),
     Sent(u64, Result<CommandReceipt, ApiError>),
+    /// The answer to the notifications read of that number.
+    Notifications(u64, Result<Notifications, ApiError>),
+    /// The answer to a read mark of task's notifications (None: all),
+    /// how many it marked.
+    Marked(Option<String>, Result<i64, ApiError>),
     /// The refresh clock: the inbox and the board have no stream.
     Refresh,
     /// The timer of the notice of that id fired.
@@ -103,6 +111,15 @@ pub enum Effect {
         mode: String,
         text: String,
     },
+    /// Read the notifications, answering with the read's number.
+    LoadNotifications(u64),
+    /// Mark read the notifications up to that id, only task's when given.
+    MarkRead {
+        up_to: String,
+        task: Option<String>,
+    },
+    /// Alert the terminal of a new notification, as the config file says.
+    Alert(String),
     /// Answer `Msg::NoticeTimer(id)` once after has passed.
     NoticeTimer {
         id: u64,
@@ -120,6 +137,7 @@ pub struct App {
     pub inbox: Rows,
     pub board: BoardView,
     pub chats: Chats,
+    pub notifications: NotificationsView,
     pub task: Option<TaskView>,
     /// The status line's notices: info, success and error text.
     pub notices: Notices,
@@ -135,6 +153,7 @@ pub struct App {
     requests: u64,
     inbox_read: u64,
     board_read: u64,
+    notifications_read: u64,
     /// The chat request the chats screen waits for, None once it is left.
     chat_open: Option<u64>,
     new_key: fn() -> String,
@@ -151,6 +170,7 @@ impl App {
             inbox: Rows::default(),
             board: BoardView::default(),
             chats: Chats::default(),
+            notifications: NotificationsView::default(),
             task: None,
             notices: Notices::default(),
             modal: None,
@@ -160,10 +180,11 @@ impl App {
             requests: 0,
             inbox_read: 0,
             board_read: 0,
+            notifications_read: 0,
             chat_open: None,
             new_key,
         };
-        let fx = vec![app.load_inbox()];
+        let fx = vec![app.load_inbox(), app.load_notifications()];
         (app, fx)
     }
 
@@ -261,6 +282,8 @@ impl App {
                 self.sent(g, &r);
                 vec![]
             }
+            Msg::Notifications(n, r) => self.notifications_answered(n, r),
+            Msg::Marked(task, r) => self.marked(task.as_deref(), r),
             Msg::Refresh => self.refresh(),
             Msg::NoticeTimer(id) => {
                 self.notices.timer(id);
@@ -305,6 +328,7 @@ impl App {
             Screen::Inbox => vec![self.load_inbox()],
             Screen::Board => vec![Effect::LoadProjects, self.load_board()],
             Screen::Chats => vec![Effect::LoadChatProjects],
+            Screen::Notifications => vec![self.load_notifications()],
             Screen::Task => self
                 .task
                 .as_ref()
@@ -318,11 +342,15 @@ impl App {
         }
     }
 
+    /// The reads of the refresh clock: the list shown, and the
+    /// notifications on every screen (the tab bar counts them).
     fn refresh(&mut self) -> Vec<Effect> {
-        match self.screen {
+        let mut fx = match self.screen {
             Screen::Inbox | Screen::Board => self.reads(self.screen),
-            Screen::Chats | Screen::Task => vec![],
-        }
+            Screen::Chats | Screen::Notifications | Screen::Task => vec![],
+        };
+        fx.push(self.load_notifications());
+        fx
     }
 
     /// Opens task id's page; the screen it was opened from is where Esc
@@ -334,13 +362,15 @@ impl App {
         self.generation += 1;
         self.task = Some(TaskView::new(id.clone(), self.generation));
         self.screen = Screen::Task;
-        vec![
+        let mut fx = vec![
             Effect::StopFollow,
             Effect::LoadTask {
                 id,
                 generation: self.generation,
             },
-        ]
+        ];
+        fx.extend(self.mark_open_task());
+        fx
     }
 
     /// The open page of generation g.

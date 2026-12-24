@@ -63,8 +63,9 @@ setting to fix. `gordctl --version` prints its version.
 | Where | Keys |
 | --- | --- |
 | everywhere | `Ctrl+C` quit |
-| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `r` reload, `?` the screen's keys, `q` quit |
+| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4`/`n` notifications, `r` reload, `?` the screen's keys, `q` quit |
 | lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open |
+| notifications | `m` mark every notification listed read |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
 | task page | `a` (or `m`) reply box, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `Esc` back |
 | reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close (asks first when text is typed) |
@@ -79,13 +80,39 @@ them, then 6 s in all (15 s for an error). The screens need at least
 anything but empty draws without colours.
 
 The inbox and the board are read again every 30 s while shown (they
-have no stream). A task page reads up to five transcript pages, then
+have no stream), the notifications every 30 s on every screen. A task page reads up to five transcript pages, then
 follows the stream after the last entry; it reconnects as the web app
 does (3 s, doubling to 30 s, a 429's `Retry-After` honoured) and stops
 on a refused token, a task gone or an event it cannot read (`r` reads
 the page again). A send that fails without an answer keeps its text and
 its idempotency key, so `Enter` retries it and Gordon decides it once;
 editing the text or changing the mode before the retry takes a new key.
+
+### Notifications
+
+The tab bar counts the unread notifications on every screen (a task
+entering waiting on you or ready to merge; at most one unread per
+task). The notifications screen lists the newest 50, newest first;
+`Enter` opens the task. Opening a task's page marks its listed
+notifications read, as does a new one arriving for the page shown; `m`
+marks every one listed read (and the older ones past the list's end).
+
+A new notification can alert, as the config file
+`$XDG_CONFIG_HOME/gordctl/config.toml` (`~/.config/gordctl/config.toml`)
+says; it is off without one:
+
+```toml
+[notifications]
+# off (the default), bell, osc9 or osc777
+alert = "osc9"
+```
+
+`bell` rings the terminal's bell; `osc9` (iTerm2, kitty, WezTerm,
+Ghostty) and `osc777` (rxvt-unicode, foot, WezTerm, Ghostty) ask the terminal for a desktop notification naming the task
+(or how many arrived). What was already unread when the client started
+never alerts, nor does one read before the next poll. tmux passes the
+bell on but not the OSC sequences. A value or key the file does not
+know stops the client before it starts, naming the file.
 
 ### The ask lane from a shell
 

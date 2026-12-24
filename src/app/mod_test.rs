@@ -19,7 +19,7 @@ fn inbox() -> Inbox {
 fn starts_on_the_inbox_reading_it() {
     let (a, fx) = App::new("h".into(), fixed_key);
     assert_eq!(a.screen, Screen::Inbox);
-    assert_eq!(fx, vec![Effect::LoadInbox(1)]);
+    assert_eq!(fx, vec![Effect::LoadInbox(1), Effect::LoadNotifications(1)]);
 }
 
 #[test]
@@ -66,7 +66,11 @@ fn an_older_board_read_answering_late_is_dropped() {
     a.update(Msg::Refresh);
     assert_eq!(
         a.update(Msg::Refresh),
-        vec![Effect::LoadProjects, Effect::LoadBoard(None, 3)]
+        vec![
+            Effect::LoadProjects,
+            Effect::LoadBoard(None, 3),
+            Effect::LoadNotifications(3)
+        ]
     );
     a.update(Msg::Board(3, Ok(board("5"))));
     a.update(Msg::Board(2, Ok(board("6"))));
@@ -89,7 +93,10 @@ fn a_board_read_before_the_project_changed_is_dropped() {
 #[test]
 fn an_older_inbox_read_answering_late_is_dropped() {
     let mut a = app();
-    assert_eq!(a.update(Msg::Refresh), vec![Effect::LoadInbox(2)]);
+    assert_eq!(
+        a.update(Msg::Refresh),
+        vec![Effect::LoadInbox(2), Effect::LoadNotifications(2)]
+    );
     a.update(Msg::Inbox(2, Ok(inbox())));
     let mut older = inbox();
     older.waiting_on_you = vec![summary("9", "old")];
@@ -301,22 +308,26 @@ fn only_the_newest_chat_asked_for_opens() {
 }
 
 #[test]
-fn refresh_reads_only_the_lists_shown() {
+fn refresh_reads_only_the_lists_shown_and_the_notifications() {
     let mut a = app();
-    assert_eq!(a.update(Msg::Refresh), vec![Effect::LoadInbox(2)]);
+    assert_eq!(
+        a.update(Msg::Refresh),
+        vec![Effect::LoadInbox(2), Effect::LoadNotifications(2)]
+    );
     a.screen = Screen::Board;
     a.board.project = Some("gordon".into());
     assert_eq!(
         a.update(Msg::Refresh),
         vec![
             Effect::LoadProjects,
-            Effect::LoadBoard(Some("gordon".into()), 3)
+            Effect::LoadBoard(Some("gordon".into()), 3),
+            Effect::LoadNotifications(3)
         ]
     );
     a.screen = Screen::Chats;
-    assert!(a.update(Msg::Refresh).is_empty());
+    assert_eq!(a.update(Msg::Refresh), vec![Effect::LoadNotifications(4)]);
     let mut t = on_task(&["ASK"]);
-    assert!(t.update(Msg::Refresh).is_empty());
+    assert_eq!(t.update(Msg::Refresh), vec![Effect::LoadNotifications(2)]);
 }
 
 fn sending(a: &mut App) {
