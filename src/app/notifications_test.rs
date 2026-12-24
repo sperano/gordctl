@@ -283,7 +283,7 @@ fn every_screen_reads_the_notifications_on_refresh() {
 }
 
 /// Every navigation key of the notifications screen moves the selection
-/// as its binding names, arrows and Home/End included.
+/// as its binding names: j/k/g/G, the arrows, PageUp/PageDown and Home/End.
 #[test]
 fn the_list_keys_move_the_selection_as_named() {
     use crate::app::keys::PAGE_LINES;
@@ -294,16 +294,22 @@ fn the_list_keys_move_the_selection_as_named() {
         .map(|i| notification(&(last - i).to_string(), &i.to_string()))
         .collect();
     answer(&mut a, items);
+    let plain = |code| KeyEvent::new(code, KeyModifiers::NONE);
+    let shift_g = KeyEvent::new(KeyCode::Char('G'), KeyModifiers::SHIFT);
     for (key, want) in [
-        (KeyCode::Down, 1),
-        (KeyCode::Up, 0),
-        (KeyCode::PageDown, PAGE_LINES),
-        (KeyCode::PageDown, last),
-        (KeyCode::PageUp, last - PAGE_LINES),
-        (KeyCode::End, last),
-        (KeyCode::Home, 0),
+        (plain(KeyCode::Down), 1),
+        (press('j'), 2),
+        (press('k'), 1),
+        (plain(KeyCode::Up), 0),
+        (plain(KeyCode::PageDown), PAGE_LINES),
+        (plain(KeyCode::PageDown), last),
+        (plain(KeyCode::PageUp), last - PAGE_LINES),
+        (press('g'), 0),
+        (shift_g, last),
+        (plain(KeyCode::Home), 0),
+        (plain(KeyCode::End), last),
     ] {
-        a.key(KeyEvent::new(key, KeyModifiers::NONE));
+        a.key(key);
         assert_eq!(a.notifications.selected, Some(want), "{key:?}");
     }
 }
