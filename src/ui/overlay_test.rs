@@ -14,7 +14,8 @@ use crate::ui::{MIN_HEIGHT, MIN_WIDTH, color_enabled, draw};
 /// The buffer app draws on a width by height terminal.
 fn buffer(app: &App, width: u16, height: u16, color: bool) -> Buffer {
     let mut t = Terminal::new(TestBackend::new(width, height)).unwrap();
-    t.draw(|f| draw(f, app, color)).unwrap();
+    t.draw(|f| draw(f, app, color, &mut crate::ui::Cache::default()))
+        .unwrap();
     t.backend().buffer().clone()
 }
 
@@ -75,12 +76,41 @@ fn the_picker_shows_its_filter_its_items_and_its_keys() {
     assert!(has(&shown, "│› ▏"));
     assert!(has(&shown, "│every project"));
     assert!(has(&shown, "│gordon"));
-    assert!(has(&shown, " Enter choose · Esc cancel ─"), "{shown:#?}");
+    assert!(
+        has(
+            &shown,
+            " Enter choose · Esc cancel · Ctrl+f favourite · Ctrl+a archive ┘"
+        ),
+        "{shown:#?}"
+    );
     assert!(!has(&shown, "Tab mark"), "one choice: no marking");
     let shown = smallest(&with_picker(true, ""));
     assert!(has(&shown, "│[x] gordon"), "{shown:#?}");
     assert!(has(&shown, "│[ ] puckdb"));
-    assert!(has(&shown, " Enter choose · Esc cancel · Tab mark "));
+    assert!(
+        has(
+            &shown,
+            " Enter choose · Esc cancel · Tab mark · Ctrl+f favourite · Ctrl+a archive "
+        ),
+        "{shown:#?}"
+    );
+    let mut noted = with_picker(false, "");
+    if let Some(Modal::Picker(p)) = noted.modal.as_mut() {
+        p.notes = vec![String::new(), "★ archived".into()];
+    }
+    let shown = smallest(&noted);
+    assert!(has(&shown, "│gordon  ★ archived"), "{shown:#?}");
+    let row = shown
+        .iter()
+        .find(|l| l.contains("│puckdb"))
+        .expect("the puckdb row");
+    assert_eq!(
+        row.split('│')
+            .find(|c| c.starts_with("puckdb"))
+            .map(str::trim_end),
+        Some("puckdb"),
+        "no note past the notes: {shown:#?}"
+    );
     let shown = smallest(&with_picker(false, "zz"));
     assert!(has(&shown, "│› zz▏"));
     assert!(has(&shown, "│No match."), "{shown:#?}");

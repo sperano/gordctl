@@ -68,14 +68,16 @@ setting to fix. `gordctl --version` prints its version.
 | filter line | type to narrow the list, `Enter` keep, `Esc` put back the filter the edit started from |
 | search | type the query, arrows or `Ctrl+N`/`Ctrl+P` move, `PgUp`/`PgDn`, `Enter` open, `Esc` back to the list |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
+| board columns | `h`/`l` or `←`/`→` previous / next column; the list keys move within the column |
 | builds | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` the build's output, `x` cancel the build |
 | build output | `j`/`k` scroll, `PgUp`/`PgDn`, `g` top, `G` tail, `x` cancel the build, `Esc` back to the builds |
 | pods | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` the pod's task |
 | limits | `j`/`k` scroll, `PgUp`/`PgDn`, `g`/`G` top/bottom |
-| task page | `a` (or `m`) reply box, `x` the task's commands, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `Esc` back |
+| task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `x` the task's commands, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `Esc` back |
 | reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close (asks first when text is typed) |
 | confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
 | picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
+| project picker | `Ctrl+F` add to or remove from the favourites, `Ctrl+A` archive or bring back |
 
 `/` searches every project's tasks (closed ones included) for the
 words typed, in their title or description, once the typing pauses
@@ -114,14 +116,32 @@ them, then 6 s in all (15 s for an error). The screens need at least
 80x24; a smaller terminal shows a message instead. `NO_COLOR` set to
 anything but empty draws without colours.
 
+The board shows its status columns side by side when each gets at
+least 28 cells, and one list of them otherwise; a card shows its
+priority, open blockers, tags and agent (and its project on the board
+of every project). The project picker lists the favourites (`★`) first
+and the archived projects last. The board's project is remembered
+between runs in `$XDG_STATE_HOME/gordctl/project`
+(`~/.local/state/gordctl/project`).
+
 The inbox and the board are read again every 30 s while shown (they
-have no stream). A task page reads up to five transcript pages, then
+have no stream); the selection stays on the same task, or at its place
+in its column when the task is gone. A task page reads up to five transcript pages, then
 follows the stream after the last entry; it reconnects as the web app
 does (3 s, doubling to 30 s, a 429's `Retry-After` honoured) and stops
 on a refused token, a task gone or an event it cannot read (`r` reads
 the page again). A send that fails without an answer keeps its text and
 its idempotency key, so `Enter` retries it and Gordon decides it once;
 editing the text or changing the mode before the retry takes a new key.
+
+The thread and the description are rendered, not shown as source:
+Markdown (headings, emphasis, inline code, code blocks, lists, task
+lists, quotes, links, tables) and imported HTML (`descriptionFormat`
+`HTML`, Vikunja comments) go through one renderer, wrapped to the pane
+(code blocks are kept as written) and without their control characters.
+A link shows its text; `o` lists the page's links, bare URLs included,
+and opens the chosen one with `open` (macOS) or `xdg-open`: only `http`
+and `https` links are opened. Each entry is rendered once per width.
 
 ### Operations screens
 
@@ -209,5 +229,5 @@ spent: fix forward with the next one.
 ## Not done yet
 
 - Relations, task settings, subtask approvals, creating a task.
-- Markdown is shown as its text; imported HTML is reduced to text.
+- The run pane shows an agent's Markdown as its text.
 - The run pane shows the newest followed run only.

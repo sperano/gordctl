@@ -16,7 +16,8 @@ const HEIGHT: u16 = 24;
 /// The screen app draws, one string per row, trailing blanks trimmed.
 fn screen(app: &App) -> Vec<String> {
     let mut t = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
-    t.draw(|f| draw(f, app, true)).unwrap();
+    t.draw(|f| draw(f, app, true, &mut Cache::default()))
+        .unwrap();
     let buf = t.backend().buffer();
     (0..HEIGHT)
         .map(|y| {
@@ -313,7 +314,10 @@ fn the_board_title_names_its_filter_and_a_row_its_tags() {
     let mut a = app();
     a.show(Screen::Board);
     let mut t = summary("11", "Rust TUI");
-    t.tags = vec![crate::api::model::TaskTag { name: "ui".into() }];
+    t.tags = vec![crate::api::model::TaskTag {
+        name: "ui".into(),
+        color: String::new(),
+    }];
     let n = match a.load_board() {
         crate::app::Effect::LoadBoard(_, n) => n,
         other => panic!("{other:?}"),
@@ -339,7 +343,7 @@ fn the_board_title_names_its_filter_and_a_row_its_tags() {
         has(&rows, "Board · every project · filter: #ui · 1 of 1 loaded"),
         "{rows:#?}"
     );
-    assert!(has(&rows, "claude-opus #ui"), "{rows:#?}");
+    assert!(has(&rows, "[ui]"), "{rows:#?}");
 }
 
 #[test]

@@ -11,6 +11,7 @@ use super::outbox::Target;
 use super::picker::{Pick, Picker};
 use super::{App, Effect};
 use crate::api::commands::Command;
+use crate::api::model::ProjectMark;
 
 /// A dialog over the screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,6 +118,8 @@ impl App {
                 Some(Action::Toggle) => p.toggle(),
                 Some(Action::Close) => self.modal = None,
                 Some(Action::Choose) => return self.choose(),
+                Some(Action::Favorite) => return self.mark_highlighted(ProjectMark::Favorite),
+                Some(Action::Archive) => return self.mark_highlighted(ProjectMark::Archived),
                 None => {
                     if let KeyCode::Char(c) = k.code
                         && types_text(k.modifiers)
@@ -144,20 +147,6 @@ impl App {
         }
     }
 
-    /// Opens the picker of the board's project, on the project shown.
-    pub(crate) fn pick_project(&mut self) {
-        let b = &self.board;
-        let mut items = vec!["every project".to_string()];
-        items.extend(b.projects.iter().cloned());
-        let at = b
-            .project
-            .as_ref()
-            .and_then(|p| b.projects.iter().position(|x| x == p))
-            .map_or(0, |i| i + 1);
-        let p = Picker::new("Board project".into(), items, false, at, Pick::Project);
-        self.modal = Some(Modal::Picker(p));
-    }
-
     /// Closes the picker with its choice, unless it has none.
     fn choose(&mut self) -> Vec<Effect> {
         let Some(Modal::Picker(p)) = &self.modal else {
@@ -172,6 +161,7 @@ impl App {
         self.modal = None;
         match pick {
             Pick::Project => self.show_project((first > 0).then_some(item)),
+            Pick::Link(urls) => self.open_link(&urls[first]),
             Pick::Command {
                 task,
                 mut commands,

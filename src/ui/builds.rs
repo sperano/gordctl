@@ -1,6 +1,8 @@
 //! The builds screen: the builders' probes, then each queue's running,
 //! pending and recent builds, or the output of the build opened.
 
+use std::rc::Rc;
+
 use jiff::tz::TimeZone;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -166,7 +168,7 @@ fn output(frame: &mut Frame, area: Rect, o: &OutputView, v: &BuildsView, zone: &
     o.max.set(all.len().saturating_sub(height));
     let block = Block::bordered().title(title);
     frame.render_widget(
-        Paragraph::new(window(all, height, o.scroll)).block(block),
+        Paragraph::new(window(&[Rc::from(all)], height, o.scroll)).block(block),
         area,
     );
 }

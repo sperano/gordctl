@@ -1,6 +1,6 @@
 //! Values the tests build their pages from.
 
-use crate::api::model::{Task, TaskSummary, TranscriptEntry, TranscriptPage};
+use crate::api::model::{ProjectEntry, Task, TaskSummary, TranscriptEntry, TranscriptPage};
 use crate::app::notice::Level;
 use crate::app::{App, Effect, Msg};
 
@@ -15,8 +15,24 @@ pub fn summary(id: &str, title: &str) -> TaskSummary {
         mode: "DO".into(),
         agent: Some("claude-opus".into()),
         updated_at: "2026-12-23T10:00:00Z".into(),
+        priority: None,
         tags: vec![],
+        open_blockers: 0,
     }
+}
+
+/// A project with the owner's marks.
+pub fn project(name: &str, favorite: bool, archived: bool) -> ProjectEntry {
+    ProjectEntry {
+        name: name.into(),
+        favorite,
+        archived,
+    }
+}
+
+/// Unmarked projects of names.
+pub fn projects(names: &[&str]) -> Vec<ProjectEntry> {
+    names.iter().map(|n| project(n, false, false)).collect()
 }
 
 pub fn entry(id: &str, kind: &str, body: &str, key: Option<&str>) -> TranscriptEntry {
@@ -215,7 +231,8 @@ pub fn pods() -> crate::api::infra::model::Pods {
 pub fn drawn(a: &App, width: u16, height: u16) -> Vec<String> {
     let backend = ratatui::backend::TestBackend::new(width, height);
     let mut t = ratatui::Terminal::new(backend).unwrap();
-    t.draw(|f| crate::ui::draw(f, a, true)).unwrap();
+    t.draw(|f| crate::ui::draw(f, a, true, &mut crate::ui::Cache::default()))
+        .unwrap();
     let buf = t.backend().buffer();
     (0..height)
         .map(|y| {

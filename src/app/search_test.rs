@@ -58,7 +58,7 @@ fn slash_opens_an_empty_search_that_goes_back_to_the_list() {
     assert!(
         matches!(
             fx.as_slice(),
-            [Effect::LoadProjects, Effect::LoadBoard(None, _)]
+            [Effect::LoadProjects(_), Effect::LoadBoard(None, _)]
         ),
         "{fx:?}"
     );

@@ -2,6 +2,7 @@
 //! a message to `App`, which answers the effects to run (reads, the
 //! stream, sends). No I/O happens here, so all of it is tested directly.
 
+pub mod board;
 pub mod buildoutput;
 pub mod builds;
 pub mod commands;
@@ -9,6 +10,7 @@ pub mod dialog;
 pub mod filter;
 pub mod keymap;
 pub mod keys;
+pub mod links;
 pub mod notice;
 pub mod ops;
 pub mod outbox;
@@ -24,10 +26,12 @@ use crate::api::commands::Command;
 use crate::api::infra::OutputRead;
 use crate::api::infra::model::{AccountLimit, CancelBuildReceipt, GitHubRateLimit, Pods};
 use crate::api::model::{
-    Board, CommandOutcome, CommandReceipt, CommandTask, Inbox, Task, TaskSummary,
+    Board, CommandOutcome, CommandReceipt, CommandTask, Inbox, ProjectEntry, ProjectMark, Task,
+    TaskSummary,
 };
 use crate::stream::Update;
 use crate::stream::builds::BuildsUpdate;
+pub use board::BoardView;
 pub use dialog::{Confirm, Confirmed, Help, Modal};
 use filter::ListFilter;
 use notice::{Level, Notice, Notices};
@@ -58,15 +62,6 @@ pub struct Chats {
     pub selected: usize,
 }
 
-/// The board screen: the project shown (None: every project) and its rows.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BoardView {
-    pub projects: Vec<String>,
-    pub project: Option<String>,
-    pub rows: Rows,
-    pub filter: ListFilter,
-}
-
 /// A chat to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Chat {
@@ -81,7 +76,12 @@ pub enum Msg {
     Inbox(u64, Result<Inbox, ApiError>),
     /// The answer to the board read of that number.
     Board(u64, Result<Board, ApiError>),
-    Projects(Result<Vec<String>, ApiError>),
+    /// The answer to the projects read of that number.
+    Projects(u64, Result<Vec<ProjectEntry>, ApiError>),
+    /// The answer to a mark set on a project.
+    Marked(ProjectMark, Result<ProjectEntry, ApiError>),
+    /// The board's project written for the next run, or why it was not.
+    ProjectSaved(Result<(), String>),
     ChatProjects(Result<Vec<String>, ApiError>),
     /// A chat's task id, to open, for the chat request of that number.
     ChatOpened(u64, Result<String, ApiError>),
@@ -98,6 +98,8 @@ pub enum Msg {
     Refresh,
     /// The timer of the notice of that id fired.
     NoticeTimer(u64),
+    /// The browser opened a link, or why it did not.
+    Opened(Result<(), String>),
     /// The typing of the search's edit of that number paused.
     SearchTimer(u64),
     /// The tasks found for the search's edit of that number, and whether
@@ -134,7 +136,17 @@ pub enum Effect {
     /// Read a project's board (None: every project's), answering with the
     /// read's number.
     LoadBoard(Option<String>, u64),
-    LoadProjects,
+    /// Read the projects with their marks, answering with the read's
+    /// number.
+    LoadProjects(u64),
+    /// Set a project's mark to on.
+    MarkProject {
+        project: String,
+        mark: ProjectMark,
+        on: bool,
+    },
+    /// Remember the board's project (None: every project) for the next run.
+    SaveProject(Option<String>),
     LoadChatProjects,
     /// Open a chat, answering with the request's number.
     OpenChat(Chat, u64),
@@ -157,6 +169,9 @@ pub enum Effect {
         mode: String,
         text: String,
     },
+    /// Open an `http` or `https` URL in the browser, answering
+    /// `Msg::Opened`.
+    OpenUrl(String),
     /// Read what the command menu needs of task id, answering with the
     /// request's number.
     LoadCommandTask {
@@ -259,6 +274,9 @@ pub struct App {
     requests: u64,
     inbox_read: u64,
     board_read: u64,
+    /// The number of the newest projects read, also moved on by each mark
+    /// sent: a read sent before a mark answers with the marks it had.
+    project_list_read: u64,
     /// The chat request the chats screen waits for, None once it is left.
     chat_open: Option<u64>,
     /// The command menu's read the screen waits for, None once it is left.
@@ -292,6 +310,7 @@ impl App {
             requests: 0,
             inbox_read: 0,
             board_read: 0,
+            project_list_read: 0,
             chat_open: None,
             menu_read: None,
             outbox: Vec::new(),
@@ -316,6 +335,18 @@ impl App {
     pub(crate) fn load_board(&mut self) -> Effect {
         self.board_read = self.next_request();
         Effect::LoadBoard(self.board.project.clone(), self.board_read)
+    }
+
+    /// The projects read, the newest from now on.
+    fn load_projects(&mut self) -> Effect {
+        self.project_list_read += 1;
+        Effect::LoadProjects(self.project_list_read)
+    }
+
+    /// Drops the answer of every projects read sent so far: a mark is on
+    /// its way, which they do not carry.
+    pub(crate) fn supersede_projects_reads(&mut self) {
+        self.project_list_read += 1;
     }
 
     /// The request opening chat, the one the chats screen now waits for.
@@ -375,9 +406,16 @@ impl App {
             }
             // Superseded by a newer read, which answers in its turn.
             Msg::Inbox(..) | Msg::Board(..) => vec![],
-            Msg::Projects(r) => {
-                if let Some(p) = self.ok(r) {
-                    self.board.projects = p;
+            Msg::Projects(n, r) => {
+                if n == self.project_list_read {
+                    self.projects_read(r);
+                }
+                vec![]
+            }
+            Msg::Marked(mark, r) => self.marked(mark, r),
+            Msg::ProjectSaved(r) => {
+                if let Err(e) = r {
+                    self.tell(Level::Error, format!("cannot remember the project: {e}"));
                 }
                 vec![]
             }
@@ -404,6 +442,12 @@ impl App {
             Msg::Refresh => self.refresh(),
             Msg::NoticeTimer(id) => {
                 self.notices.timer(id);
+                vec![]
+            }
+            Msg::Opened(r) => {
+                if let Err(e) = r {
+                    self.tell(Level::Error, format!("not opened: {e}"));
+                }
                 vec![]
             }
             Msg::SearchTimer(edit) => self.search_timer(edit),
@@ -460,7 +504,7 @@ impl App {
     pub(crate) fn reads(&mut self, screen: Screen) -> Vec<Effect> {
         match screen {
             Screen::Inbox => vec![self.load_inbox()],
-            Screen::Board => vec![Effect::LoadProjects, self.load_board()],
+            Screen::Board => vec![self.load_projects(), self.load_board()],
             Screen::Chats => vec![Effect::LoadChatProjects],
             Screen::Task => self
                 .task
