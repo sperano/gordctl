@@ -2,24 +2,37 @@
 //! a message to `App`, which answers the effects to run (reads, the
 //! stream, sends). No I/O happens here, so all of it is tested directly.
 
+pub mod board;
+pub mod commands;
 pub mod details;
 pub mod dialog;
+pub mod filter;
 pub mod keymap;
 pub mod keys;
 pub mod notice;
+pub mod outbox;
 pub mod picker;
 pub mod rows;
+pub mod search;
 pub mod thread;
 
 use std::time::Duration;
 
 use crate::api::ApiError;
-use crate::api::model::{Board, CommandReceipt, Inbox, Task};
+use crate::api::commands::Command;
+use crate::api::model::{
+    Board, CommandOutcome, CommandReceipt, CommandTask, Inbox, ProjectEntry, ProjectMark, Task,
+    TaskSummary,
+};
 use crate::config::WebUrl;
 use crate::stream::Update;
+pub use board::BoardView;
 pub use dialog::{Confirm, Confirmed, Help, Modal};
+use filter::ListFilter;
 use notice::{Level, Notice, Notices};
+use outbox::Sent;
 use rows::Rows;
+use search::SearchView;
 use thread::TaskView;
 
 /// The screens.
@@ -29,6 +42,7 @@ pub enum Screen {
     Board,
     Chats,
     Task,
+    Search,
 }
 
 /// The chats screen: the global chat, then each project with an ask Session.
@@ -37,14 +51,6 @@ pub struct Chats {
     pub projects: Vec<String>,
     /// 0 is the global chat, i+1 the project projects[i].
     pub selected: usize,
-}
-
-/// The board screen: the project shown (None: every project) and its rows.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BoardView {
-    pub projects: Vec<String>,
-    pub project: Option<String>,
-    pub rows: Rows,
 }
 
 /// A chat to open.
@@ -61,7 +67,12 @@ pub enum Msg {
     Inbox(u64, Result<Inbox, ApiError>),
     /// The answer to the board read of that number.
     Board(u64, Result<Board, ApiError>),
-    Projects(Result<Vec<String>, ApiError>),
+    /// The answer to the projects read of that number.
+    Projects(u64, Result<Vec<ProjectEntry>, ApiError>),
+    /// The answer to a mark set on a project.
+    Marked(ProjectMark, Result<ProjectEntry, ApiError>),
+    /// The board's project written for the next run, or why it was not.
+    ProjectSaved(Result<(), String>),
     ChatProjects(Result<Vec<String>, ApiError>),
     /// A chat's task id, to open, for the chat request of that number.
     ChatOpened(u64, Result<String, ApiError>),
@@ -70,6 +81,12 @@ pub enum Msg {
     Task(u64, Result<Option<(Box<Task>, bool)>, ApiError>),
     Stream(u64, Update),
     Sent(u64, Result<CommandReceipt, ApiError>),
+    /// The answer to the command menu's read of that number.
+    CommandTask(u64, Result<Option<CommandTask>, ApiError>),
+    /// The answer to the command sent under that key.
+    CommandSent(String, Result<CommandReceipt, ApiError>),
+    /// What became of the command sent under that key.
+    Outcome(String, Result<CommandOutcome, ApiError>),
     /// The refresh clock: the inbox and the board have no stream.
     Refresh,
     /// The timer of the notice of that id fired.
@@ -78,6 +95,11 @@ pub enum Msg {
     Opened(String, Result<(), String>),
     /// The clipboard write failed.
     CopyFailed(String),
+    /// The typing of the search's edit of that number paused.
+    SearchTimer(u64),
+    /// The tasks found for the search's edit of that number, and whether
+    /// Gordon found more.
+    Search(u64, Result<(Vec<TaskSummary>, bool), ApiError>),
 }
 
 /// Work for the runtime.
@@ -88,7 +110,17 @@ pub enum Effect {
     /// Read a project's board (None: every project's), answering with the
     /// read's number.
     LoadBoard(Option<String>, u64),
-    LoadProjects,
+    /// Read the projects with their marks, answering with the read's
+    /// number.
+    LoadProjects(u64),
+    /// Set a project's mark to on.
+    MarkProject {
+        project: String,
+        mark: ProjectMark,
+        on: bool,
+    },
+    /// Remember the board's project (None: every project) for the next run.
+    SaveProject(Option<String>),
     LoadChatProjects,
     /// Open a chat, answering with the request's number.
     OpenChat(Chat, u64),
@@ -111,6 +143,25 @@ pub enum Effect {
         mode: String,
         text: String,
     },
+    /// Read what the command menu needs of task id, answering with the
+    /// request's number.
+    LoadCommandTask {
+        id: String,
+        request: u64,
+    },
+    /// Send command on task id under key.
+    Command {
+        id: String,
+        key: String,
+        command: Command,
+    },
+    /// Read what became of the command sent on task id under key, once
+    /// after has passed.
+    PollOutcome {
+        id: String,
+        key: String,
+        after: Duration,
+    },
     /// Answer `Msg::NoticeTimer(id)` once after has passed.
     NoticeTimer {
         id: u64,
@@ -120,6 +171,16 @@ pub enum Effect {
     OpenUrl(String),
     /// Put the text on the terminal's clipboard.
     Copy(String),
+    /// Answer `Msg::SearchTimer(edit)` once after has passed.
+    SearchTimer {
+        edit: u64,
+        after: Duration,
+    },
+    /// Search every project for query, answering with edit.
+    Search {
+        query: String,
+        edit: u64,
+    },
 }
 
 /// The client's state.
@@ -130,6 +191,7 @@ pub struct App {
     /// The screen the task page goes back to.
     pub back: Screen,
     pub inbox: Rows,
+    pub inbox_filter: ListFilter,
     pub board: BoardView,
     pub chats: Chats,
     pub task: Option<TaskView>,
@@ -138,6 +200,7 @@ pub struct App {
     pub visited: Vec<String>,
     /// The web app's URL, for the task pages opened and copied.
     pub web: Option<WebUrl>,
+    pub search: SearchView,
     /// The status line's notices: info, success and error text.
     pub notices: Notices,
     /// The dialog over the screen, which takes the keys.
@@ -152,8 +215,15 @@ pub struct App {
     requests: u64,
     inbox_read: u64,
     board_read: u64,
+    /// The number of the newest projects read, also moved on by each mark
+    /// sent: a read sent before a mark answers with the marks it had.
+    project_list_read: u64,
     /// The chat request the chats screen waits for, None once it is left.
     chat_open: Option<u64>,
+    /// The command menu's read the screen waits for, None once it is left.
+    menu_read: Option<u64>,
+    /// The commands sent and not decided yet.
+    pub outbox: Vec<Sent>,
     new_key: fn() -> String,
 }
 
@@ -166,11 +236,13 @@ impl App {
             screen: Screen::Inbox,
             back: Screen::Inbox,
             inbox: Rows::default(),
+            inbox_filter: ListFilter::default(),
             board: BoardView::default(),
             chats: Chats::default(),
             task: None,
             visited: Vec::new(),
             web: None,
+            search: SearchView::default(),
             notices: Notices::default(),
             modal: None,
             help: None,
@@ -179,14 +251,17 @@ impl App {
             requests: 0,
             inbox_read: 0,
             board_read: 0,
+            project_list_read: 0,
             chat_open: None,
+            menu_read: None,
+            outbox: Vec::new(),
             new_key,
         };
         let fx = vec![app.load_inbox()];
         (app, fx)
     }
 
-    fn next_request(&mut self) -> u64 {
+    pub(crate) fn next_request(&mut self) -> u64 {
         self.requests += 1;
         self.requests
     }
@@ -201,6 +276,18 @@ impl App {
     pub(crate) fn load_board(&mut self) -> Effect {
         self.board_read = self.next_request();
         Effect::LoadBoard(self.board.project.clone(), self.board_read)
+    }
+
+    /// The projects read, the newest from now on.
+    fn load_projects(&mut self) -> Effect {
+        self.project_list_read += 1;
+        Effect::LoadProjects(self.project_list_read)
+    }
+
+    /// Drops the answer of every projects read sent so far: a mark is on
+    /// its way, which they do not carry.
+    pub(crate) fn supersede_projects_reads(&mut self) {
+        self.project_list_read += 1;
     }
 
     /// The request opening chat, the one the chats screen now waits for.
@@ -245,21 +332,31 @@ impl App {
         match msg {
             Msg::Inbox(n, r) if n == self.inbox_read => {
                 if let Some(i) = self.ok(r) {
-                    self.inbox.replace(rows::inbox_rows(&i));
+                    self.inbox_filter
+                        .load(rows::inbox_rows(&i), &mut self.inbox);
                 }
                 vec![]
             }
             Msg::Board(n, r) if n == self.board_read => {
                 if let Some(b) = self.ok(r) {
-                    self.board.rows.replace(rows::board_rows(&b));
+                    self.board
+                        .filter
+                        .load(rows::board_rows(&b), &mut self.board.rows);
                 }
                 vec![]
             }
             // Superseded by a newer read, which answers in its turn.
             Msg::Inbox(..) | Msg::Board(..) => vec![],
-            Msg::Projects(r) => {
-                if let Some(p) = self.ok(r) {
-                    self.board.projects = p;
+            Msg::Projects(n, r) => {
+                if n == self.project_list_read {
+                    self.projects_read(r);
+                }
+                vec![]
+            }
+            Msg::Marked(mark, r) => self.marked(mark, r),
+            Msg::ProjectSaved(r) => {
+                if let Err(e) = r {
+                    self.tell(Level::Error, format!("cannot remember the project: {e}"));
                 }
                 vec![]
             }
@@ -280,6 +377,9 @@ impl App {
                 self.sent(g, &r);
                 vec![]
             }
+            Msg::CommandTask(n, r) => self.command_task_read(n, r),
+            Msg::CommandSent(key, r) => self.command_sent(&key, r),
+            Msg::Outcome(key, r) => self.outcome_read(&key, r),
             Msg::Refresh => self.refresh(),
             Msg::NoticeTimer(id) => {
                 self.notices.timer(id);
@@ -293,6 +393,8 @@ impl App {
                 self.tell(Level::Error, format!("cannot copy the link: {e}"));
                 vec![]
             }
+            Msg::SearchTimer(edit) => self.search_timer(edit),
+            Msg::Search(edit, r) => self.found(edit, r),
         }
     }
 
@@ -322,6 +424,7 @@ impl App {
         if screen != Screen::Chats {
             self.chat_open = None;
         }
+        self.menu_read = None;
         self.screen = screen;
         fx.extend(self.reads(screen));
         fx
@@ -331,7 +434,7 @@ impl App {
     pub(crate) fn reads(&mut self, screen: Screen) -> Vec<Effect> {
         match screen {
             Screen::Inbox => vec![self.load_inbox()],
-            Screen::Board => vec![Effect::LoadProjects, self.load_board()],
+            Screen::Board => vec![self.load_projects(), self.load_board()],
             Screen::Chats => vec![Effect::LoadChatProjects],
             Screen::Task => self
                 .task
@@ -343,13 +446,14 @@ impl App {
                     }]
                 })
                 .unwrap_or_default(),
+            Screen::Search => self.search_read(),
         }
     }
 
     fn refresh(&mut self) -> Vec<Effect> {
         match self.screen {
             Screen::Inbox | Screen::Board => self.reads(self.screen),
-            Screen::Chats | Screen::Task => vec![],
+            Screen::Chats | Screen::Task | Screen::Search => vec![],
         }
     }
 
@@ -366,6 +470,7 @@ impl App {
     /// Shows task id's page, read afresh, in place of the page shown.
     pub(crate) fn open_page(&mut self, id: String) -> Vec<Effect> {
         self.generation += 1;
+        self.menu_read = None;
         self.task = Some(TaskView::new(id.clone(), self.generation));
         self.screen = Screen::Task;
         vec![

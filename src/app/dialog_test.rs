@@ -63,7 +63,7 @@ fn esc_on_a_reply_asks_before_dropping_it_naming_the_task() {
         panic!("{:?}", a.modal)
     };
     assert_eq!(
-        (c.action.as_str(), c.task.as_str(), c.then),
+        (c.action.as_str(), c.task.as_str(), c.then.clone()),
         (
             "Discard the reply",
             "#151 Rust TUI",
@@ -126,7 +126,7 @@ fn a_question_answered_for_another_page_leaves_this_ones_reply() {
 fn on_board(projects: &[&str], shown: Option<&str>) -> App {
     let mut a = app();
     a.screen = Screen::Board;
-    a.board.projects = projects.iter().map(|p| (*p).to_string()).collect();
+    a.board.projects = crate::fixtures::projects(projects);
     a.board.project = shown.map(str::to_owned);
     a
 }
@@ -156,7 +156,13 @@ fn p_picks_the_boards_project_by_filtering() {
     assert_eq!(picked(&a).filter, "g");
     assert!(!a.quit && a.screen == Screen::Board, "q filtered");
     let fx = press(&mut a, KeyCode::Enter);
-    assert_eq!(fx, vec![Effect::LoadBoard(Some("gordon".into()), 2)]);
+    assert_eq!(
+        fx,
+        vec![
+            Effect::LoadBoard(Some("gordon".into()), 2),
+            Effect::SaveProject(Some("gordon".into()))
+        ]
+    );
     assert_eq!(
         (a.modal.is_none(), a.board.project.as_deref()),
         (true, Some("gordon"))
@@ -170,7 +176,7 @@ fn picking_every_project_shows_every_projects_board() {
     press(&mut a, KeyCode::Up);
     assert_eq!(
         press(&mut a, KeyCode::Enter),
-        vec![Effect::LoadBoard(None, 2)]
+        vec![Effect::LoadBoard(None, 2), Effect::SaveProject(None)]
     );
     assert_eq!(a.board.project, None);
 }

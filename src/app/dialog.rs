@@ -7,8 +7,11 @@ use crossterm::event::{KeyCode, KeyEvent};
 
 use super::keymap::Action;
 use super::keys::types_text;
+use super::outbox::Target;
 use super::picker::{Pick, Picker};
 use super::{App, Effect};
+use crate::api::commands::Command;
+use crate::api::model::ProjectMark;
 
 /// A dialog over the screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,11 +21,13 @@ pub enum Modal {
 }
 
 /// What a confirmed dialog does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Confirmed {
     /// Closes the reply box of the task page of that generation, its
     /// text dropped.
     DiscardReply(u64),
+    /// Sends the command on the task.
+    Command(Target, Command),
 }
 
 /// A question before an action: it names the action and the task.
@@ -69,6 +74,11 @@ impl App {
                 None => format!("#{id}"),
             }
         });
+        self.confirm_on(action, task, then);
+    }
+
+    /// Asks before action on the task named task.
+    pub(crate) fn confirm_on(&mut self, action: &str, task: String, then: Confirmed) {
         self.modal = Some(Modal::Confirm(Confirm {
             action: action.to_owned(),
             task,
@@ -89,7 +99,7 @@ impl App {
     pub(crate) fn modal_key(&mut self, action: Option<Action>, k: KeyEvent) -> Vec<Effect> {
         match self.modal.as_mut() {
             Some(Modal::Confirm(c)) => {
-                let then = c.then;
+                let then = c.then.clone();
                 match action {
                     Some(Action::Yes) => {
                         self.modal = None;
@@ -106,6 +116,8 @@ impl App {
                 Some(Action::Toggle) => p.toggle(),
                 Some(Action::Close) => self.modal = None,
                 Some(Action::Choose) => return self.choose(),
+                Some(Action::Favorite) => return self.mark_highlighted(ProjectMark::Favorite),
+                Some(Action::Archive) => return self.mark_highlighted(ProjectMark::Archived),
                 None => {
                     if let KeyCode::Char(c) = k.code
                         && types_text(k.modifiers)
@@ -128,21 +140,8 @@ impl App {
                 }
                 vec![]
             }
+            Confirmed::Command(task, command) => self.send_command(task, command),
         }
-    }
-
-    /// Opens the picker of the board's project, on the project shown.
-    pub(crate) fn pick_project(&mut self) {
-        let b = &self.board;
-        let mut items = vec!["every project".to_string()];
-        items.extend(b.projects.iter().cloned());
-        let at = b
-            .project
-            .as_ref()
-            .and_then(|p| b.projects.iter().position(|x| x == p))
-            .map_or(0, |i| i + 1);
-        let p = Picker::new("Board project".into(), items, false, at, Pick::Project);
-        self.modal = Some(Modal::Picker(p));
     }
 
     /// Closes the picker with its choice, unless it has none.
@@ -159,6 +158,18 @@ impl App {
         self.modal = None;
         match pick {
             Pick::Project => self.show_project((first > 0).then_some(item)),
+            Pick::Command {
+                task,
+                mut commands,
+                agents,
+            } => {
+                let command = commands.swap_remove(first);
+                self.command_chosen(task, command, agents)
+            }
+            Pick::Agent { task } => {
+                let agent = (first > 0).then_some(item);
+                self.ask_or_send(task, Command::Start { agent })
+            }
         }
     }
 }

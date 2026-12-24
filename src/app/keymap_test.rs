@@ -14,6 +14,9 @@ fn press(k: &Key) -> KeyEvent {
 fn layers() -> Vec<(&'static str, App)> {
     let mut board = app();
     board.screen = Screen::Board;
+    let mut columns = app();
+    columns.screen = Screen::Board;
+    columns.board.columns.set(true);
     let mut chats = app();
     chats.screen = Screen::Chats;
     let mut compose = on_task(&["ASK"]);
@@ -25,15 +28,22 @@ fn layers() -> Vec<(&'static str, App)> {
     multi.modal = Some(Modal::Picker(p));
     let mut help = app();
     help.help = Some(Help::default());
+    let mut search = app();
+    search.open_search();
+    let mut filter = app();
+    filter.edit_filter();
     vec![
         ("inbox", app()),
         ("board", board),
+        ("board columns", columns),
         ("chats", chats),
         ("task", on_task(&["ASK"])),
         ("compose", compose),
         ("confirm", confirm),
         ("multi picker", multi),
         ("help", help),
+        ("search", search),
+        ("filter", filter),
     ]
 }
 
@@ -60,15 +70,21 @@ fn every_key_named_resolves_to_its_bindings_action() {
 fn the_layers_take_their_own_keys() {
     let titles = |a: &App| active(a).iter().map(|s| s.title).collect::<Vec<_>>();
     let l = layers();
-    let want: [&[&str]; 8] = [
+    let want: [&[&str]; 11] = [
         &["Everywhere", "List", "Screens"],
         &["Everywhere", "List", "Board", "Screens"],
+        &["Everywhere", "List", "Columns", "Board", "Screens"],
         &["Everywhere", "Chats", "Screens"],
         &["Everywhere", "Task page", "Task links", "Screens"],
         &["Everywhere", "Reply box"],
         &["Everywhere", "Confirm"],
-        &["Everywhere", "Picker", "Several choices"],
+        &["Everywhere", "Picker", "Several choices", "Project"],
         &["Everywhere", "Help"],
+        &["Everywhere", "Search"],
+        &[
+            "Everywhere",
+            "Filter (words +project @agent #tag status:review)",
+        ],
     ];
     for ((name, a), want) in l.iter().zip(want) {
         assert_eq!(titles(a), want, "{name}");
@@ -76,7 +92,7 @@ fn the_layers_take_their_own_keys() {
     let mut single = app();
     let p = Picker::new("P".into(), vec![], false, 0, Pick::Project);
     single.modal = Some(Modal::Picker(p));
-    assert_eq!(titles(&single), ["Everywhere", "Picker"]);
+    assert_eq!(titles(&single), ["Everywhere", "Picker", "Project"]);
 }
 
 #[test]
@@ -138,7 +154,7 @@ fn keys_are_named_as_on_the_keyboard() {
 fn the_hints_name_the_first_key_of_each_hinted_binding() {
     assert_eq!(
         hints(&active(&app())),
-        "Enter open · ? help · q quit",
+        "Enter open · x commands · f filter · / search · ? help · q quit",
         "Ctrl+C is not hinted"
     );
     assert_eq!(hints(&[&CONFIRM]), "y yes · n no");

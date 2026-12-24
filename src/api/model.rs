@@ -18,6 +18,39 @@ pub struct TaskSummary {
     pub agent: Option<String>,
     #[serde(default)]
     pub updated_at: String,
+    /// The owner's priority (`TaskPriority`), read on the board only.
+    #[serde(default)]
+    pub priority: Option<String>,
+    /// The owner's tags, read on the board only.
+    #[serde(default)]
+    pub tags: Vec<TaskTag>,
+    /// How many tasks blocking it are open, read on the board only.
+    #[serde(default)]
+    pub open_blockers: u32,
+}
+
+/// A tag as a task carries it (`TaskTag`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TaskTag {
+    pub name: String,
+    /// A lowercase #rrggbb.
+    #[serde(default)]
+    pub color: String,
+}
+
+/// A project with the owner's marks on it (`ProjectEntry`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ProjectEntry {
+    pub name: String,
+    pub favorite: bool,
+    pub archived: bool,
+}
+
+/// A mark the owner sets on a project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectMark {
+    Favorite,
+    Archived,
 }
 
 /// The inbox page (`Inbox`).
@@ -61,13 +94,6 @@ pub struct PullRequest {
     pub repository: String,
     pub number: u64,
     pub url: String,
-}
-
-/// An owner's tag on a task (`TaskTag`).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct TaskTag {
-    pub name: String,
-    pub color: String,
 }
 
 /// The tasks related to a task, by kind (`Relations`).
@@ -243,4 +269,60 @@ pub struct ProjectChat {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct GlobalChat {
     pub id: String,
+}
+
+/// What the worker made of a stored command (`CommandOutcome`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CommandOutcome {
+    /// WAITING, RECORDED, REFUSED or FAILED.
+    pub state: String,
+    /// For REFUSED: the task was already as the command asked.
+    #[serde(default)]
+    pub unchanged: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// A task as a command menu reads it: what decides the commands offered.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // the schema's flags, as it names them
+pub struct CommandTask {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub archived: bool,
+    pub deleted: bool,
+    pub auto_merge: bool,
+    pub fix_suggestions: bool,
+    #[serde(default)]
+    pub agent: Option<String>,
+    /// The configured agents a task may take.
+    #[serde(default)]
+    pub agents: Vec<String>,
+    #[serde(default)]
+    pub pull_requests: Vec<MergedPullRequest>,
+    /// The task's runs, most recently created first.
+    #[serde(default)]
+    pub runs: Vec<RunSummary>,
+}
+
+/// A pull request's number and its merge commit once merged.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergedPullRequest {
+    pub number: u64,
+    #[serde(default)]
+    pub merge_sha: Option<String>,
+}
+
+/// A run as the command menu reads it (`Run`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RunSummary {
+    pub family: String,
+    /// submitting, active or finished.
+    pub state: String,
+    #[serde(default)]
+    pub phase: Option<String>,
+    pub restartable: bool,
 }

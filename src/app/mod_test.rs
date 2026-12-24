@@ -37,8 +37,9 @@ fn answers_fill_the_lists_and_errors_are_told() {
         Some("1"),
         "an error keeps what was read"
     );
-    a.update(Msg::Projects(Ok(vec!["gordon".into()])));
-    assert_eq!(a.board.projects, vec!["gordon"]);
+    a.show(Screen::Board);
+    a.update(Msg::Projects(1, Ok(crate::fixtures::projects(&["gordon"]))));
+    assert_eq!(a.board.projects, crate::fixtures::projects(&["gordon"]));
     a.chats.selected = 5;
     a.update(Msg::ChatProjects(Ok(vec!["gordon".into()])));
     assert_eq!((a.chats.projects.len(), a.chats.selected), (1, 1));
@@ -66,7 +67,7 @@ fn an_older_board_read_answering_late_is_dropped() {
     a.update(Msg::Refresh);
     assert_eq!(
         a.update(Msg::Refresh),
-        vec![Effect::LoadProjects, Effect::LoadBoard(None, 3)]
+        vec![Effect::LoadProjects(2), Effect::LoadBoard(None, 3)]
     );
     a.update(Msg::Board(3, Ok(board("5"))));
     a.update(Msg::Board(2, Ok(board("6"))));
@@ -248,7 +249,7 @@ fn leaving_the_task_stops_its_stream() {
     assert!(a.task.is_none());
     assert_eq!(
         a.show(Screen::Board),
-        vec![Effect::LoadProjects, Effect::LoadBoard(None, 3)]
+        vec![Effect::LoadProjects(1), Effect::LoadBoard(None, 3)]
     );
     assert_eq!(a.show(Screen::Chats), vec![Effect::LoadChatProjects]);
 }
@@ -313,7 +314,7 @@ fn refresh_reads_only_the_lists_shown() {
     assert_eq!(
         a.update(Msg::Refresh),
         vec![
-            Effect::LoadProjects,
+            Effect::LoadProjects(1),
             Effect::LoadBoard(Some("gordon".into()), 3)
         ]
     );

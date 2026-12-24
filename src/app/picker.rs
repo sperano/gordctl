@@ -4,12 +4,25 @@
 
 use std::collections::BTreeSet;
 
+use super::outbox::Target;
+use crate::api::commands::Command;
+
 /// What a picker's choice is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pick {
     /// The board's project: item 0 is every project, item i+1 the
     /// project projects[i].
     Project,
+    /// The command menu of task: item i is commands[i]. agents are what a
+    /// start may assign when the task has none (None: it has one).
+    Command {
+        task: Target,
+        commands: Vec<Command>,
+        agents: Option<Vec<String>>,
+    },
+    /// The agent a start of task assigns: item 0 is the project's
+    /// default, every other item an agent's name.
+    Agent { task: Target },
 }
 
 /// The picker's state.
@@ -17,6 +30,9 @@ pub enum Pick {
 pub struct Picker {
     pub title: String,
     pub items: Vec<String>,
+    /// What is drawn after each item, by index in items (none past its
+    /// end); the filter does not read it.
+    pub notes: Vec<String>,
     pub filter: String,
     /// The highlighted item, as a position in `visible()`.
     pub cursor: usize,
@@ -35,12 +51,30 @@ impl Picker {
         Self {
             title,
             items,
+            notes: Vec::new(),
             filter: String::new(),
             cursor,
             marked: BTreeSet::new(),
             multi,
             pick,
         }
+    }
+
+    /// The picker with notes drawn after its items.
+    #[must_use]
+    pub fn with_notes(mut self, notes: Vec<String>) -> Self {
+        self.notes = notes;
+        self
+    }
+
+    /// The note of item i, empty without one.
+    pub fn note(&self, i: usize) -> &str {
+        self.notes.get(i).map_or("", String::as_str)
+    }
+
+    /// Highlights item i if the filter keeps it, else the first item kept.
+    pub fn highlight(&mut self, i: usize) {
+        self.cursor = self.visible().iter().position(|&v| v == i).unwrap_or(0);
     }
 
     /// The indexes of the items the filter keeps, in order.

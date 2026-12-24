@@ -63,14 +63,48 @@ setting to fix. `gordctl --version` prints its version.
 | Where | Keys |
 | --- | --- |
 | everywhere | `Ctrl+C` quit |
-| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `r` reload, `?` the screen's keys, `q` quit |
-| lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open |
+| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `/` search, `r` reload, `?` the screen's keys, `q` quit |
+| lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `x` the selected task's commands, `f` filter, `F` clear the filter |
+| filter line | type to narrow the list, `Enter` keep, `Esc` put back the filter the edit started from |
+| search | type the query, arrows or `Ctrl+N`/`Ctrl+P` move, `PgUp`/`PgDn`, `Enter` open, `Esc` back to the list |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
-| task page | `a` (or `m`) reply box, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` next pane (thread, run, details), `d` details pane (or back to the thread), `Esc` back |
+| board columns | `h`/`l` or `←`/`→` previous / next column; the list keys move within the column |
+| task page | `a` (or `m`) reply box, `x` the task's commands, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` next pane (thread, run, details), `d` details pane (or back to the thread), `Esc` back |
 | task details | `j`/`k` (or `PgUp`/`PgDn`, `G`) select a pull request or related task, `Enter` open it, `p` open the pull request (the selected one, else the newest), `o` open the task's web page, `y` copy its link |
 | reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close (asks first when text is typed) |
 | confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
 | picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
+| project picker | `Ctrl+F` add to or remove from the favourites, `Ctrl+A` archive or bring back |
+
+`/` searches every project's tasks (closed ones included) for the
+words typed, in their title or description, once the typing pauses
+for 250 ms; an answer to an older query is dropped, and the first 50
+tasks found are shown. `Enter` opens the task chosen, and `Esc` on its
+page comes back to the search. A query that is a task id (`12` or
+`#12`) opens that task directly on `Enter`, unless a task found was
+chosen with the arrows.
+
+`f` filters the inbox or the board by the tasks already read, as
+typed: a word must be in the title (or be the task's id), `+project`,
+`@agent`, `#tag` and `status:review` (`waiting_on_you`,
+`ready-to-merge`, ...) keep the tasks with that field, several values
+of one field keep a task with any of them, and every word and field
+must match, case ignored. The list's title shows the filter and how
+many of the tasks read it keeps while it is set; each list keeps its
+own filter across its reads and the board's projects.
+
+### Task commands
+
+`x` on a task page, or on a selected inbox or board row, reads the task
+and lists the commands its state takes: start (with a choice of agent
+when the task has none), cancel, restart a failed run, re-review the
+pull request, merge when green (or stop it), run the post-merge steps,
+turn fixing review suggestions on or off, close as done or as won't do.
+Cancelling, closing, merging and post-merge steps ask first. Gordon
+queues each command and decides it later: the status line says it is
+stored, then whether it was done, changed nothing or was refused, with
+Gordon's reason. A command whose answer was lost is sent again under the
+same idempotency key when chosen again, so it is decided once.
 
 The details pane shows the task's status, mode, agent, effort,
 priority, tags, flags, snooze, open blockers and cost, its pull
@@ -95,8 +129,17 @@ them, then 6 s in all (15 s for an error). The screens need at least
 80x24; a smaller terminal shows a message instead. `NO_COLOR` set to
 anything but empty draws without colours.
 
+The board shows its status columns side by side when each gets at
+least 28 cells, and one list of them otherwise; a card shows its
+priority, open blockers, tags and agent (and its project on the board
+of every project). The project picker lists the favourites (`★`) first
+and the archived projects last. The board's project is remembered
+between runs in `$XDG_STATE_HOME/gordctl/project`
+(`~/.local/state/gordctl/project`).
+
 The inbox and the board are read again every 30 s while shown (they
-have no stream). A task page reads up to five transcript pages, then
+have no stream); the selection stays on the same task, or at its place
+in its column when the task is gone. A task page reads up to five transcript pages, then
 follows the stream after the last entry; it reconnects as the web app
 does (3 s, doubling to 30 s, a 429's `Retry-After` honoured) and stops
 on a refused token, a task gone or an event it cannot read (`r` reads
@@ -161,8 +204,7 @@ spent: fix forward with the next one.
 
 ## Not done yet
 
-- Task commands beyond messages (start, cancel, merge when green,
-  relations, subtask approvals), creating a task, search.
+- Relations, task settings, subtask approvals, creating a task.
 - Markdown is shown as its text; imported HTML is reduced to text.
 - The run pane shows the newest followed run only.
 - The details pane follows the stream for the status, mode and agent

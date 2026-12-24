@@ -1,0 +1,162 @@
+use serde_json::json;
+use wiremock::matchers::{body_json, body_partial_json};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use super::*;
+use crate::api::model::{MergedPullRequest, RunSummary};
+use crate::fixtures::{self, client, data};
+
+const RECEIPT: &str = "{ task command duplicate }";
+
+#[test]
+fn each_command_is_its_mutation_with_its_own_arguments() {
+    let start = Command::Start { agent: None }.document();
+    assert_eq!(
+        start,
+        format!(
+            "mutation StartTask($id: ID!, $key: String!, $agent: String) {{ startTask(id: $id, key: $key, agent: $agent) {RECEIPT} }}"
+        )
+    );
+    assert_eq!(
+        Command::SetFixSuggestions(false).document(),
+        format!(
+            "mutation SetFixSuggestions($id: ID!, $key: String!, $on: Boolean!) {{ setFixSuggestions(id: $id, key: $key, on: $on) {RECEIPT} }}"
+        )
+    );
+    assert_eq!(
+        Command::CancelMergeWhenGreen.document(),
+        format!(
+            "mutation CancelMergeWhenGreen($id: ID!, $key: String!) {{ cancelMergeWhenGreen(id: $id, key: $key) {RECEIPT} }}"
+        )
+    );
+    let names: Vec<&str> = ALL.iter().map(Command::mutation).collect();
+    assert_eq!(
+        names,
+        [
+            "startTask",
+            "cancelTask",
+            "restartTask",
+            "completeTask",
+            "closeTask",
+            "rereview",
+            "mergeWhenGreen",
+            "cancelMergeWhenGreen",
+            "runSteps",
+            "setFixSuggestions"
+        ]
+    );
+}
+
+#[test]
+fn variables_carry_the_agent_and_the_flag_only_where_taken() {
+    let agent = Some("codex".to_string());
+    assert_eq!(
+        Command::Start { agent }.variables("151", "k"),
+        json!({"id": "151", "key": "k", "agent": "codex"})
+    );
+    assert_eq!(
+        Command::Start { agent: None }.variables("151", "k"),
+        json!({"id": "151", "key": "k", "agent": null})
+    );
+    assert_eq!(
+        Command::SetFixSuggestions(true).variables("151", "k"),
+        json!({"id": "151", "key": "k", "on": true})
+    );
+    assert_eq!(
+        Command::Close.variables("151", "k"),
+        json!({"id": "151", "key": "k"})
+    );
+}
+
+#[tokio::test]
+async fn send_posts_the_mutation_and_reads_its_receipt() {
+    let s = MockServer::start().await;
+    let c = Command::Start {
+        agent: Some("codex".into()),
+    };
+    Mock::given(body_json(
+        json!({"query": c.document(), "variables": c.variables("151", "k1")}),
+    ))
+    .respond_with(data(
+        &json!({"startTask": {"task": "151", "command": "start", "duplicate": true}}),
+    ))
+    .expect(1)
+    .mount(&s)
+    .await;
+    let r = send(&client(&s.uri()), "151", "k1", &c).await.unwrap();
+    assert_eq!(
+        r,
+        CommandReceipt {
+            task: "151".into(),
+            command: "start".into(),
+            duplicate: true
+        }
+    );
+}
+
+#[tokio::test]
+async fn an_answer_without_the_mutations_field_is_unreadable() {
+    let s = MockServer::start().await;
+    Mock::given(body_partial_json(json!({"variables": {"key": "k1"}})))
+        .respond_with(data(&json!({"other": {}})))
+        .mount(&s)
+        .await;
+    let e = send(&client(&s.uri()), "151", "k1", &Command::Close)
+        .await
+        .unwrap_err();
+    assert_eq!(e, ApiError::Decode("an answer without closeTask".into()));
+}
+
+#[tokio::test]
+async fn outcome_reads_the_state_and_reason() {
+    let s = MockServer::start().await;
+    Mock::given(body_json(json!({"query": OUTCOME_QUERY, "variables": {"id": "151", "key": "k1"}})))
+        .respond_with(data(&json!({"commandOutcome": {"state": "REFUSED", "unchanged": true, "reason": "auto-merge-set"}})))
+        .mount(&s)
+        .await;
+    let o = outcome(&client(&s.uri()), "151", "k1").await.unwrap();
+    assert_eq!(
+        o,
+        CommandOutcome {
+            state: "REFUSED".into(),
+            unchanged: true,
+            reason: Some("auto-merge-set".into())
+        }
+    );
+}
+
+#[tokio::test]
+async fn command_task_reads_the_state_or_none() {
+    let s = MockServer::start().await;
+    let t = json!({"id": "151", "title": "Rust TUI", "status": "WAITING_ON_YOU", "archived": false,
+        "deleted": false, "autoMerge": true, "fixSuggestions": false, "agent": null, "agents": ["codex"],
+        "pullRequests": [{"number": 4, "mergeSha": "abc"}],
+        "runs": [{"family": "task-implement", "state": "finished", "phase": "Failed", "restartable": true}]});
+    Mock::given(body_json(
+        json!({"query": COMMAND_TASK_QUERY, "variables": {"id": "151"}}),
+    ))
+    .respond_with(data(&json!({"task": t})))
+    .mount(&s)
+    .await;
+    Mock::given(body_partial_json(json!({"variables": {"id": "9"}})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {"task": null}})))
+        .mount(&s)
+        .await;
+    let c = client(&s.uri());
+    let mut want = fixtures::command_task("WAITING_ON_YOU");
+    want.auto_merge = true;
+    want.agent = None;
+    want.agents = vec!["codex".into()];
+    want.pull_requests = vec![MergedPullRequest {
+        number: 4,
+        merge_sha: Some("abc".into()),
+    }];
+    want.runs = vec![RunSummary {
+        family: "task-implement".into(),
+        state: "finished".into(),
+        phase: Some("Failed".into()),
+        restartable: true,
+    }];
+    assert_eq!(command_task(&c, "151").await.unwrap(), Some(want));
+    assert_eq!(command_task(&c, "9").await.unwrap(), None);
+}

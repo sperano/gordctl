@@ -13,6 +13,7 @@ mod config;
 mod desktop;
 mod runevent;
 mod runtime;
+mod state;
 mod stream;
 mod text;
 mod ui;
@@ -149,6 +150,13 @@ fn web_url(command: Option<&Command>, raw: Option<&str>) -> Result<Option<WebUrl
     }
 }
 
+/// Where the board's project is remembered between runs.
+fn project_file() -> Option<PathBuf> {
+    let xdg = std::env::var("XDG_STATE_HOME").ok();
+    let home = std::env::var("HOME").ok();
+    state::state_dir(xdg.as_deref(), home.as_deref()).map(|d| d.join(state::PROJECT_FILE))
+}
+
 fn target(task: Option<String>, project: Option<String>, global: bool) -> Target {
     match (task, project) {
         (Some(t), _) => Target::Task(t),
@@ -194,7 +202,9 @@ async fn main() -> ExitCode {
         }
     };
     let result = match cli.command {
-        None => runtime::run(c, web).await.map_err(|e| e.to_string()),
+        None => runtime::run(c, web, project_file())
+            .await
+            .map_err(|e| e.to_string()),
         Some(Command::Ask {
             task,
             project,
