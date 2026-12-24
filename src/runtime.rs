@@ -168,31 +168,11 @@ impl Executor {
             Effect::Search { query, edit } => {
                 self.answer(async move { Msg::Search(edit, ops::search_tasks(&c, &query).await) });
             }
-            e @ (Effect::LoadPodsStatus
-            | Effect::LoadPods(_)
-            | Effect::LoadLimits(_)
-            | Effect::PollTimer { .. }
-            | Effect::FollowBuilds(_)
-            | Effect::StopBuilds
-            | Effect::LoadBuildOutput { .. }
-            | Effect::CancelBuild { .. }
-            | Effect::PollCancelBuild { .. }) => self.start_ops(c, e),
-        }
-    }
-
-    /// Starts an effect of the operations screens: `start` lists them, so
-    /// its match stays exhaustive over `Effect`.
-    fn start_ops(&mut self, c: Client, e: Effect) {
-        match e {
             Effect::LoadPodsStatus => {
                 self.answer(async move { Msg::PodsStatus(infra::pods_status(&c).await) });
             }
             Effect::LoadPods(n) => self.answer(async move { Msg::Pods(n, infra::pods(&c).await) }),
-            Effect::LoadLimits(n) => self.answer(async move {
-                let (accounts, github) =
-                    tokio::join!(infra::account_limits(&c), infra::github_rate_limits(&c));
-                Msg::Limits(n, accounts, github)
-            }),
+            Effect::LoadLimits(n) => self.answer(limits(c, n)),
             Effect::PollTimer { poll, after } => self.answer(async move {
                 tokio::time::sleep(after).await;
                 Msg::PollTimer(poll)
@@ -202,20 +182,14 @@ impl Executor {
                 self.builds = Some(tokio::spawn(follow_builds(c, g, self.tx.clone())));
             }
             Effect::StopBuilds => self.stop_builds(),
-            Effect::LoadBuildOutput { name, held, read } => self.answer(async move {
-                let held = held.as_ref().map(|(u, p)| (u.as_str(), p.as_str()));
-                Msg::BuildOutput(read, infra::build_output(&c, &name, held).await)
-            }),
+            Effect::LoadBuildOutput { name, held, read } => {
+                self.answer(build_output(c, name, held, read));
+            }
             Effect::CancelBuild { id, key } => self.answer(async move {
                 let r = infra::cancel_build(&c, &id, &key).await;
                 Msg::CancelBuildSent(key, r)
             }),
-            Effect::PollCancelBuild { key, after } => self.answer(async move {
-                tokio::time::sleep(after).await;
-                let r = infra::cancel_build_outcome(&c, &key).await;
-                Msg::CancelBuildOutcome(key, r)
-            }),
-            other => unreachable!("not an operations effect: {other:?}"),
+            Effect::PollCancelBuild { key, after } => self.answer(poll_cancel_build(c, key, after)),
         }
     }
 
@@ -247,6 +221,26 @@ async fn open_chat(c: &Client, chat: &Chat) -> Result<String, crate::api::ApiErr
         Chat::Global => ops::global_chat(c).await.map(|g| g.id),
         Chat::Project(p) => ops::open_project_chat(c, p).await.map(|p| p.id),
     }
+}
+
+/// The accounts' and GitHub's limits, read together, tagged with n.
+async fn limits(c: Client, n: u64) -> Msg {
+    let (accounts, github) = tokio::join!(infra::account_limits(&c), infra::github_rate_limits(&c));
+    Msg::Limits(n, accounts, github)
+}
+
+/// Build Task name's output after held, tagged with read.
+async fn build_output(c: Client, name: String, held: Option<(String, String)>, read: u64) -> Msg {
+    let held = held.as_ref().map(|(u, p)| (u.as_str(), p.as_str()));
+    Msg::BuildOutput(read, infra::build_output(&c, &name, held).await)
+}
+
+/// What became of the build cancel sent under key, read once after has
+/// passed.
+async fn poll_cancel_build(c: Client, key: String, after: Duration) -> Msg {
+    tokio::time::sleep(after).await;
+    let r = infra::cancel_build_outcome(&c, &key).await;
+    Msg::CancelBuildOutcome(key, r)
 }
 
 /// Follows the builds subscription, each update tagged with g.
