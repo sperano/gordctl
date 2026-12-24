@@ -82,7 +82,9 @@ fn links_list_the_pull_requests_then_the_relations_by_kind() {
             task("9"),
         ]
     );
+    assert_eq!(page(&a).link_count(), 8);
     assert!(TaskView::new("1".into(), 1).links().is_empty(), "not read");
+    assert_eq!(TaskView::new("1".into(), 1).link_count(), 0);
 }
 
 #[test]

@@ -45,6 +45,17 @@ impl TaskView {
         prs.chain(tasks).collect()
     }
 
+    /// How many items the pane lets one select, without cloning them.
+    pub fn link_count(&self) -> usize {
+        self.task.as_ref().map_or(0, |t| {
+            let tasks: usize = relation_groups(&t.relations)
+                .iter()
+                .map(|(_, tasks)| tasks.len())
+                .sum();
+            t.pull_requests.len() + tasks
+        })
+    }
+
     /// The selected item, when there is any.
     pub fn selected_link(&self) -> Option<Link> {
         self.links().into_iter().nth(self.details_selected)
@@ -52,7 +63,7 @@ impl TaskView {
 
     /// Moves the selection by delta items, stopping at either end.
     pub fn step_details(&mut self, delta: isize) {
-        let n = self.links().len();
+        let n = self.link_count();
         self.details_selected = self
             .details_selected
             .saturating_add_signed(delta)
@@ -61,7 +72,7 @@ impl TaskView {
 
     /// Selects the last item.
     pub fn last_detail(&mut self) {
-        self.details_selected = self.links().len().saturating_sub(1);
+        self.details_selected = self.link_count().saturating_sub(1);
     }
 
     /// The next pane Tab focuses: the thread, the run while one is
