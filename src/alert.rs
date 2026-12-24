@@ -30,12 +30,12 @@ pub enum Alert {
 
 /// What the terminal is sent to alert of text in mode; None when off.
 pub fn sequence(mode: Alert, text: &str) -> Option<String> {
-    let text = clip_to(&one_line(text), MAX_TEXT_CHARS);
+    let clean = || clip_to(&one_line(text), MAX_TEXT_CHARS);
     match mode {
         Alert::Off => None,
         Alert::Bell => Some(BEL.to_string()),
-        Alert::Osc9 => Some(format!("{OSC}9;{TITLE}: {text}{BEL}")),
-        Alert::Osc777 => Some(format!("{OSC}777;notify;{TITLE};{text}{BEL}")),
+        Alert::Osc9 => Some(format!("{OSC}9;{TITLE}: {}{BEL}", clean())),
+        Alert::Osc777 => Some(format!("{OSC}777;notify;{TITLE};{}{BEL}", clean())),
     }
 }
 
