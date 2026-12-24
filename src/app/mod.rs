@@ -3,11 +3,13 @@
 //! stream, sends). No I/O happens here, so all of it is tested directly.
 
 pub mod board;
+pub mod commands;
 pub mod dialog;
 pub mod filter;
 pub mod keymap;
 pub mod keys;
 pub mod notice;
+pub mod outbox;
 pub mod picker;
 pub mod rows;
 pub mod search;
@@ -16,14 +18,17 @@ pub mod thread;
 use std::time::Duration;
 
 use crate::api::ApiError;
+use crate::api::commands::Command;
 use crate::api::model::{
-    Board, CommandReceipt, Inbox, ProjectEntry, ProjectMark, Task, TaskSummary,
+    Board, CommandOutcome, CommandReceipt, CommandTask, Inbox, ProjectEntry, ProjectMark, Task,
+    TaskSummary,
 };
 use crate::stream::Update;
 pub use board::BoardView;
 pub use dialog::{Confirm, Confirmed, Help, Modal};
 use filter::ListFilter;
 use notice::{Level, Notice, Notices};
+use outbox::Sent;
 use rows::Rows;
 use search::SearchView;
 use thread::TaskView;
@@ -72,6 +77,12 @@ pub enum Msg {
     Task(u64, Result<Option<(Task, bool)>, ApiError>),
     Stream(u64, Update),
     Sent(u64, Result<CommandReceipt, ApiError>),
+    /// The answer to the command menu's read of that number.
+    CommandTask(u64, Result<Option<CommandTask>, ApiError>),
+    /// The answer to the command sent under that key.
+    CommandSent(String, Result<CommandReceipt, ApiError>),
+    /// What became of the command sent under that key.
+    Outcome(String, Result<CommandOutcome, ApiError>),
     /// The refresh clock: the inbox and the board have no stream.
     Refresh,
     /// The timer of the notice of that id fired.
@@ -124,6 +135,25 @@ pub enum Effect {
         mode: String,
         text: String,
     },
+    /// Read what the command menu needs of task id, answering with the
+    /// request's number.
+    LoadCommandTask {
+        id: String,
+        request: u64,
+    },
+    /// Send command on task id under key.
+    Command {
+        id: String,
+        key: String,
+        command: Command,
+    },
+    /// Read what became of the command sent on task id under key, once
+    /// after has passed.
+    PollOutcome {
+        id: String,
+        key: String,
+        after: Duration,
+    },
     /// Answer `Msg::NoticeTimer(id)` once after has passed.
     NoticeTimer {
         id: u64,
@@ -173,6 +203,10 @@ pub struct App {
     project_list_read: u64,
     /// The chat request the chats screen waits for, None once it is left.
     chat_open: Option<u64>,
+    /// The command menu's read the screen waits for, None once it is left.
+    menu_read: Option<u64>,
+    /// The commands sent and not decided yet.
+    pub outbox: Vec<Sent>,
     new_key: fn() -> String,
 }
 
@@ -200,6 +234,8 @@ impl App {
             board_read: 0,
             project_list_read: 0,
             chat_open: None,
+            menu_read: None,
+            outbox: Vec::new(),
             new_key,
         };
         let fx = vec![app.load_inbox()];
@@ -322,6 +358,9 @@ impl App {
                 self.sent(g, &r);
                 vec![]
             }
+            Msg::CommandTask(n, r) => self.command_task_read(n, r),
+            Msg::CommandSent(key, r) => self.command_sent(&key, r),
+            Msg::Outcome(key, r) => self.outcome_read(&key, r),
             Msg::Refresh => self.refresh(),
             Msg::NoticeTimer(id) => {
                 self.notices.timer(id);
@@ -357,6 +396,7 @@ impl App {
         if screen != Screen::Chats {
             self.chat_open = None;
         }
+        self.menu_read = None;
         self.screen = screen;
         fx.extend(self.reads(screen));
         fx
@@ -396,6 +436,7 @@ impl App {
             self.back = self.screen;
         }
         self.generation += 1;
+        self.menu_read = None;
         self.task = Some(TaskView::new(id.clone(), self.generation));
         self.screen = Screen::Task;
         vec![

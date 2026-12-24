@@ -7,8 +7,10 @@ use crossterm::event::{KeyCode, KeyEvent};
 
 use super::keymap::Action;
 use super::keys::types_text;
+use super::outbox::Target;
 use super::picker::{Pick, Picker};
 use super::{App, Effect};
+use crate::api::commands::Command;
 use crate::api::model::ProjectMark;
 
 /// A dialog over the screen.
@@ -19,11 +21,13 @@ pub enum Modal {
 }
 
 /// What a confirmed dialog does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Confirmed {
     /// Closes the reply box of the task page of that generation, its
     /// text dropped.
     DiscardReply(u64),
+    /// Sends the command on the task.
+    Command(Target, Command),
 }
 
 /// A question before an action: it names the action and the task.
@@ -70,6 +74,11 @@ impl App {
                 None => format!("#{id}"),
             }
         });
+        self.confirm_on(action, task, then);
+    }
+
+    /// Asks before action on the task named task.
+    pub(crate) fn confirm_on(&mut self, action: &str, task: String, then: Confirmed) {
         self.modal = Some(Modal::Confirm(Confirm {
             action: action.to_owned(),
             task,
@@ -90,7 +99,7 @@ impl App {
     pub(crate) fn modal_key(&mut self, action: Option<Action>, k: KeyEvent) -> Vec<Effect> {
         match self.modal.as_mut() {
             Some(Modal::Confirm(c)) => {
-                let then = c.then;
+                let then = c.then.clone();
                 match action {
                     Some(Action::Yes) => {
                         self.modal = None;
@@ -131,6 +140,7 @@ impl App {
                 }
                 vec![]
             }
+            Confirmed::Command(task, command) => self.send_command(task, command),
         }
     }
 
@@ -148,6 +158,18 @@ impl App {
         self.modal = None;
         match pick {
             Pick::Project => self.show_project((first > 0).then_some(item)),
+            Pick::Command {
+                task,
+                mut commands,
+                agents,
+            } => {
+                let command = commands.swap_remove(first);
+                self.command_chosen(task, command, agents)
+            }
+            Pick::Agent { task } => {
+                let agent = (first > 0).then_some(item);
+                self.ask_or_send(task, Command::Start { agent })
+            }
         }
     }
 }

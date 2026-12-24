@@ -163,7 +163,9 @@ fn the_notice_levels_are_told_apart_by_their_mark_and_colour() {
         let last = &shown[usize::from(MIN_HEIGHT) - 1];
         assert_eq!(
             last,
-            &format!("{mark}told - Enter open · f filter · / search · ? help · q quit")
+            &format!(
+                "{mark}told - Enter open · x commands · f filter · / search · ? help · q quit"
+            )
         );
         let first = &buf[(0, MIN_HEIGHT - 1)];
         assert_eq!(first.fg, fg, "{level:?}");

@@ -32,6 +32,7 @@ pub enum Action {
     NextColumn,
     Favorite,
     Archive,
+    Commands,
     Filter,
     ClearFilter,
     Keep,
@@ -199,6 +200,7 @@ pub static LIST: Section = Section {
         bind(&[ch('g'), plain(KeyCode::Home)], Action::First, "first"),
         bind(&[ch('G'), plain(KeyCode::End)], Action::Last, "last"),
         hint(&[plain(KeyCode::Enter)], Action::Open, "open"),
+        hint(&[ch('x')], Action::Commands, "commands"),
         hint(&[ch('f')], Action::Filter, "filter"),
         bind(&[ch('F')], Action::ClearFilter, "clear the filter"),
     ],
@@ -272,6 +274,7 @@ pub static TASK: Section = Section {
     title: "Task page",
     bindings: &[
         hint(&[ch('a'), ch('m')], Action::Reply, "reply"),
+        hint(&[ch('x')], Action::Commands, "commands"),
         bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "scroll up"),
         bind(
             &[ch('j'), plain(KeyCode::Down)],
