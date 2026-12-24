@@ -168,11 +168,20 @@ impl Executor {
             Effect::Search { query, edit } => {
                 self.answer(async move { Msg::Search(edit, ops::search_tasks(&c, &query).await) });
             }
-            e => self.start_ops(c, e),
+            e @ (Effect::LoadPodsStatus
+            | Effect::LoadPods(_)
+            | Effect::LoadLimits(_)
+            | Effect::PollTimer { .. }
+            | Effect::FollowBuilds(_)
+            | Effect::StopBuilds
+            | Effect::LoadBuildOutput { .. }
+            | Effect::CancelBuild { .. }
+            | Effect::PollCancelBuild { .. }) => self.start_ops(c, e),
         }
     }
 
-    /// Starts an effect of the operations screens.
+    /// Starts an effect of the operations screens: `start` lists them, so
+    /// its match stays exhaustive over `Effect`.
     fn start_ops(&mut self, c: Client, e: Effect) {
         match e {
             Effect::LoadPodsStatus => {
