@@ -1,5 +1,8 @@
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
 use super::*;
 use crate::api::model::{BoardColumn, BoardLane};
+use crate::app::notice::{ERROR_SHOWN, MIN_SHOWN};
 use crate::fixtures::{app, entry, fixed_key, notice_timer, on_task, summary, task, told, work};
 use crate::stream::{Event, Status};
 
@@ -160,6 +163,41 @@ fn a_missing_task_or_a_failed_read_is_told() {
     assert_eq!(
         told(&a),
         Some((Level::Error, "cannot reach Gordon: refused".into()))
+    );
+}
+
+/// Every notice told asks the runtime for its timer: first for
+/// `MIN_SHOWN`, then, once fired, for the rest of its level's time.
+#[test]
+fn a_notice_told_asks_for_its_timer() {
+    let mut a = app();
+    a.open_task("404".into());
+    let fx = a.update(Msg::Task(1, Err(ApiError::Transport("refused".into()))));
+    let id = a.notice().expect("told").id;
+    assert_eq!(
+        fx,
+        vec![Effect::NoticeTimer {
+            id,
+            after: MIN_SHOWN
+        }]
+    );
+    assert_eq!(
+        notice_timer(&mut a),
+        vec![Effect::NoticeTimer {
+            id,
+            after: ERROR_SHOWN.checked_sub(MIN_SHOWN).unwrap()
+        }]
+    );
+    let mut a = on_task(&[]);
+    let fx = a.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+    let id = a.notice().expect("told").id;
+    assert_eq!(
+        fx,
+        vec![Effect::NoticeTimer {
+            id,
+            after: MIN_SHOWN
+        }],
+        "a key press telling a notice asks for its timer too"
     );
 }
 

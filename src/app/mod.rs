@@ -121,7 +121,7 @@ pub struct App {
     pub board: BoardView,
     pub chats: Chats,
     pub task: Option<TaskView>,
-    /// The status line's notices: errors, a send's receipt.
+    /// The status line's notices: info, success and error text.
     pub notices: Notices,
     /// The dialog over the screen, which takes the keys.
     pub modal: Option<Modal>,

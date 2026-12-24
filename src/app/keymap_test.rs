@@ -1,6 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
+use crate::app::Effect;
 use crate::app::picker::{Pick, Picker};
 use crate::app::{Confirmed, Help};
 use crate::fixtures::{app, on_task};
@@ -36,9 +37,10 @@ fn layers() -> Vec<(&'static str, App)> {
     ]
 }
 
-/// No binding is shadowed: every key the help names does its action.
+/// No binding is shadowed: every key the help names resolves to its
+/// binding's action.
 #[test]
-fn every_key_named_does_what_it_is_named_for() {
+fn every_key_named_resolves_to_its_bindings_action() {
     for (name, a) in layers() {
         let sections = active(&a);
         for b in sections.iter().flat_map(|s| s.bindings) {
@@ -140,4 +142,27 @@ fn the_hints_name_the_first_key_of_each_hinted_binding() {
         "Ctrl+C is not hinted"
     );
     assert_eq!(hints(&[&CONFIRM]), "y yes · n no");
+}
+
+/// A key's outcome: the effects of pressing it on the app and the app
+/// after.
+fn outcome(mut a: App, k: &Key) -> (Vec<Effect>, String) {
+    let fx = a.key(press(k));
+    (fx, format!("{a:?}"))
+}
+
+/// Every key of a binding, pressed through `App::key`, does what its
+/// first key does, in every layer.
+#[test]
+fn every_key_of_a_binding_presses_as_its_first_key() {
+    for i in 0..layers().len() {
+        let (name, a) = layers().swap_remove(i);
+        for b in active(&a).iter().flat_map(|s| s.bindings) {
+            let first = outcome(layers().swap_remove(i).1, &b.keys[0]);
+            for k in &b.keys[1..] {
+                let got = outcome(layers().swap_remove(i).1, k);
+                assert_eq!(got, first, "{name}: {} as {}", k.label(), b.keys[0].label());
+            }
+        }
+    }
 }

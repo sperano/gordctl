@@ -3,7 +3,7 @@ use std::ffi::OsStr;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
-use ratatui::style::Color;
+use ratatui::style::{Color, Modifier};
 
 use crate::app::notice::Level;
 use crate::app::picker::{Pick, Picker};
@@ -118,17 +118,21 @@ fn a_smaller_terminal_gets_a_message_instead_of_the_screens() {
 }
 
 #[test]
-fn the_notice_levels_are_told_apart_by_their_mark() {
-    for (level, mark) in [
-        (Level::Info, "• "),
-        (Level::Success, "✓ "),
-        (Level::Error, "✗ "),
+fn the_notice_levels_are_told_apart_by_their_mark_and_colour() {
+    for (level, mark, fg, bold) in [
+        (Level::Info, "• ", Color::Blue, false),
+        (Level::Success, "✓ ", Color::Green, false),
+        (Level::Error, "✗ ", Color::Red, true),
     ] {
         let mut a = app();
         a.tell(level, "told");
-        let shown = smallest(&a);
+        let buf = buffer(&a, MIN_WIDTH, MIN_HEIGHT, true);
+        let shown = rows(&buf);
         let last = &shown[usize::from(MIN_HEIGHT) - 1];
         assert_eq!(last, &format!("{mark}told - Enter open · ? help · q quit"));
+        let first = &buf[(0, MIN_HEIGHT - 1)];
+        assert_eq!(first.fg, fg, "{level:?}");
+        assert_eq!(first.modifier.contains(Modifier::BOLD), bold, "{level:?}");
     }
 }
 
@@ -150,7 +154,7 @@ fn no_color_draws_without_colours_but_keeps_the_rest() {
     let bold = plain
         .content
         .iter()
-        .any(|c| c.modifier.contains(ratatui::style::Modifier::BOLD));
+        .any(|c| c.modifier.contains(Modifier::BOLD));
     assert!(bold, "bold stays");
 }
 

@@ -291,3 +291,33 @@ fn an_empty_box_sends_nothing_and_a_task_without_modes_says_so() {
         Some((Level::Info, "this task takes no message".into()))
     );
 }
+
+/// The list's navigation keys move the selection as their bindings name.
+#[test]
+fn the_list_keys_move_the_selection_as_named() {
+    let rows = (0..=PAGE_LINES + 1)
+        .map(|i| summary(&i.to_string(), "t"))
+        .collect();
+    let mut a = app();
+    a.update(Msg::Inbox(
+        1,
+        Ok(Inbox {
+            waiting_on_you: rows,
+            awaiting_approval: vec![],
+            ready_to_merge: vec![],
+            review: vec![],
+        }),
+    ));
+    for (key, want) in [
+        (KeyCode::Char('j'), 1),
+        (KeyCode::Char('k'), 0),
+        (KeyCode::PageDown, PAGE_LINES),
+        (KeyCode::PageUp, 0),
+        (KeyCode::Char('G'), PAGE_LINES + 1),
+        (KeyCode::Char('g'), 0),
+    ] {
+        press(&mut a, key);
+        let selected = a.inbox.task().map(|t| t.id.clone());
+        assert_eq!(selected, Some(want.to_string()), "{key:?}");
+    }
+}
