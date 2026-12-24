@@ -1,6 +1,6 @@
 # gordctl
 
-`gordon-tui`, a terminal client of Gordon's web API on its token
+`gordctl`, a terminal client of Gordon's web API on its token
 listener (see sperano/gordon's DEPLOYMENT.md, "API tokens (native
 clients)"): the inbox, the board, the chats and the task
 pages are read over GraphQL (`/api/graphql`); a task page follows the
@@ -14,16 +14,24 @@ ask lane (or any mode the task takes) from the terminal.
 Mint a token in the web app (Settings, API tokens), then:
 
 ```sh
-export GORDON_URL=https://<the token listener's host>
-mkdir -p ~/.config/gordon-tui
-install -m 600 /dev/stdin ~/.config/gordon-tui/token <<< 'gordon_pat_...'
-cargo run --release
+mkdir -p ~/.config/gordctl
+echo 'https://<token listener host>' > ~/.config/gordctl/server
+install -m 600 /dev/stdin ~/.config/gordctl/token <<< 'gordon_pat_...'
+cargo install --path .
+gordctl
 ```
 
-The token is read from `GORDON_TOKEN`, else the file `--token-file`
-(or `GORDON_TOKEN_FILE`) names, else `$XDG_CONFIG_HOME/gordon-tui/token`
-(`~/.config/gordon-tui/token`). It is a bearer secret: the client refuses
+The server URL is read from `--server` (or `GORDON_URL`), else
+`$XDG_CONFIG_HOME/gordctl/server` (`~/.config/gordctl/server`). The
+token is read from `GORDON_TOKEN`, else the file `--token-file` (or
+`GORDON_TOKEN_FILE`) names, else `$XDG_CONFIG_HOME/gordctl/token`
+(`~/.config/gordctl/token`). It is a bearer secret: the client refuses
 plain `http` but to a loopback host unless `--allow-http` is passed.
+
+Before it takes the terminal (or sends an `ask`), `gordctl` reads the
+project list once: a missing or malformed setting, a token Gordon
+refuses or a server it cannot reach exits 1 with one message naming the
+setting to fix. `gordctl --version` prints its version.
 
 ### Keys
 
@@ -47,9 +55,9 @@ editing the text or changing the mode before the retry takes a new key.
 ### The ask lane from a shell
 
 ```sh
-gordon-tui ask --task 151 'why does the board skip archived projects?'
-gordon-tui ask --project gordon 'where is the lease fenced?'
-gordon-tui ask --global 'what failed overnight?'
+gordctl ask --task 151 'why does the board skip archived projects?'
+gordctl ask --project gordon 'where is the lease fenced?'
+gordctl ask --global 'what failed overnight?'
 ```
 
 `ask` sends one `ASK` message, prints the reply as its drafts stream

@@ -2,7 +2,7 @@
 
 ## Repository purpose
 
-`gordon-tui`, a terminal client (Rust, ratatui) of Gordon's web API on
+`gordctl`, a terminal client (Rust, ratatui) of Gordon's web API on
 its token listener (sperano/gordon: `DEPLOYMENT.md`, "API tokens (native
 clients)"). `README.md` has its usage and keys.
 

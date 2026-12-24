@@ -93,7 +93,7 @@ fn token_debug_hides_the_secret() {
 /// A temporary configuration directory, removed when dropped.
 fn temp_dir() -> tempfile::TempDir {
     let d = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(d.path().join("gordon-tui")).unwrap();
+    std::fs::create_dir_all(d.path().join("gordctl")).unwrap();
     d
 }
 
@@ -110,9 +110,18 @@ fn token_source_prefers_the_value_then_the_file_then_the_default() {
         file,
         config_dir: Some(d),
     };
-    assert_eq!(src(Some(GOOD), Some(&file)).load().unwrap().secret(), GOOD);
-    assert_eq!(src(Some("  "), Some(&file)).load().unwrap().secret(), other);
-    assert_eq!(src(None, None).load().unwrap().secret(), GOOD);
+    let (t, o) = src(Some(GOOD), Some(&file)).load().unwrap();
+    assert_eq!((t.secret(), o), (GOOD, TokenOrigin::Variable));
+    let (t, o) = src(Some("  "), Some(&file)).load().unwrap();
+    assert_eq!(
+        (t.secret(), o),
+        (other.as_str(), TokenOrigin::File(file.clone()))
+    );
+    let (t, o) = src(None, None).load().unwrap();
+    assert_eq!(
+        (t.secret(), o),
+        (GOOD, TokenOrigin::DefaultFile(d.join(DEFAULT_TOKEN_FILE)))
+    );
 }
 
 #[test]
@@ -133,7 +142,7 @@ fn token_source_names_what_is_missing() {
     };
     assert_eq!(
         none.load(),
-        Err(ConfigError::NoToken("~/.config/gordon-tui/token".into()))
+        Err(ConfigError::NoToken("~/.config/gordctl/token".into()))
     );
     let gone = d.join("nope");
     let src = TokenSource {
@@ -184,4 +193,129 @@ fn config_dir_is_xdg_else_home_config() {
         Some(PathBuf::from("/h/.config"))
     );
     assert_eq!(config_dir(None, None), None);
+}
+
+#[test]
+fn a_malformed_token_is_named_by_where_it_came_from() {
+    let tmp = temp_dir();
+    let d = tmp.path();
+    let file = d.join("flag-token");
+    std::fs::write(&file, "gordon_pat_short").unwrap();
+    std::fs::write(d.join(DEFAULT_TOKEN_FILE), "not a token").unwrap();
+    let src = |value, file| TokenSource {
+        value,
+        file,
+        config_dir: Some(d),
+    };
+    assert_eq!(
+        src(Some("nope"), None).load(),
+        Err(ConfigError::BadTokenIn("GORDON_TOKEN".into()))
+    );
+    assert_eq!(
+        src(None, Some(&file)).load(),
+        Err(ConfigError::BadTokenIn(format!(
+            "the token file {} (--token-file or GORDON_TOKEN_FILE)",
+            file.display()
+        )))
+    );
+    assert_eq!(
+        src(None, None).load(),
+        Err(ConfigError::BadTokenIn(format!(
+            "the token file {}",
+            d.join(DEFAULT_TOKEN_FILE).display()
+        )))
+    );
+}
+
+#[test]
+fn server_source_prefers_the_setting_then_the_file() {
+    let tmp = temp_dir();
+    let d = tmp.path();
+    let file = d.join(DEFAULT_SERVER_FILE);
+    std::fs::write(&file, "https://from.file/base\n").unwrap();
+    let src = |value| ServerSource {
+        value,
+        config_dir: Some(d),
+    };
+    let (s, o) = src(Some("https://from.flag")).load(false).unwrap();
+    assert_eq!(
+        (s.to_string(), o),
+        ("https://from.flag/".into(), ServerOrigin::Setting)
+    );
+    let (s, o) = src(Some(" ")).load(false).unwrap();
+    assert_eq!(
+        (s.to_string(), o),
+        ("https://from.file/base/".into(), ServerOrigin::File(file))
+    );
+}
+
+#[test]
+fn server_source_names_what_is_missing() {
+    let tmp = temp_dir();
+    let d = tmp.path();
+    let src = ServerSource {
+        value: None,
+        config_dir: Some(d),
+    };
+    let want = d.join(DEFAULT_SERVER_FILE).display().to_string();
+    assert_eq!(src.load(false), Err(ConfigError::NoServer(want)));
+    let none = ServerSource {
+        value: None,
+        config_dir: None,
+    };
+    assert_eq!(
+        none.load(false),
+        Err(ConfigError::NoServer("~/.config/gordctl/server".into()))
+    );
+}
+
+#[test]
+fn a_bad_server_file_is_named() {
+    let tmp = temp_dir();
+    let d = tmp.path();
+    let file = d.join(DEFAULT_SERVER_FILE);
+    let path = file.display().to_string();
+    let src = ServerSource {
+        value: None,
+        config_dir: Some(d),
+    };
+    let in_file = |reason: &str| {
+        Err(ConfigError::ServerFile {
+            path: path.clone(),
+            reason: reason.into(),
+        })
+    };
+    std::fs::write(&file, " \n").unwrap();
+    assert_eq!(src.load(false), in_file("it is empty"));
+    std::fs::write(&file, "http://gordon.lan").unwrap();
+    assert_eq!(
+        src.load(false),
+        in_file(&ConfigError::PlainHttp("gordon.lan".into()).to_string())
+    );
+    let (s, _) = src.load(true).unwrap();
+    assert_eq!(s.to_string(), "http://gordon.lan/");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    assert!(
+        matches!(src.load(false), Err(ConfigError::ServerFile { path: p, reason }) if p == path && reason.starts_with("cannot read it: ")),
+        "{:?}",
+        src.load(false)
+    );
+}
+
+#[test]
+fn a_bad_server_setting_is_named() {
+    let src = ServerSource {
+        value: Some("gordon.example"),
+        config_dir: None,
+    };
+    let err = src.load(false).unwrap_err();
+    assert_eq!(
+        err,
+        ConfigError::ServerSetting(ConfigError::BadUrl("gordon.example".into()).to_string())
+    );
+    assert_eq!(
+        err.to_string(),
+        "--server or GORDON_URL: the server URL \"gordon.example\" is not a URL"
+    );
 }

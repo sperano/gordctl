@@ -1,12 +1,13 @@
-//! gordon-tui: a terminal client of Gordon's web API on its token
+//! gordctl: a terminal client of Gordon's web API on its token
 //! listener. GraphQL draws the inbox, the board, the chats and the task
 //! pages; each task page follows its event stream (server-sent events)
-//! for the live run and the asks' replies; `gordon-tui ask` puts one
+//! for the live run and the asks' replies; `gordctl ask` puts one
 //! question to the ask lane from a shell.
 
 mod api;
 mod app;
 mod ask;
+mod check;
 mod config;
 mod runevent;
 mod runtime;
@@ -26,7 +27,11 @@ use clap::{Args, Parser, Subcommand};
 use crate::api::Client;
 use crate::app::Chat;
 use crate::ask::Target;
-use crate::config::{Server, TokenSource};
+use crate::check::Origins;
+use crate::config::{ServerSource, TokenSource};
+
+/// The prefix of every error printed.
+const NAME: &str = env!("CARGO_PKG_NAME");
 
 /// A terminal client for Gordon.
 #[derive(Parser, Debug)]
@@ -41,10 +46,11 @@ struct Cli {
 /// Where Gordon is and how to authenticate.
 #[derive(Args, Debug)]
 struct Conn {
-    /// The token listener's base URL (GORDON_API_LISTEN_ADDR behind its route).
+    /// The token listener's base URL (GORDON_API_LISTEN_ADDR behind its route)
+    /// (default: the URL in $XDG_CONFIG_HOME/gordctl/server).
     #[arg(long, env = "GORDON_URL")]
-    server: String,
-    /// A file holding the API token (default: $XDG_CONFIG_HOME/gordon-tui/token);
+    server: Option<String>,
+    /// A file holding the API token (default: $XDG_CONFIG_HOME/gordctl/token);
     /// GORDON_TOKEN, when set, wins.
     #[arg(long, env = "GORDON_TOKEN_FILE")]
     token_file: Option<PathBuf>,
@@ -76,20 +82,39 @@ enum Command {
     },
 }
 
-fn client(conn: &Conn) -> Result<Client, String> {
-    let server = Server::parse(&conn.server, conn.allow_http).map_err(|e| e.to_string())?;
-    let value = std::env::var("GORDON_TOKEN").ok();
+/// The client conn and the environment configure, and where its
+/// settings came from.
+fn client(conn: &Conn) -> Result<(Client, Origins), String> {
     let xdg = std::env::var("XDG_CONFIG_HOME").ok();
     let home = std::env::var("HOME").ok();
     let dir = config::config_dir(xdg.as_deref(), home.as_deref());
-    let token = TokenSource {
+    let (server, server_origin) = ServerSource {
+        value: conn.server.as_deref(),
+        config_dir: dir.as_deref(),
+    }
+    .load(conn.allow_http)
+    .map_err(|e| e.to_string())?;
+    let value = std::env::var("GORDON_TOKEN").ok();
+    let (token, token_origin) = TokenSource {
         value: value.as_deref(),
         file: conn.token_file.as_deref(),
         config_dir: dir.as_deref(),
     }
     .load()
     .map_err(|e| e.to_string())?;
-    Client::new(server, token).map_err(|e| e.to_string())
+    let origins = Origins {
+        server: server_origin,
+        token: token_origin,
+    };
+    let c = Client::new(server, token).map_err(|e| e.to_string())?;
+    Ok((c, origins))
+}
+
+/// The client, checked against Gordon before anything is drawn or sent.
+async fn checked_client(conn: &Conn) -> Result<Client, String> {
+    let (c, origins) = client(conn)?;
+    check::check(&c, &origins).await?;
+    Ok(c)
 }
 
 fn target(task: Option<String>, project: Option<String>, global: bool) -> Target {
@@ -104,10 +129,10 @@ fn target(task: Option<String>, project: Option<String>, global: bool) -> Target
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
-    let c = match client(&cli.conn) {
+    let c = match checked_client(&cli.conn).await {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("gordon-tui: {e}");
+            eprintln!("{NAME}: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -136,7 +161,7 @@ async fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("gordon-tui: {e}");
+            eprintln!("{NAME}: {e}");
             ExitCode::FAILURE
         }
     }

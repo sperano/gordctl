@@ -1,4 +1,4 @@
-//! The ask lane from a shell: `gordon-tui ask` sends one question to a
+//! The ask lane from a shell: `gordctl ask` sends one question to a
 //! task (or a chat), prints the reply as its Session streams it, and
 //! exits once the reply is recorded.
 

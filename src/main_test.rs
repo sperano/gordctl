@@ -3,14 +3,14 @@ use clap::Parser;
 use super::*;
 
 fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
-    Cli::try_parse_from([&["gordon-tui", "--server", "https://g.example"], args].concat())
+    Cli::try_parse_from([&["gordctl", "--server", "https://g.example"], args].concat())
 }
 
 #[test]
 fn no_subcommand_is_the_interactive_client() {
     let cli = parse(&[]).unwrap();
     assert!(cli.command.is_none());
-    assert_eq!(cli.conn.server, "https://g.example");
+    assert_eq!(cli.conn.server.as_deref(), Some("https://g.example"));
     assert!(!cli.conn.allow_http);
 }
 
@@ -88,4 +88,30 @@ fn ask_refuses_no_target_two_targets_or_no_question() {
 fn the_cli_is_well_formed() {
     use clap::CommandFactory;
     Cli::command().debug_assert();
+}
+
+#[test]
+fn the_server_flag_is_optional() {
+    let cli = Cli::try_parse_from(["gordctl"]).unwrap();
+    assert!(cli.command.is_none());
+}
+
+#[test]
+fn version_prints_the_name_and_version() {
+    use clap::CommandFactory;
+    let e = Cli::try_parse_from(["gordctl", "--version"]).unwrap_err();
+    assert_eq!(e.kind(), clap::error::ErrorKind::DisplayVersion);
+    assert_eq!(
+        Cli::command().render_version(),
+        format!("gordctl {}\n", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
+fn help_names_the_gordctl_config_directory() {
+    use clap::CommandFactory;
+    let help = Cli::command().render_long_help().to_string();
+    assert!(help.contains("Usage: gordctl"), "{help}");
+    assert!(help.contains("$XDG_CONFIG_HOME/gordctl/server"), "{help}");
+    assert!(help.contains("$XDG_CONFIG_HOME/gordctl/token"), "{help}");
 }
