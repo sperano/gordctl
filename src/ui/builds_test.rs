@@ -171,6 +171,35 @@ fn the_output_replaces_the_list_with_its_lines_and_state() {
 }
 
 #[test]
+fn a_scrolled_output_draws_the_window_above_the_tail() {
+    const SCROLL: usize = 5;
+    let mut a = on_builds(Some(builds()));
+    a.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let events = (0..30)
+        .map(|i| raw(&i.to_string(), &format!("step {i}")))
+        .collect();
+    let read = OutputRead {
+        stream: RunStream {
+            task_uid: "u1".into(),
+            run_name: "build-3".into(),
+            events: 30,
+            ended: "run_finished".into(),
+        },
+        events,
+        more: false,
+    };
+    a.update(Msg::BuildOutput(2, Ok(Some(read))));
+    a.ops.builds.output.as_mut().unwrap().scroll = SCROLL;
+    let rows = drawn(&a, WIDTH, HEIGHT);
+    // 20 rows end 5 lines above the tail: steps 5 to 24.
+    assert!(has(&rows, "│step 5 "), "{rows:#?}");
+    assert!(has(&rows, "│step 24 "), "{rows:#?}");
+    assert!(!has(&rows, "│step 4 "), "{rows:#?}");
+    assert!(!has(&rows, "│step 25 "), "{rows:#?}");
+    assert!(!has(&rows, "│step 29 "), "{rows:#?}");
+}
+
+#[test]
 fn an_output_with_lines_dropped_or_no_task_says_so() {
     let mut b = builds();
     b.snapshot.queues[0].running.as_mut().unwrap().task_name = None;
