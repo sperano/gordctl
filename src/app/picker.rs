@@ -16,6 +16,8 @@ pub enum Pick {
     /// The run shown: item i is the run list's row i, whose stream is
     /// the uid at i (None: a run without stored output).
     Run(Vec<Option<String>>),
+    /// A link of the task page to open: item i is urls[i].
+    Link(Vec<String>),
     /// The command menu of task: item i is commands[i]. agents are what a
     /// start may assign when the task has none (None: it has one).
     Command {

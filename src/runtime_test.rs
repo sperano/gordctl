@@ -280,6 +280,21 @@ async fn run_events_are_read_after_their_position_and_answer_their_request() {
 }
 
 #[tokio::test]
+async fn an_opened_link_answers_what_its_opener_did() {
+    let (tx, mut rx) = mpsc::channel(16);
+    let mut e = Executor::new(client("http://127.0.0.1:9"), tx, None);
+    e.opener = "true";
+    e.run(vec![Effect::OpenUrl("https://x.y".into())]);
+    assert!(matches!(rx.recv().await, Some(Msg::Opened(Ok(())))));
+    e.opener = "false";
+    e.run(vec![Effect::OpenUrl("https://x.y".into())]);
+    match rx.recv().await {
+        Some(Msg::Opened(Err(why))) => assert_eq!(why, "false failed (exit status: 1)"),
+        other => panic!("unexpected answer {other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn runs_are_read_again_with_their_ends_and_streams() {
     let s = MockServer::start().await;
     let runs = json!({"task": {

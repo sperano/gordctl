@@ -39,6 +39,7 @@ pub enum Action {
     Back,
     Pane,
     Reply,
+    Links,
     Send,
     NextMode,
     NewLine,
@@ -280,6 +281,7 @@ pub static TASK: Section = Section {
     title: "Task page",
     bindings: &[
         hint(&[ch('a'), ch('m')], Action::Reply, "reply"),
+        bind(&[ch('o')], Action::Links, "links"),
         hint(&[ch('x')], Action::Commands, "commands"),
         bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "scroll up"),
         bind(
@@ -423,7 +425,7 @@ pub fn screen_sections(app: &App) -> Vec<&'static Section> {
         Screen::Board if app.board.columns.get() => &[&LIST, &COLUMNS, &BOARD],
         Screen::Board => &[&LIST, &BOARD],
         Screen::Chats => &[&CHATS],
-        Screen::Task if run_focus => &[&TASK, &RUN],
+        Screen::Task if run_focus => &[&RUN, &TASK],
         Screen::Task => &[&TASK],
         Screen::Search => &[],
     };

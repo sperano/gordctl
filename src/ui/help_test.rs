@@ -23,7 +23,8 @@ fn with_help(mut a: App) -> App {
 /// The rows the whole app draws at width by height.
 fn drawn(a: &App, width: u16, height: u16) -> Vec<String> {
     let mut t = Terminal::new(TestBackend::new(width, height)).unwrap();
-    t.draw(|f| crate::ui::draw(f, a, true)).unwrap();
+    t.draw(|f| crate::ui::draw(f, a, true, &mut crate::ui::Cache::default()))
+        .unwrap();
     rows(t.backend().buffer())
 }
 

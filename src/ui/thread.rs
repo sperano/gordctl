@@ -1,55 +1,71 @@
 //! The task thread as wrapped lines.
 
-use ratatui::style::{Style, Stylize};
-use ratatui::text::Line;
+use std::rc::Rc;
 
+use ratatui::style::{Style, Stylize};
+use ratatui::text::{Line, Span};
+
+use super::cache::Cache;
 use crate::api::model::TranscriptEntry;
 use crate::app::thread::TaskView;
-use crate::text::{html_to_text, short_time, wrap};
+use crate::markup::{self, Format};
+use crate::text::short_time;
 
-/// The thread of t at width: its description, its entries, then the asks'
-/// replies still streaming.
-pub fn lines(t: &TaskView, width: usize) -> Vec<Line<'static>> {
-    let mut out = Vec::new();
+/// Before each line of a body, under its header.
+const BODY_INDENT: &str = "  ";
+
+/// Lines in blocks: a pane's lines without copying them all on each frame.
+pub type Blocks = Vec<Rc<[Line<'static>]>>;
+
+/// The thread of t at width, in blocks: its description, its entries,
+/// then the asks' replies still streaming. Bodies come from cache,
+/// rendered when they are not there.
+pub fn blocks(t: &TaskView, width: usize, cache: &mut Cache) -> Blocks {
+    cache.page(t.generation, width);
+    let mut out = Blocks::new();
     if let Some(task) = &t.task
         && let Some(d) = task.description.as_deref().filter(|d| !d.trim().is_empty())
     {
-        out.push(Line::from("Description").bold());
-        push_body(&mut out, &plain(d, &task.description_format), width);
-        out.push(Line::default());
+        let format = Format::of_description(&task.description_format);
+        out.push(cache.get(&format!("description:{format:?}"), d, || {
+            let mut lines = vec![Line::from("Description").bold()];
+            lines.extend(body(d, format, width));
+            lines.push(Line::default());
+            lines
+        }));
     }
     if t.truncated {
-        out.push(Line::from("(older entries than these are not shown)").dim());
+        out.push(Rc::from(vec![
+            Line::from("(older entries than these are not shown)").dim(),
+        ]));
     }
     for e in &t.entries {
-        out.push(entry_header(e));
-        let body = if e.source == "vikunja" {
-            html_to_text(&e.body)
-        } else {
-            e.body.clone()
-        };
-        push_body(&mut out, &body, width);
-        out.push(Line::default());
+        // An entry's fields never change under its id: only its body is
+        // compared.
+        out.push(cache.get(&format!("entry:{}", e.id), &e.body, || {
+            entry_lines(e, width)
+        }));
     }
     for d in t.drafts.values() {
-        out.push(
-            Line::from(format!("{} {} (writing…)", short_time(&d.at), d.author))
-                .italic()
-                .green(),
-        );
-        push_body(&mut out, &d.body, width);
-        out.push(Line::default());
+        out.push(cache.get(&format!("draft:{}", d.key), &d.body, || {
+            let mut lines = vec![
+                Line::from(format!("{} {} (writing…)", short_time(&d.at), d.author))
+                    .italic()
+                    .green(),
+            ];
+            lines.extend(body(&d.body, Format::Markdown, width));
+            lines.push(Line::default());
+            lines
+        }));
     }
     out
 }
 
-/// A description in its format as plain text.
-fn plain(text: &str, format: &str) -> String {
-    if format == "HTML" {
-        html_to_text(text)
-    } else {
-        text.to_string()
-    }
+fn entry_lines(e: &TranscriptEntry, width: usize) -> Vec<Line<'static>> {
+    let mut lines = vec![entry_header(e)];
+    lines.extend(body(&e.body, Format::of_entry(&e.source), width));
+    lines.push(Line::default());
+    lines
 }
 
 fn entry_header(e: &TranscriptEntry) -> Line<'static> {
@@ -70,23 +86,37 @@ fn entry_header(e: &TranscriptEntry) -> Line<'static> {
     )
 }
 
-fn push_body(out: &mut Vec<Line<'static>>, body: &str, width: usize) {
-    out.extend(
-        wrap(body, width.saturating_sub(2))
-            .into_iter()
-            .map(|l| Line::from(format!("  {l}"))),
-    );
+/// A body rendered within width, indented under its header.
+fn body(text: &str, format: Format, width: usize) -> Vec<Line<'static>> {
+    markup::render(text, format, width.saturating_sub(BODY_INDENT.len()))
+        .into_iter()
+        .map(|mut l| {
+            if l.width() > 0 {
+                l.spans.insert(0, Span::raw(BODY_INDENT));
+            }
+            l
+        })
+        .collect()
 }
 
-/// The visible slice of lines in height rows, scrolled up from the bottom
-/// by scroll (clamped to the top).
-pub fn window(lines: Vec<Line<'static>>, height: usize, scroll: usize) -> Vec<Line<'static>> {
-    let end = lines
-        .len()
-        .saturating_sub(scroll)
-        .max(height.min(lines.len()));
+/// The number of lines of blocks.
+pub fn line_count(blocks: &[Rc<[Line<'static>]>]) -> usize {
+    blocks.iter().map(|b| b.len()).sum()
+}
+
+/// The visible slice of blocks' lines in height rows, scrolled up from
+/// the bottom by scroll (clamped to the top); only those are copied.
+pub fn window(blocks: &[Rc<[Line<'static>]>], height: usize, scroll: usize) -> Vec<Line<'static>> {
+    let len = line_count(blocks);
+    let end = len.saturating_sub(scroll).max(height.min(len));
     let start = end.saturating_sub(height);
-    lines.into_iter().skip(start).take(end - start).collect()
+    blocks
+        .iter()
+        .flat_map(|b| b.iter())
+        .skip(start)
+        .take(end - start)
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]

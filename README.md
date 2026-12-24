@@ -69,7 +69,7 @@ setting to fix. `gordctl --version` prints its version.
 | search | type the query, arrows or `Ctrl+N`/`Ctrl+P` move, `PgUp`/`PgDn`, `Enter` open, `Esc` back to the list |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
 | board columns | `h`/`l` or `←`/`→` previous / next column; the list keys move within the column |
-| task page | `a` (or `m`) reply box, `x` the task's commands, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
+| task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `x` the task's commands, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
 | run pane | `o` fold or unfold every tool call and result, `f` full screen, `/` search, `n`/`N` next/previous match, `g`/`Home` its start |
 | search box | type the text, `Enter` search, `Esc` close |
 | reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close (asks first when text is typed) |
@@ -131,6 +131,16 @@ on a refused token, a task gone or an event it cannot read (`r` reads
 the page again). A send that fails without an answer keeps its text and
 its idempotency key, so `Enter` retries it and Gordon decides it once;
 editing the text or changing the mode before the retry takes a new key.
+
+The thread and the description are rendered, not shown as source:
+Markdown (headings, emphasis, inline code, code blocks, lists, task
+lists, quotes, links, tables) and imported HTML (`descriptionFormat`
+`HTML`, Vikunja comments) go through one renderer, wrapped to the pane
+(code blocks are kept as written) and without their control characters.
+A link shows its text; `o` (the run pane not focused) lists the page's
+links, bare URLs included, and opens the chosen one with `open` (macOS)
+or `xdg-open`: only `http` and `https` links are opened. Each entry is
+rendered once per width.
 
 ### The run pane
 
@@ -206,6 +216,6 @@ spent: fix forward with the next one.
 ## Not done yet
 
 - Relations, task settings, subtask approvals, creating a task.
-- Markdown is shown as its text; imported HTML is reduced to text.
+- The run pane shows an agent's Markdown as its text.
 - The run pane folds every tool call and result at once, not one by one,
   and searches only the events it holds.

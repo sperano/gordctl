@@ -16,7 +16,8 @@ const HEIGHT: u16 = 24;
 /// The screen app draws, one string per row, trailing blanks trimmed.
 fn screen(app: &App) -> Vec<String> {
     let mut t = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
-    t.draw(|f| draw(f, app, true)).unwrap();
+    t.draw(|f| draw(f, app, true, &mut Cache::default()))
+        .unwrap();
     let buf = t.backend().buffer();
     (0..HEIGHT)
         .map(|y| {
