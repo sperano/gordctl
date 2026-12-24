@@ -29,17 +29,23 @@ pub fn from_env() -> String {
 }
 
 /// text as the editor command leaves it once it exits: written to a
-/// temporary file, the command run by the shell with the file's path as
-/// its last argument, the file read back without the line ends an editor
-/// adds at the end. An editor that cannot start or exits non-zero is an
-/// error, and the text is not taken.
+/// temporary file ending in a line end, as editors write theirs, the
+/// command run by the shell with the file's path as its last argument,
+/// the file read back without that one final line end, so the text's own
+/// trailing newlines survive. An editor that cannot start or exits
+/// non-zero is an error, and the text is not taken.
 pub fn edit(command: &str, text: &str) -> Result<String, String> {
     let mut file = tempfile::Builder::new()
         .prefix("gordctl-")
         .suffix(SUFFIX)
         .tempfile()
         .map_err(|e| format!("temporary file: {e}"))?;
-    file.write_all(text.as_bytes())
+    let contents = if text.is_empty() {
+        String::new()
+    } else {
+        format!("{text}\n")
+    };
+    file.write_all(contents.as_bytes())
         .and_then(|()| file.flush())
         .map_err(|e| format!("temporary file: {e}"))?;
     let status = Command::new("sh")
@@ -55,7 +61,13 @@ pub fn edit(command: &str, text: &str) -> Result<String, String> {
     // By path: an editor may write a new file in the old one's place.
     let edited =
         std::fs::read_to_string(file.path()).map_err(|e| format!("reading the text back: {e}"))?;
-    Ok(edited.trim_end_matches(['\n', '\r']).to_owned())
+    Ok(without_line_end(&edited).to_owned())
+}
+
+/// text without its one final line end (`\n` or `\r\n`), if it has one.
+fn without_line_end(text: &str) -> &str {
+    text.strip_suffix('\n')
+        .map_or(text, |t| t.strip_suffix('\r').unwrap_or(t))
 }
 
 /// A terminal that can be handed to another program and taken back.
@@ -68,10 +80,11 @@ pub trait Suspend {
 
 /// Runs f with the terminal suspended, and resumes it whatever f answers.
 /// A suspend that fails is resumed from too (it may have half left the
-/// screen), and f does not run.
+/// screen), f does not run, and the suspend's error is the one returned:
+/// a resume failing after it is a consequence, not the cause.
 pub fn suspended<S: Suspend, T>(term: &mut S, f: impl FnOnce() -> T) -> io::Result<T> {
     if let Err(e) = term.suspend() {
-        term.resume()?;
+        let _ = term.resume();
         return Err(e);
     }
     let out = f();

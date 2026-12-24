@@ -25,10 +25,23 @@ fn visual_wins_then_editor_then_vi() {
 
 #[test]
 fn the_editor_gets_the_text_and_its_file_is_read_back() {
-    // An "editor" that appends to the file it is given, ending in the
-    // newline editors add.
-    let edited = edit("printf ' and more\\n\\n' >>", "some text\nsecond").unwrap();
-    assert_eq!(edited, "some text\nsecond and more");
+    // An "editor" that appends a line to the file it is given, ending in
+    // the newline editors add.
+    let edited = edit("printf 'more\\n' >>", "some text\nsecond").unwrap();
+    assert_eq!(edited, "some text\nsecond\nmore");
+}
+
+#[test]
+fn trailing_blank_lines_survive_an_unchanged_save() {
+    assert_eq!(edit("true", "a\n\n").unwrap(), "a\n\n");
+    assert_eq!(edit("true", "a").unwrap(), "a");
+    assert_eq!(edit("true", "").unwrap(), "");
+}
+
+#[test]
+fn only_one_final_line_end_is_dropped_crlf_included() {
+    let edited = edit("f() { printf 'x\\r\\n\\r\\n' > \"$1\"; }; f", "old").unwrap();
+    assert_eq!(edited, "x\r\n");
 }
 
 #[test]
@@ -60,6 +73,7 @@ fn an_editor_that_is_not_there_is_an_error() {
 struct Recorder {
     calls: Vec<&'static str>,
     fail_suspend: bool,
+    fail_resume: bool,
 }
 
 impl Suspend for Recorder {
@@ -73,6 +87,9 @@ impl Suspend for Recorder {
 
     fn resume(&mut self) -> io::Result<()> {
         self.calls.push("resume");
+        if self.fail_resume {
+            return Err(io::Error::other("resume lost"));
+        }
         Ok(())
     }
 }
@@ -95,5 +112,28 @@ fn a_suspend_that_fails_is_resumed_from_and_runs_nothing() {
     let e = suspended(&mut term, || ran = true).unwrap_err();
     assert_eq!(e.to_string(), "no tty");
     assert!(!ran);
+    assert_eq!(term.calls, ["suspend", "resume"]);
+}
+
+#[test]
+fn a_resume_that_fails_after_f_is_the_error() {
+    let mut term = Recorder {
+        fail_resume: true,
+        ..Recorder::default()
+    };
+    let e = suspended(&mut term, || 1).unwrap_err();
+    assert_eq!(e.to_string(), "resume lost");
+    assert_eq!(term.calls, ["suspend", "resume"]);
+}
+
+#[test]
+fn a_failed_suspend_keeps_its_error_when_resume_fails_too() {
+    let mut term = Recorder {
+        fail_suspend: true,
+        fail_resume: true,
+        ..Recorder::default()
+    };
+    let e = suspended(&mut term, || ()).unwrap_err();
+    assert_eq!(e.to_string(), "no tty");
     assert_eq!(term.calls, ["suspend", "resume"]);
 }

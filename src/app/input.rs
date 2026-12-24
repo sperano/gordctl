@@ -42,8 +42,9 @@ impl TextInput {
     }
 
     /// Inserts text at the cursor, which moves past it. Line ends of any
-    /// kind become newlines; other control characters are dropped, so an
-    /// escape sequence pasted does not reach the terminal.
+    /// kind become newlines and a tab is kept; other control characters
+    /// are dropped, so an escape sequence pasted does not reach the
+    /// terminal.
     pub fn insert(&mut self, text: &str) {
         let text = clean(text);
         self.text.insert_str(self.cursor, &text);
