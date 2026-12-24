@@ -15,6 +15,7 @@ pub fn summary(id: &str, title: &str) -> TaskSummary {
         mode: "DO".into(),
         agent: Some("claude-opus".into()),
         updated_at: "2026-12-23T10:00:00Z".into(),
+        tags: vec![],
     }
 }
 

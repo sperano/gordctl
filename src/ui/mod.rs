@@ -4,6 +4,7 @@
 mod help;
 mod lists;
 mod overlay;
+mod search;
 pub(crate) mod task;
 mod thread;
 
@@ -67,11 +68,12 @@ fn draw_app(frame: &mut Frame, app: &App) {
     .areas(frame.area());
     frame.render_widget(tabs(app, usize::from(top.width)), top);
     match app.screen {
-        Screen::Inbox => lists::rows(frame, main, "Inbox", &app.inbox),
+        Screen::Inbox => lists::filtered(frame, main, "Inbox", &app.inbox, &app.inbox_filter),
         Screen::Board => lists::board(frame, main, &app.board),
         Screen::Chats => lists::chats(frame, main, &app.chats),
         Screen::Notifications => lists::notifications(frame, main, &app.notifications),
         Screen::Task => task::draw(frame, main, app.task.as_ref()),
+        Screen::Search => search::draw(frame, main, &app.search),
     }
     frame.render_widget(status(app, bottom), bottom);
     match &app.modal {
@@ -92,6 +94,7 @@ fn tabs(app: &App, width: usize) -> Line<'static> {
         ("2", "Board", Screen::Board),
         ("3", "Chats", Screen::Chats),
         ("4", "Notifications", Screen::Notifications),
+        ("/", "Search", Screen::Search),
     ] {
         let mut style =
             if app.screen == screen || (app.screen == Screen::Task && app.back == screen) {

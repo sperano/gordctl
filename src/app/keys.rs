@@ -36,6 +36,13 @@ impl App {
         if self.composing() {
             return self.compose_key(action, k);
         }
+        if self.screen == Screen::Search {
+            return self.search_key(action, k);
+        }
+        if self.filtering() {
+            self.filter_key(action, k);
+            return vec![];
+        }
         let Some(action) = action else {
             return vec![];
         };
@@ -48,6 +55,7 @@ impl App {
             Screen::Chats => self.chats_key(action),
             Screen::Notifications => self.notifications_key(action),
             Screen::Task => self.task_key(action),
+            Screen::Search => vec![],
         }
     }
 
@@ -59,6 +67,7 @@ impl App {
             Action::Chats => self.show(Screen::Chats),
             Action::Notifications => self.show(Screen::Notifications),
             Action::Reload => self.reads(self.screen),
+            Action::Search => self.open_search(),
             Action::Help => {
                 self.open_help();
                 vec![]
@@ -89,6 +98,8 @@ impl App {
             Action::NextProject => return self.switch_project(1),
             Action::PrevProject => return self.switch_project(-1),
             Action::PickProject => self.pick_project(),
+            Action::Filter => self.edit_filter(),
+            Action::ClearFilter => self.set_filter(String::new()),
             _ => {}
         }
         vec![]
@@ -115,6 +126,7 @@ impl App {
     pub(crate) fn show_project(&mut self, project: Option<String>) -> Vec<Effect> {
         self.board.project = project;
         self.board.rows = super::rows::Rows::default();
+        self.board.filter.clear_loaded();
         vec![self.load_board()]
     }
 

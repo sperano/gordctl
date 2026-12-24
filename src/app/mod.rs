@@ -3,23 +3,27 @@
 //! stream, sends). No I/O happens here, so all of it is tested directly.
 
 pub mod dialog;
+pub mod filter;
 pub mod keymap;
 pub mod keys;
 pub mod notice;
 pub mod notifications;
 pub mod picker;
 pub mod rows;
+pub mod search;
 pub mod thread;
 
 use std::time::Duration;
 
 use crate::api::ApiError;
-use crate::api::model::{Board, CommandReceipt, Inbox, Notifications, Task};
+use crate::api::model::{Board, CommandReceipt, Inbox, Notifications, Task, TaskSummary};
 use crate::stream::Update;
 pub use dialog::{Confirm, Confirmed, Help, Modal};
+use filter::ListFilter;
 use notice::{Level, Notice, Notices};
 use notifications::NotificationsView;
 use rows::Rows;
+use search::SearchView;
 use thread::TaskView;
 
 /// The screens.
@@ -30,6 +34,7 @@ pub enum Screen {
     Chats,
     Notifications,
     Task,
+    Search,
 }
 
 /// The chats screen: the global chat, then each project with an ask Session.
@@ -46,6 +51,7 @@ pub struct BoardView {
     pub projects: Vec<String>,
     pub project: Option<String>,
     pub rows: Rows,
+    pub filter: ListFilter,
 }
 
 /// A chat to open.
@@ -78,6 +84,11 @@ pub enum Msg {
     Refresh,
     /// The timer of the notice of that id fired.
     NoticeTimer(u64),
+    /// The typing of the search's edit of that number paused.
+    SearchTimer(u64),
+    /// The tasks found for the search's edit of that number, and whether
+    /// Gordon found more.
+    Search(u64, Result<(Vec<TaskSummary>, bool), ApiError>),
 }
 
 /// Work for the runtime.
@@ -125,6 +136,16 @@ pub enum Effect {
         id: u64,
         after: Duration,
     },
+    /// Answer `Msg::SearchTimer(edit)` once after has passed.
+    SearchTimer {
+        edit: u64,
+        after: Duration,
+    },
+    /// Search every project for query, answering with edit.
+    Search {
+        query: String,
+        edit: u64,
+    },
 }
 
 /// The client's state.
@@ -135,10 +156,12 @@ pub struct App {
     /// The screen the task page goes back to.
     pub back: Screen,
     pub inbox: Rows,
+    pub inbox_filter: ListFilter,
     pub board: BoardView,
     pub chats: Chats,
     pub notifications: NotificationsView,
     pub task: Option<TaskView>,
+    pub search: SearchView,
     /// The status line's notices: info, success and error text.
     pub notices: Notices,
     /// The dialog over the screen, which takes the keys.
@@ -168,10 +191,12 @@ impl App {
             screen: Screen::Inbox,
             back: Screen::Inbox,
             inbox: Rows::default(),
+            inbox_filter: ListFilter::default(),
             board: BoardView::default(),
             chats: Chats::default(),
             notifications: NotificationsView::default(),
             task: None,
+            search: SearchView::default(),
             notices: Notices::default(),
             modal: None,
             help: None,
@@ -188,7 +213,7 @@ impl App {
         (app, fx)
     }
 
-    fn next_request(&mut self) -> u64 {
+    pub(crate) fn next_request(&mut self) -> u64 {
         self.requests += 1;
         self.requests
     }
@@ -247,13 +272,16 @@ impl App {
         match msg {
             Msg::Inbox(n, r) if n == self.inbox_read => {
                 if let Some(i) = self.ok(r) {
-                    self.inbox.replace(rows::inbox_rows(&i));
+                    self.inbox_filter
+                        .load(rows::inbox_rows(&i), &mut self.inbox);
                 }
                 vec![]
             }
             Msg::Board(n, r) if n == self.board_read => {
                 if let Some(b) = self.ok(r) {
-                    self.board.rows.replace(rows::board_rows(&b));
+                    self.board
+                        .filter
+                        .load(rows::board_rows(&b), &mut self.board.rows);
                 }
                 vec![]
             }
@@ -289,6 +317,8 @@ impl App {
                 self.notices.timer(id);
                 vec![]
             }
+            Msg::SearchTimer(edit) => self.search_timer(edit),
+            Msg::Search(edit, r) => self.found(edit, r),
         }
     }
 
@@ -339,6 +369,7 @@ impl App {
                     }]
                 })
                 .unwrap_or_default(),
+            Screen::Search => self.search_read(),
         }
     }
 
@@ -347,7 +378,7 @@ impl App {
     fn refresh(&mut self) -> Vec<Effect> {
         let mut fx = match self.screen {
             Screen::Inbox | Screen::Board => self.reads(self.screen),
-            Screen::Chats | Screen::Notifications | Screen::Task => vec![],
+            Screen::Chats | Screen::Notifications | Screen::Task | Screen::Search => vec![],
         };
         fx.push(self.load_notifications());
         fx

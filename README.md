@@ -63,14 +63,33 @@ setting to fix. `gordctl --version` prints its version.
 | Where | Keys |
 | --- | --- |
 | everywhere | `Ctrl+C` quit |
-| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4`/`n` notifications, `r` reload, `?` the screen's keys, `q` quit |
-| lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open |
+| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4`/`n` notifications, `/` search, `r` reload, `?` the screen's keys, `q` quit |
+| lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `f` filter, `F` clear the filter |
 | notifications | `m` mark every notification listed read |
+| filter line | type to narrow the list, `Enter` keep, `Esc` put back the filter the edit started from |
+| search | type the query, arrows or `Ctrl+N`/`Ctrl+P` move, `PgUp`/`PgDn`, `Enter` open, `Esc` back to the list |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
 | task page | `a` (or `m`) reply box, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `Esc` back |
 | reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close (asks first when text is typed) |
 | confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
 | picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
+
+`/` searches every project's tasks (closed ones included) for the
+words typed, in their title or description, once the typing pauses
+for 250 ms; an answer to an older query is dropped, and the first 50
+tasks found are shown. `Enter` opens the task chosen, and `Esc` on its
+page comes back to the search. A query that is a task id (`12` or
+`#12`) opens that task directly on `Enter`, unless a task found was
+chosen with the arrows.
+
+`f` filters the inbox or the board by the tasks already read, as
+typed: a word must be in the title (or be the task's id), `+project`,
+`@agent`, `#tag` and `status:review` (`waiting_on_you`,
+`ready-to-merge`, ...) keep the tasks with that field, several values
+of one field keep a task with any of them, and every word and field
+must match, case ignored. The list's title shows the filter and how
+many of the tasks read it keeps while it is set; each list keeps its
+own filter across its reads and the board's projects.
 
 The status line names the keys taken now; `?` lists them all, from the
 same key map the keys are handled by. Its notices are marked `•` info,
@@ -172,6 +191,6 @@ spent: fix forward with the next one.
 ## Not done yet
 
 - Task commands beyond messages (start, cancel, merge when green,
-  relations, subtask approvals), creating a task, search.
+  relations, subtask approvals), creating a task.
 - Markdown is shown as its text; imported HTML is reduced to text.
 - The run pane shows the newest followed run only.
