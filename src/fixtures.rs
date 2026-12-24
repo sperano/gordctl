@@ -1,8 +1,8 @@
 //! Values the tests build their pages from.
 
 use crate::api::model::{
-    Run, RunEnd, RunEventPage, RunStream, StoredRunEvent, Task, TaskSummary, TranscriptEntry,
-    TranscriptPage,
+    ProjectEntry, Run, RunEnd, RunEventPage, RunStream, StoredRunEvent, Task, TaskSummary,
+    TranscriptEntry, TranscriptPage,
 };
 use crate::app::notice::Level;
 use crate::app::{App, Effect, Msg};
@@ -18,8 +18,24 @@ pub fn summary(id: &str, title: &str) -> TaskSummary {
         mode: "DO".into(),
         agent: Some("claude-opus".into()),
         updated_at: "2026-12-23T10:00:00Z".into(),
+        priority: None,
         tags: vec![],
+        open_blockers: 0,
     }
+}
+
+/// A project with the owner's marks.
+pub fn project(name: &str, favorite: bool, archived: bool) -> ProjectEntry {
+    ProjectEntry {
+        name: name.into(),
+        favorite,
+        archived,
+    }
+}
+
+/// Unmarked projects of names.
+pub fn projects(names: &[&str]) -> Vec<ProjectEntry> {
+    names.iter().map(|n| project(n, false, false)).collect()
 }
 
 pub fn entry(id: &str, kind: &str, body: &str, key: Option<&str>) -> TranscriptEntry {
