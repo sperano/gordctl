@@ -64,7 +64,8 @@ fn inbox_lists_its_sections_and_the_tab_bar_names_the_host() {
     assert!(has(&rows, "In review (1)"));
     assert!(has(&rows, "Fix the board  review · do"));
     assert!(
-        rows[HEIGHT as usize - 1].starts_with("Enter open · f filter · / search · ? help · q quit")
+        rows[HEIGHT as usize - 1]
+            .starts_with("Enter open · x commands · f filter · / search · ? help · q quit")
     );
 }
 
@@ -88,7 +89,7 @@ fn an_empty_list_says_so_and_an_error_shows_in_the_status_line() {
     a.tell(Level::Success, "ask sent");
     assert_eq!(
         screen(&a)[HEIGHT as usize - 1],
-        "✓ ask sent - Enter open · f filter · / search · ? help · q quit"
+        "✓ ask sent - Enter open · x commands · f filter · / search · ? help · q quit"
     );
 }
 
@@ -189,7 +190,8 @@ fn task_page_shows_header_thread_drafts_and_the_live_run() {
     assert!(has(&rows, "Run task-151 · live"), "{rows:#?}");
     assert!(has(&rows, "▸ Bash: cargo test"));
     assert!(
-        rows[HEIGHT as usize - 1].starts_with("a reply · G tail · Tab pane · R runs · Esc back")
+        rows[HEIGHT as usize - 1]
+            .starts_with("a reply · x commands · Tab pane · R runs · Esc back")
     );
     a.task.as_mut().unwrap().thread_scroll = 100;
     let rows = screen(&a);

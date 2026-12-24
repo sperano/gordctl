@@ -105,6 +105,7 @@ impl App {
             Action::NextProject => return self.switch_project(1),
             Action::PrevProject => return self.switch_project(-1),
             Action::PickProject => self.pick_project(),
+            Action::Commands => return self.open_commands(),
             Action::Filter => self.edit_filter(),
             Action::ClearFilter => self.set_filter(String::new()),
             _ => {}
@@ -155,12 +156,16 @@ impl App {
     }
 
     fn task_key(&mut self, action: Action) -> Vec<Effect> {
-        if action == Action::Back {
-            if let Some(t) = self.task.as_mut().filter(|t| t.expanded) {
-                t.expanded = false;
-                return vec![];
+        match action {
+            Action::Back => {
+                if let Some(t) = self.task.as_mut().filter(|t| t.expanded) {
+                    t.expanded = false;
+                    return vec![];
+                }
+                return self.show(self.back);
             }
-            return self.show(self.back);
+            Action::Commands => return self.open_commands(),
+            _ => {}
         }
         if let Some(fx) = self.run_key(action) {
             return fx;

@@ -63,7 +63,7 @@ fn esc_on_a_reply_asks_before_dropping_it_naming_the_task() {
         panic!("{:?}", a.modal)
     };
     assert_eq!(
-        (c.action.as_str(), c.task.as_str(), c.then),
+        (c.action.as_str(), c.task.as_str(), c.then.clone()),
         (
             "Discard the reply",
             "#151 Rust TUI",

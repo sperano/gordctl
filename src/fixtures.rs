@@ -196,3 +196,20 @@ pub fn raw_page(positions: impl IntoIterator<Item = u64>, full: bool) -> RunEven
     };
     RunEventPage { events, next }
 }
+/// Task 151 as the command menu reads it: open in status, no flag set,
+/// an agent, no pull request and no run.
+pub fn command_task(status: &str) -> crate::api::model::CommandTask {
+    crate::api::model::CommandTask {
+        id: "151".into(),
+        title: "Rust TUI".into(),
+        status: status.into(),
+        archived: false,
+        deleted: false,
+        auto_merge: false,
+        fix_suggestions: false,
+        agent: Some("claude-opus".into()),
+        agents: vec!["claude-opus".into(), "codex".into()],
+        pull_requests: vec![],
+        runs: vec![],
+    }
+}
