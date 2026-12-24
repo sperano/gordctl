@@ -208,3 +208,56 @@ async fn a_notice_timer_answers_once_its_time_has_passed() {
     );
     assert!(matches!(rx.recv().await, Some(Msg::NoticeTimer(4))));
 }
+
+#[tokio::test]
+async fn commands_answer_with_their_key_and_the_menu_read_with_its_number() {
+    let s = MockServer::start().await;
+    Mock::given(body_partial_json(
+        json!({"variables": {"key": "k1", "agent": "codex"}}),
+    ))
+    .respond_with(data(
+        &json!({"startTask": {"task": "151", "command": "start", "duplicate": false}}),
+    ))
+    .mount(&s)
+    .await;
+    Mock::given(body_partial_json(
+        json!({"variables": {"id": "151", "key": "k2"}}),
+    ))
+    .respond_with(data(
+        &json!({"commandOutcome": {"state": "RECORDED", "unchanged": false, "reason": null}}),
+    ))
+    .mount(&s)
+    .await;
+    Mock::given(body_partial_json(json!({"variables": {"id": "9"}})))
+        .respond_with(data(&json!({"task": null})))
+        .mount(&s)
+        .await;
+    let (mut e, mut rx) = exec(&s);
+    let command = crate::api::commands::Command::Start {
+        agent: Some("codex".into()),
+    };
+    e.run(vec![Effect::Command {
+        id: "151".into(),
+        key: "k1".into(),
+        command,
+    }]);
+    assert!(
+        matches!(rx.recv().await, Some(Msg::CommandSent(k, Ok(r))) if k == "k1" && r.command == "start")
+    );
+    e.run(vec![Effect::PollOutcome {
+        id: "151".into(),
+        key: "k2".into(),
+        after: Duration::ZERO,
+    }]);
+    assert!(
+        matches!(rx.recv().await, Some(Msg::Outcome(k, Ok(o))) if k == "k2" && o.state == "RECORDED")
+    );
+    e.run(vec![Effect::LoadCommandTask {
+        id: "9".into(),
+        request: 4,
+    }]);
+    assert!(matches!(
+        rx.recv().await,
+        Some(Msg::CommandTask(4, Ok(None)))
+    ));
+}

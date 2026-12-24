@@ -87,6 +87,7 @@ impl App {
             Action::NextProject => return self.switch_project(1),
             Action::PrevProject => return self.switch_project(-1),
             Action::PickProject => self.pick_project(),
+            Action::Commands => return self.open_commands(),
             _ => {}
         }
         vec![]
@@ -134,8 +135,10 @@ impl App {
     }
 
     fn task_key(&mut self, action: Action) -> Vec<Effect> {
-        if action == Action::Back {
-            return self.show(self.back);
+        match action {
+            Action::Back => return self.show(self.back),
+            Action::Commands => return self.open_commands(),
+            _ => {}
         }
         let new_key = self.new_key;
         let Some(t) = self.task.as_mut() else {

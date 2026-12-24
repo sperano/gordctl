@@ -64,12 +64,25 @@ setting to fix. `gordctl --version` prints its version.
 | --- | --- |
 | everywhere | `Ctrl+C` quit |
 | screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `r` reload, `?` the screen's keys, `q` quit |
-| lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open |
+| lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `x` the selected task's commands |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
-| task page | `a` (or `m`) reply box, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `Esc` back |
+| task page | `a` (or `m`) reply box, `x` the task's commands, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `Esc` back |
 | reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close (asks first when text is typed) |
 | confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
 | picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
+
+### Task commands
+
+`x` on a task page, or on a selected inbox or board row, reads the task
+and lists the commands its state takes: start (with a choice of agent
+when the task has none), cancel, restart a failed run, re-review the
+pull request, merge when green (or stop it), run the post-merge steps,
+turn fixing review suggestions on or off, close as done or as won't do.
+Cancelling, closing, merging and post-merge steps ask first. Gordon
+queues each command and decides it later: the status line says it is
+stored, then whether it was done, changed nothing or was refused, with
+Gordon's reason. A command whose answer was lost is sent again under the
+same idempotency key when chosen again, so it is decided once.
 
 The status line names the keys taken now; `?` lists them all, from the
 same key map the keys are handled by. Its notices are marked `•` info,
@@ -144,7 +157,6 @@ spent: fix forward with the next one.
 
 ## Not done yet
 
-- Task commands beyond messages (start, cancel, merge when green,
-  relations, subtask approvals), creating a task, search.
+- Relations, task settings, subtask approvals, creating a task, search.
 - Markdown is shown as its text; imported HTML is reduced to text.
 - The run pane shows the newest followed run only.

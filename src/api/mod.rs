@@ -2,6 +2,7 @@
 //! (`/api/graphql`) and the task event stream (`/api/tasks/{id}/events`),
 //! authenticated by an API token in `Authorization: Bearer`.
 
+pub mod commands;
 pub mod error;
 pub mod model;
 pub mod ops;

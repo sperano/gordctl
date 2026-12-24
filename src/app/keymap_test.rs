@@ -138,7 +138,7 @@ fn keys_are_named_as_on_the_keyboard() {
 fn the_hints_name_the_first_key_of_each_hinted_binding() {
     assert_eq!(
         hints(&active(&app())),
-        "Enter open · ? help · q quit",
+        "Enter open · x commands · ? help · q quit",
         "Ctrl+C is not hinted"
     );
     assert_eq!(hints(&[&CONFIRM]), "y yes · n no");

@@ -54,13 +54,13 @@ fn sections_that_fit_stack_in_one_column_with_aligned_keys() {
     assert_eq!(got[7], "");
     assert_eq!(got[8], "List");
     assert_eq!(got[9], "  j/↓     next");
-    assert_eq!(got.len(), 1 + 6 + 1 + 1 + 7);
+    assert_eq!(got.len(), 1 + 6 + 1 + 1 + 8);
 }
 
 #[test]
 fn sections_too_tall_go_side_by_side_unsplit() {
     let got = texts(&lines(&[&SCREENS, &LIST], 100, 10));
-    assert_eq!(got.len(), 8, "the taller section's rows");
+    assert_eq!(got.len(), 9, "the taller section's rows");
     assert!(got[0].starts_with("Screens"), "{got:#?}");
     assert!(got[0].ends_with("   List"), "{got:#?}");
     assert_eq!(got[0].find("List"), got[1].find("  j/↓"), "aligned");
@@ -71,6 +71,7 @@ fn sections_too_tall_go_side_by_side_unsplit() {
         format!("{:<16}   {}", "  q       quit", "  G/End   last")
     );
     assert_eq!(got[7].trim_start(), "Enter   open", "{got:#?}");
+    assert_eq!(got[8].trim_start(), "x       commands", "{got:#?}");
 }
 
 #[test]
