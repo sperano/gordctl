@@ -98,6 +98,14 @@ fn a_links_text_and_url_lose_their_control_characters() {
 }
 
 #[test]
+fn a_links_url_loses_newlines_and_tabs_too() {
+    assert_eq!(
+        links("<a href=\"https://x.y/&#10;a&#9;z\">go</a>", Format::Html),
+        vec![link("go", "https://x.y/az")]
+    );
+}
+
+#[test]
 fn formats_follow_the_description_format_and_the_entry_source() {
     assert_eq!(Format::of_description("HTML"), Format::Html);
     assert_eq!(Format::of_description("MARKDOWN"), Format::Markdown);
@@ -110,5 +118,10 @@ fn formats_follow_the_description_format_and_the_entry_source() {
 fn a_line_break_tag_is_told_apart() {
     assert!(is_line_break("<br>"));
     assert!(is_line_break("<BR />"));
+    assert!(is_line_break("<br/>"));
+    assert!(is_line_break(r#"<br class="x">"#));
+    assert!(is_line_break("<br\tstyle=a>"));
+    assert!(!is_line_break("</br>"));
+    assert!(!is_line_break("<bra>"));
     assert!(!is_line_break("<b>"));
 }

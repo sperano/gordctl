@@ -1,5 +1,6 @@
 //! A table as lines: columns at their natural width when the table fits,
-//! else narrowed (the widest first) with their cells wrapped.
+//! else narrowed (the widest first) with their cells wrapped, or, when
+//! not even one column each fits, each row's cells stacked.
 
 use pulldown_cmark::Alignment;
 use ratatui::style::{Modifier, Style};
@@ -38,6 +39,9 @@ pub fn lines(rows: &[Row], aligns: &[Alignment], width: usize) -> Vec<Vec<Span<'
         })
         .collect();
     let budget = width.saturating_sub(text_width(SEPARATOR) * (columns - 1));
+    if budget < columns {
+        return stacked(rows, width);
+    }
     let widths = fit(&natural, budget);
     let last_head = rows.iter().rposition(|r| r.head);
     let mut out = Vec::new();
@@ -67,6 +71,28 @@ pub fn fit(natural: &[usize], budget: usize) -> Vec<usize> {
         left = left.saturating_sub(widths[c]);
     }
     widths
+}
+
+/// rows with their cells one under the other, each wrapped at width, a
+/// rule between two rows: a table too wide to be drawn as one.
+fn stacked(rows: &[Row], width: usize) -> Vec<Vec<Span<'static>>> {
+    let bold = Style::new().add_modifier(Modifier::BOLD);
+    let mut out = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        if i > 0 {
+            out.push(rule(&[width.max(1)]));
+        }
+        for cell in &row.cells {
+            for line in wrap(cell, width) {
+                out.push(if row.head {
+                    line.into_iter().map(|s| s.patch_style(bold)).collect()
+                } else {
+                    line
+                });
+            }
+        }
+    }
+    out
 }
 
 fn row_lines(row: &Row, widths: &[usize], aligns: &[Alignment]) -> Vec<Vec<Span<'static>>> {

@@ -45,3 +45,17 @@ async fn a_missing_program_is_named() {
         "unexpected error {err:?}"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_opener_still_running_past_the_timeout_is_not_waited_for() {
+    // `sleep` takes the URL argument as its seconds; the paused clock
+    // reaches the timeout as soon as nothing else is ready.
+    let seconds = (OPENER_TIMEOUT * 2).as_secs().to_string();
+    assert_eq!(
+        open("sleep", &seconds).await,
+        Err(format!(
+            "sleep did not finish within {}s",
+            OPENER_TIMEOUT.as_secs()
+        ))
+    );
+}

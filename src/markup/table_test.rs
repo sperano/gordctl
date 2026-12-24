@@ -67,3 +67,18 @@ fn fit_gives_the_narrow_columns_their_width_and_shares_the_rest() {
 fn a_table_without_cells_has_no_lines() {
     assert!(lines(&[Row::default()], &[], 10).is_empty());
 }
+
+#[test]
+fn a_table_with_more_columns_than_room_stacks_its_cells() {
+    let rows = [row(true, &["h1", "h2", "h3"]), row(false, &["a", "b", "c"])];
+    let out = lines(&rows, &[], 4);
+    assert_eq!(shown(&out), vec!["h1", "h2", "h3", "────", "a", "b", "c"]);
+    assert!(out[0][0].style.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(out[4][0].style, Style::new());
+}
+
+#[test]
+fn a_table_with_one_column_each_is_not_stacked() {
+    let rows = [row(false, &["ab", "cd"])];
+    assert_eq!(shown(&lines(&rows, &[], 5)), vec!["a │ c", "b │ d"]);
+}

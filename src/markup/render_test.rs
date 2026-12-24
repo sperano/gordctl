@@ -36,11 +36,14 @@ fn paragraphs_wrap_and_are_separated_by_a_blank_line() {
 #[test]
 fn headings_emphasis_and_code_are_styled_not_marked() {
     let lines = render_src(
-        "# Top\n\n## Sub\n\n*i* **b** ~~s~~ `c`",
+        "# Top\n\n## Sub\n\n*i* **b** ~~s~~ `c`\n\n### Deep\n\n###### Deepest",
         Format::Markdown,
         40,
     );
-    assert_eq!(rows(&lines), vec!["Top", "", "Sub", "", "i b s c"]);
+    assert_eq!(
+        rows(&lines),
+        vec!["Top", "", "Sub", "", "i b s c", "", "Deep", "", "Deepest"]
+    );
     let top = style_of(&lines, 0, "Top").add_modifier;
     assert!(top.contains(Modifier::BOLD | Modifier::UNDERLINED));
     assert_eq!(style_of(&lines, 2, "Sub").add_modifier, Modifier::BOLD);
@@ -48,6 +51,12 @@ fn headings_emphasis_and_code_are_styled_not_marked() {
     assert_eq!(style_of(&lines, 4, "b").add_modifier, Modifier::BOLD);
     assert_eq!(style_of(&lines, 4, "s").add_modifier, Modifier::CROSSED_OUT);
     assert_eq!(style_of(&lines, 4, "c"), code_style());
+    for (row, text) in [(6, "Deep"), (8, "Deepest")] {
+        assert_eq!(
+            style_of(&lines, row, text).add_modifier,
+            Modifier::BOLD | Modifier::ITALIC
+        );
+    }
 }
 
 #[test]

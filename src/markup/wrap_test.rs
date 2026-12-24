@@ -67,3 +67,8 @@ fn the_natural_width_is_the_widest_line_between_breaks() {
 fn only_whitespace_makes_no_line() {
     assert!(rows(&[plain("   ")], 5).is_empty());
 }
+
+#[test]
+fn a_wide_character_on_a_one_column_line_takes_a_line_of_its_own() {
+    assert_eq!(rows(&[plain("中 a")], 1), vec!["中", "a"]);
+}

@@ -105,7 +105,8 @@ impl Wrapper {
         }
         let space = self.space.take().filter(|_| self.line_width > 0);
         let gap = usize::from(space.is_some());
-        let room = self.width - self.line_width;
+        // A wide character alone on a narrow line leaves it past the width.
+        let room = self.width.saturating_sub(self.line_width);
         if self.line_width > 0 && gap + self.word_width > room {
             self.new_line();
         } else if let Some(style) = space {

@@ -47,7 +47,8 @@ impl Format {
     }
 }
 
-/// A link of a body: its text and where it goes, both printable.
+/// A link of a body: its text and where it goes, both printable, the URL
+/// without any control character.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
     pub text: String,
@@ -66,7 +67,7 @@ pub fn links(src: &str, format: Format) -> Vec<Link> {
     for e in events(src, format) {
         match (e, open.as_mut()) {
             (Event::Start(Tag::Link { dest_url, .. }), None) => {
-                open = Some((printable(&dest_url), String::new()));
+                open = Some((without_controls(&dest_url), String::new()));
             }
             (Event::Text(t) | Event::Code(t), Some((_, text))) => text.push_str(&printable(&t)),
             (Event::SoftBreak | Event::HardBreak, Some((_, text))) => text.push(' '),
@@ -80,6 +81,12 @@ pub fn links(src: &str, format: Format) -> Vec<Link> {
         }
     }
     out
+}
+
+/// url without its control characters, newline and tab included: none
+/// belongs in a URL handed to the opener.
+fn without_controls(url: &str) -> String {
+    url.chars().filter(|c| !c.is_control()).collect()
 }
 
 /// The events of src: an HTML block of Markdown is read as HTML, an
@@ -123,13 +130,13 @@ fn markdown_events(src: &str) -> Vec<Event<'static>> {
     out
 }
 
-/// Whether an inline tag is `<br>` (`<br/>`, `<BR />`).
+/// Whether an inline tag is `<br>` (`<br/>`, `<BR />`, `<br class="x">`).
 fn is_line_break(tag: &str) -> bool {
-    let name = tag
-        .trim_start_matches('<')
-        .trim_end_matches('>')
-        .trim_end_matches('/')
-        .trim();
+    let inner = tag.strip_prefix('<').unwrap_or(tag);
+    let name = inner
+        .split(|c: char| c.is_whitespace() || matches!(c, '/' | '>'))
+        .next()
+        .unwrap_or_default();
     name.eq_ignore_ascii_case("br")
 }
 

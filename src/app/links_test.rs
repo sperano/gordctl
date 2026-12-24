@@ -75,6 +75,15 @@ fn choosing_an_https_link_opens_it() {
 }
 
 #[test]
+fn choosing_a_later_link_opens_that_one() {
+    let mut a = linked("[docs](https://x.y/d) and https://bare.z", "");
+    press(&mut a, KeyCode::Char('o'));
+    press(&mut a, KeyCode::Down);
+    let fx = work(press(&mut a, KeyCode::Enter));
+    assert_eq!(fx, vec![Effect::OpenUrl("https://bare.z/".into())]);
+}
+
+#[test]
 fn an_http_link_opens_too_but_no_other_scheme() {
     let mut a = app();
     assert_eq!(
