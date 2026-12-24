@@ -108,7 +108,9 @@ fn tag_end(after: &str) -> Option<usize> {
 /// The tag inside `<...>`; None for `<!...>` and `<?...>`.
 fn tag(inner: &str) -> Option<Token> {
     if let Some(close) = inner.strip_prefix('/') {
-        let name = close.split(|c: char| c.is_whitespace()).next()?;
+        let name = close
+            .split(|c: char| c.is_whitespace() || c == '/')
+            .next()?;
         return Some(Token::Close(name.to_ascii_lowercase()));
     }
     if inner.starts_with(['!', '?']) {

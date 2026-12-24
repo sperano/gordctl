@@ -114,6 +114,29 @@ fn raw_text_skips_tags_and_other_closings_up_to_its_own() {
         tokens("<style>a</style"),
         vec![open("style", &[]), Token::Text("</style".into())]
     );
+    for after_name in ["\t", "\n", "/"] {
+        assert_eq!(
+            tokens(&format!("<script></scriptx></script{after_name}>z")),
+            vec![
+                open("script", &[]),
+                Token::Close("script".into()),
+                Token::Text("z".into())
+            ],
+            "closing name followed by {after_name:?}"
+        );
+    }
+}
+
+#[test]
+fn a_closing_name_ends_at_a_slash() {
+    assert_eq!(
+        tokens("<b>x</b/>"),
+        vec![
+            open("b", &[]),
+            Token::Text("x".into()),
+            Token::Close("b".into())
+        ]
+    );
 }
 
 #[test]
