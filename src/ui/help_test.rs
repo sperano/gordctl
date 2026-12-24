@@ -52,10 +52,11 @@ fn sections_that_fit_stack_in_one_column_with_aligned_keys() {
     let got = texts(&lines(&[&SCREENS, &LIST], 100, 100));
     assert_eq!(got[0], "Screens");
     assert_eq!(got[1], "  1/i     inbox");
-    assert_eq!(got[8], "");
-    assert_eq!(got[9], "List");
-    assert_eq!(got[10], "  j/↓     next");
-    assert_eq!(got.len(), 1 + 7 + 1 + 1 + 10);
+    assert_eq!(got[4], "  4/n     notifications");
+    assert_eq!(got[9], "");
+    assert_eq!(got[10], "List");
+    assert_eq!(got[11], "  j/↓     next");
+    assert_eq!(got.len(), 1 + 8 + 1 + 1 + 10);
 }
 
 #[test]
@@ -69,9 +70,12 @@ fn sections_too_tall_go_side_by_side_unsplit() {
     assert!(got[1].ends_with("  j/↓     next"));
     assert_eq!(
         got[7],
-        format!("{:<16}   {}", "  q       quit", "  Enter   open")
+        format!("{:<23}   {}", "  ?       help", "  Enter   open")
     );
-    assert_eq!(got[8].trim_start(), "x       commands", "{got:#?}");
+    assert_eq!(
+        got[8],
+        format!("{:<23}   {}", "  q       quit", "  x       commands")
+    );
     assert_eq!(got[9].trim_start(), "f       filter", "{got:#?}");
     assert_eq!(got[10].trim_start(), "F       clear the filter", "{got:#?}");
 }

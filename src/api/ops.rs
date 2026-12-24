@@ -7,8 +7,8 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::model::{
-    Board, CommandReceipt, GlobalChat, Inbox, ProjectChat, ProjectEntry, ProjectMark, RunEventPage,
-    Task, TaskRuns, TaskSummary, TranscriptEntry, TranscriptPage,
+    Board, CommandReceipt, GlobalChat, Inbox, Notifications, ProjectChat, ProjectEntry,
+    ProjectMark, RunEventPage, Task, TaskRuns, TaskSummary, TranscriptEntry, TranscriptPage,
 };
 use super::{ApiError, Client};
 
@@ -117,6 +117,10 @@ const CHAT_PROJECTS_QUERY: &str = "query ChatProjects { chatProjects }";
 const GLOBAL_CHAT_QUERY: &str = "query GlobalChat { globalChat { id } }";
 const OPEN_PROJECT_CHAT: &str = "mutation OpenProjectChat($project: String!) { \
      openProjectChat(project: $project) { id project session variant } }";
+const NOTIFICATIONS_QUERY: &str =
+    "query Notifications { notifications { unread items { id task title project kind at } } }";
+const MARK_NOTIFICATIONS_READ: &str = "mutation MarkNotificationsRead($upTo: ID!, $task: ID) { \
+     markNotificationsRead(upTo: $upTo, task: $task) }";
 const SEND_MESSAGE: &str = "mutation SendMessage($id: ID!, $key: String!, $mode: MessageMode!, $text: String!) { \
      sendMessage(id: $id, key: $key, mode: $mode, text: $text) { task command duplicate } }";
 
@@ -230,6 +234,33 @@ pub async fn open_project_chat(c: &Client, project: &str) -> Result<ProjectChat,
         .graphql(OPEN_PROJECT_CHAT, json!({ "project": project }))
         .await?;
     Ok(d.open_project_chat)
+}
+
+/// The unread notifications, newest first, and how many are unread.
+pub async fn notifications(c: &Client) -> Result<Notifications, ApiError> {
+    #[derive(Deserialize)]
+    struct Data {
+        notifications: Notifications,
+    }
+    let d: Data = c.graphql(NOTIFICATIONS_QUERY, json!({})).await?;
+    Ok(d.notifications)
+}
+
+/// Marks read the unread notifications whose id is at most up_to, only
+/// task's (a Gordon id) when given; answers how many were marked.
+pub async fn mark_notifications_read(
+    c: &Client,
+    up_to: &str,
+    task: Option<&str>,
+) -> Result<i64, ApiError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Data {
+        mark_notifications_read: i64,
+    }
+    let vars = json!({ "upTo": up_to, "task": task });
+    let d: Data = c.graphql(MARK_NOTIFICATIONS_READ, vars).await?;
+    Ok(d.mark_notifications_read)
 }
 
 /// The task page: the task and its transcript, every page up to
@@ -358,6 +389,8 @@ pub fn documents() -> Vec<String> {
         GLOBAL_CHAT_QUERY.to_string(),
         OPEN_PROJECT_CHAT.to_string(),
         SEND_MESSAGE.to_string(),
+        NOTIFICATIONS_QUERY.to_string(),
+        MARK_NOTIFICATIONS_READ.to_string(),
     ];
     out.extend(super::commands::documents());
     out
