@@ -1,6 +1,9 @@
 //! Values the tests build their pages from.
 
-use crate::api::model::{ProjectEntry, Task, TaskSummary, TranscriptEntry, TranscriptPage};
+use crate::api::model::{
+    ProjectEntry, Run, RunEnd, RunEventPage, RunStream, StoredRunEvent, Task, TaskSummary,
+    TranscriptEntry, TranscriptPage,
+};
 use crate::app::notice::Level;
 use crate::app::{App, Effect, Msg};
 
@@ -62,6 +65,8 @@ pub fn task(id: &str, modes: &[&str], entries: Vec<TranscriptEntry>) -> Task {
         description: Some("GraphQL for views".into()),
         description_format: "MARKDOWN".into(),
         pull_requests: vec![],
+        runs: vec![],
+        run_streams: vec![],
         transcript: TranscriptPage {
             entries,
             next: None,
@@ -196,6 +201,65 @@ pub fn no_alerts() -> crate::alert::Alerter {
     crate::alert::Alerter::new(crate::alert::Alert::Off, Box::new(Shared::default()))
 }
 
+/// The header of stream uid of run name, ended (empty: live).
+pub fn stream(uid: &str, name: &str, ended: &str) -> RunStream {
+    RunStream {
+        task_uid: uid.into(),
+        run_name: name.into(),
+        events: 0,
+        dropped: 0,
+        ended: ended.into(),
+        created_at: "2026-12-23T10:00:00Z".into(),
+    }
+}
+
+/// A run named name of family, in state, with end.
+pub fn run(name: &str, family: &str, state: &str, end: Option<RunEnd>) -> Run {
+    Run {
+        name: name.into(),
+        family: family.into(),
+        agent: Some("claude-opus".into()),
+        state: state.into(),
+        phase: None,
+        created_at: "2026-12-23T10:00:00Z".into(),
+        end,
+    }
+}
+
+/// A run's end in phase, with nothing else known.
+pub fn end(phase: &str) -> RunEnd {
+    RunEnd {
+        phase: phase.into(),
+        message: None,
+        duration_seconds: None,
+        head_sha: None,
+        exit_code: None,
+        reason: None,
+    }
+}
+
+/// A raw run event whose line is text.
+pub fn raw_event(text: &str) -> serde_json::Value {
+    serde_json::json!({"kind": "raw", "raw": {"text": text}})
+}
+
+/// A page of raw events at positions, each one's line its position;
+/// next set when full is.
+pub fn raw_page(positions: impl IntoIterator<Item = u64>, full: bool) -> RunEventPage {
+    let events: Vec<StoredRunEvent> = positions
+        .into_iter()
+        .map(|p| StoredRunEvent {
+            pos: p.to_string(),
+            event: raw_event(&p.to_string()).to_string(),
+        })
+        .collect();
+    let next = if full {
+        events.last().map(|e| e.pos.clone())
+    } else {
+        None
+    };
+    RunEventPage { events, next }
+}
 /// Task 151 as the command menu reads it: open in status, no flag set,
 /// an agent, no pull request and no run.
 pub fn command_task(status: &str) -> crate::api::model::CommandTask {

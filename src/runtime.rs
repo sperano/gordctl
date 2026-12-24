@@ -14,6 +14,7 @@ use tokio::task::JoinHandle;
 use crate::alert::Alerter;
 use crate::api::{Client, commands, ops};
 use crate::app::{App, Chat, Effect, Msg};
+use crate::browser;
 use crate::settings::Settings;
 use crate::ui;
 use crate::{state, stream};
@@ -59,8 +60,9 @@ async fn event_loop(
     let color = ui::color_enabled(std::env::var_os("NO_COLOR").as_deref());
     let mut keys = EventStream::new();
     let mut refresh = refresh_clock();
+    let mut cache = ui::Cache::default();
     while !app.quit {
-        terminal.draw(|f| ui::draw(f, &app, color))?;
+        terminal.draw(|f| ui::draw(f, &app, color, &mut cache))?;
         let fx = tokio::select! {
             ev = keys.next() => match ev {
                 Some(Ok(Event::Key(k))) if k.kind == KeyEventKind::Press => app.key(k),
@@ -104,6 +106,8 @@ pub struct Executor {
     /// The stream followed, aborted when another is followed.
     follow: Option<JoinHandle<()>>,
     alerter: Alerter,
+    /// The program a link is opened with (`browser::opener`).
+    opener: &'static str,
     /// The number of the last save started.
     saves: u64,
     /// The number of the last save written: one finishing after a newer
@@ -124,6 +128,7 @@ impl Executor {
             project_file,
             follow: None,
             alerter,
+            opener: browser::opener(),
             saves: 0,
             saved: Arc::default(),
         }
@@ -174,6 +179,29 @@ impl Executor {
             Effect::LoadTask { id, generation } => {
                 self.answer(async move { Msg::Task(generation, ops::task(&c, &id).await) });
             }
+            Effect::LoadRuns {
+                id,
+                generation,
+                request,
+            } => {
+                self.answer(async move {
+                    Msg::Runs(generation, request, ops::task_runs(&c, &id).await)
+                });
+            }
+            Effect::LoadRunEvents {
+                generation,
+                uid,
+                after,
+                request,
+            } => self.answer(async move {
+                let result = ops::run_events(&c, &uid, after).await;
+                Msg::RunEvents {
+                    generation,
+                    uid,
+                    request,
+                    result,
+                }
+            }),
             Effect::Send {
                 generation,
                 id,
@@ -186,14 +214,10 @@ impl Executor {
                     ops::send_message(&c, &id, &key, &mode, &text).await,
                 )
             }),
-            Effect::LoadNotifications(n) => {
-                self.answer(async move { Msg::Notifications(n, ops::notifications(&c).await) });
-            }
-            Effect::MarkRead { up_to, task } => self.answer(async move {
-                let r = ops::mark_notifications_read(&c, &up_to, task.as_deref()).await;
-                Msg::NotificationsMarked(task, r)
-            }),
+            Effect::LoadNotifications(n) => self.load_notifications(c, n),
+            Effect::MarkRead { up_to, task } => self.mark_read(c, up_to, task),
             Effect::Alert(text) => self.alerter.alert(&text),
+            Effect::OpenUrl(url) => self.open_url(url),
             Effect::LoadCommandTask { id, request } => self.answer(async move {
                 Msg::CommandTask(request, commands::command_task(&c, &id).await)
             }),
@@ -218,6 +242,25 @@ impl Executor {
                 self.answer(async move { Msg::Search(edit, ops::search_tasks(&c, &query).await) });
             }
         }
+    }
+
+    /// Opens url with the opener, answering what it did.
+    fn open_url(&self, url: String) {
+        let opener = self.opener;
+        self.answer(async move { Msg::Opened(browser::open(opener, &url).await) });
+    }
+
+    /// Reads the notifications, answering with read n's number.
+    fn load_notifications(&self, c: Client, n: u64) {
+        self.answer(async move { Msg::Notifications(n, ops::notifications(&c).await) });
+    }
+
+    /// Marks read the notifications up to that id, only task's when given.
+    fn mark_read(&self, c: Client, up_to: String, task: Option<String>) {
+        self.answer(async move {
+            let r = ops::mark_notifications_read(&c, &up_to, task.as_deref()).await;
+            Msg::NotificationsMarked(task, r)
+        });
     }
 
     /// Writes project to the project file off the event loop, answering

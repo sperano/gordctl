@@ -14,7 +14,8 @@ use crate::ui::{MIN_HEIGHT, MIN_WIDTH, color_enabled, draw};
 /// The buffer app draws on a width by height terminal.
 fn buffer(app: &App, width: u16, height: u16, color: bool) -> Buffer {
     let mut t = Terminal::new(TestBackend::new(width, height)).unwrap();
-    t.draw(|f| draw(f, app, color)).unwrap();
+    t.draw(|f| draw(f, app, color, &mut crate::ui::Cache::default()))
+        .unwrap();
     t.backend().buffer().clone()
 }
 

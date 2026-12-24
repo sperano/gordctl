@@ -16,6 +16,7 @@ impl App {
     /// Applies a key press.
     pub fn key(&mut self, k: KeyEvent) -> Vec<Effect> {
         let mut fx = self.dispatch(k);
+        fx.extend(self.run_reads());
         fx.extend(self.notice_timers());
         fx
     }
@@ -35,6 +36,9 @@ impl App {
         }
         if self.composing() {
             return self.compose_key(action, k);
+        }
+        if self.searching() {
+            return self.run_search_key(action, k);
         }
         if self.screen == Screen::Search {
             return self.search_key(action, k);
@@ -66,7 +70,12 @@ impl App {
             Action::Board => self.show(Screen::Board),
             Action::Chats => self.show(Screen::Chats),
             Action::Notifications => self.show(Screen::Notifications),
-            Action::Reload => self.reads(self.screen),
+            Action::Reload => {
+                if let Some(o) = self.task.as_mut().and_then(|t| t.output.as_mut()) {
+                    o.retry();
+                }
+                self.reads(self.screen)
+            }
             Action::Search => self.open_search(),
             Action::Help => {
                 self.open_help();
@@ -125,15 +134,24 @@ impl App {
 
     fn task_key(&mut self, action: Action) -> Vec<Effect> {
         match action {
-            Action::Back => return self.show(self.back),
+            Action::Back => {
+                if let Some(t) = self.task.as_mut().filter(|t| t.expanded) {
+                    t.expanded = false;
+                    return vec![];
+                }
+                return self.show(self.back);
+            }
             Action::Commands => return self.open_commands(),
             _ => {}
+        }
+        if let Some(fx) = self.run_key(action) {
+            return fx;
         }
         let new_key = self.new_key;
         let Some(t) = self.task.as_mut() else {
             return vec![];
         };
-        let has_runs = !t.runs.is_empty();
+        let has_runs = t.has_runs() && !t.expanded;
         match action {
             Action::Up => t.scroll_by(1),
             Action::Down => t.scroll_by(-1),
@@ -150,6 +168,7 @@ impl App {
             Action::Reply if !t.open_compose(new_key()) => {
                 self.tell(Level::Info, "this task takes no message");
             }
+            Action::Links => self.pick_link(),
             _ => {}
         }
         vec![]
