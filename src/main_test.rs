@@ -194,3 +194,33 @@ fn print_completions_reports_a_failed_write_and_fails() {
         )
     );
 }
+
+/// A writer that takes every byte and then fails to flush them.
+struct FailingFlush(Vec<u8>);
+
+impl Write for FailingFlush {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+}
+
+#[test]
+fn print_completions_reports_a_failed_flush_and_fails() {
+    let (mut out, mut err) = (FailingFlush(Vec::new()), Vec::new());
+    assert_eq!(
+        print_completions(Shell::Fish, &mut out, &mut err),
+        ExitCode::FAILURE
+    );
+    assert_eq!(out.0, completions(Shell::Fish));
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        format!(
+            "gordctl: {}\n",
+            std::io::Error::from(std::io::ErrorKind::BrokenPipe)
+        )
+    );
+}

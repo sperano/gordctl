@@ -35,6 +35,11 @@ fn the_client_without_a_server_fails_before_drawing() {
         .env("XDG_CONFIG_HOME", config.path())
         .output()
         .unwrap();
-    assert!(!out.status.success());
+    assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.starts_with("gordctl: no server URL: set GORDON_URL, pass --server"),
+        "{stderr}"
+    );
 }
