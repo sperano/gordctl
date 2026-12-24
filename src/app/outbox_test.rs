@@ -354,7 +354,7 @@ fn a_decision_on_the_board_reads_the_board_again() {
         &mut a,
         Msg::Outcome("key-1".into(), outcome("RECORDED", false, None)),
     );
-    assert_eq!(fx, [Effect::LoadProjects, Effect::LoadBoard(None, 3)]);
+    assert_eq!(fx, [Effect::LoadProjects(1), Effect::LoadBoard(None, 3)]);
 }
 
 #[test]

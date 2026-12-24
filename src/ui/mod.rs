@@ -1,6 +1,7 @@
 //! Draws the app: a tab bar, the screen, a status line of the notice
 //! and the keys, and any dialog or help over them.
 
+mod board;
 mod help;
 mod lists;
 mod overlay;
@@ -69,7 +70,7 @@ fn draw_app(frame: &mut Frame, app: &App) {
     frame.render_widget(tabs(app), top);
     match app.screen {
         Screen::Inbox => lists::filtered(frame, main, "Inbox", &app.inbox, &app.inbox_filter),
-        Screen::Board => lists::board(frame, main, &app.board),
+        Screen::Board => board::draw(frame, main, &app.board),
         Screen::Chats => lists::chats(frame, main, &app.chats),
         Screen::Task => task::draw(frame, main, app.task.as_ref()),
         Screen::Search => search::draw(frame, main, &app.search),

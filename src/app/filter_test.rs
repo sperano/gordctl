@@ -18,6 +18,7 @@ fn tagged(mut t: TaskSummary, tags: &[&str]) -> TaskSummary {
         .iter()
         .map(|n| TaskTag {
             name: (*n).to_owned(),
+            color: String::new(),
         })
         .collect();
     t
@@ -273,7 +274,11 @@ fn a_board_project_switch_forgets_the_rows_but_keeps_the_filter() {
     a.board
         .filter
         .load(loaded(), &mut crate::app::rows::Rows::default());
-    a.update(Msg::Projects(Ok(vec!["gordon".into()])));
+    let n = a.project_list_read;
+    a.update(Msg::Projects(
+        n,
+        Ok(vec![crate::fixtures::project("gordon", false, false)]),
+    ));
     press(&mut a, KeyCode::Char(']'));
     assert_eq!(a.board.filter.loaded(), 0);
     assert_eq!(a.board.filter.line, "x");

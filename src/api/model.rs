@@ -18,15 +18,39 @@ pub struct TaskSummary {
     pub agent: Option<String>,
     #[serde(default)]
     pub updated_at: String,
-    /// The owner's tags on the task, by name.
+    /// The owner's priority (`TaskPriority`), read on the board only.
+    #[serde(default)]
+    pub priority: Option<String>,
+    /// The owner's tags, read on the board only.
     #[serde(default)]
     pub tags: Vec<TaskTag>,
+    /// How many tasks blocking it are open, read on the board only.
+    #[serde(default)]
+    pub open_blockers: u32,
 }
 
-/// A tag as a task carries it (`TaskTag`); its colour is not drawn.
+/// A tag as a task carries it (`TaskTag`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct TaskTag {
     pub name: String,
+    /// A lowercase #rrggbb.
+    #[serde(default)]
+    pub color: String,
+}
+
+/// A project with the owner's marks on it (`ProjectEntry`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ProjectEntry {
+    pub name: String,
+    pub favorite: bool,
+    pub archived: bool,
+}
+
+/// A mark the owner sets on a project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectMark {
+    Favorite,
+    Archived,
 }
 
 /// The inbox page (`Inbox`).
