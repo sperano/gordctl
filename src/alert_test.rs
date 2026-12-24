@@ -17,10 +17,10 @@ fn each_mode_sends_its_sequence_and_off_sends_nothing() {
 
 #[test]
 fn control_characters_of_a_title_never_reach_the_terminal() {
-    let title = "a\x07b\x1b]0;pwned\x1b\\c\u{9c}d\ne";
+    let title = "a\x07b\x1b]0;pwned\x1b\\c\u{9c}d\ne\tf\rg";
     assert_eq!(
         sequence(Alert::Osc9, title).as_deref(),
-        Some("\x1b]9;Gordon: ab]0;pwned\\cd e\x07")
+        Some("\x1b]9;Gordon: ab]0;pwned\\cd e f g\x07")
     );
 }
 

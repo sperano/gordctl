@@ -1,6 +1,6 @@
 //! gordctl: a terminal client of Gordon's web API on its token
-//! listener. GraphQL draws the inbox, the board, the chats and the task
-//! pages; each task page follows its event stream (server-sent events)
+//! listener. GraphQL draws the inbox, the board, the chats, the
+//! notifications and the task pages; each task page follows its event stream (server-sent events)
 //! for the live run and the asks' replies; `gordctl ask` puts one
 //! question to the ask lane from a shell; `gordctl completions` prints a
 //! shell's completion script.

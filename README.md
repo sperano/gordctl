@@ -2,8 +2,8 @@
 
 `gordctl`, a terminal client of Gordon's web API on its token
 listener (see sperano/gordon's DEPLOYMENT.md, "API tokens (native
-clients)"): the inbox, the board, the chats and the task
-pages are read over GraphQL (`/api/graphql`); a task page follows the
+clients)"): the inbox, the board, the chats, the notifications and
+the task pages are read over GraphQL (`/api/graphql`); a task page follows the
 task's event stream (`/api/tasks/{id}/events`, server-sent events read
 with `reqwest` and `eventsource-stream`) for its new entries, its live
 run and the asks' replies as they stream; the reply box sends to the

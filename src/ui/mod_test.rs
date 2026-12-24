@@ -1,5 +1,6 @@
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::style::{Color, Modifier};
 use serde_json::json;
 
 use super::*;
@@ -257,6 +258,7 @@ fn the_tab_bar_counts_the_unread_once_read_and_keeps_it_beside_a_long_host() {
         items: vec![notification("40", "151")],
     };
     a.update(Msg::Notifications(1, Ok(list)));
+    assert_eq!(unread_tab_style(&a), (Color::Yellow, true), "some unread");
     assert_eq!(
         screen(&a)[0],
         " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [4] Notifications (73)"
@@ -274,8 +276,47 @@ fn the_tab_bar_counts_the_unread_once_read_and_keeps_it_beside_a_long_host() {
     );
 }
 
+/// The foreground of the notifications tab's first cell and whether it
+/// is bold.
+fn unread_tab_style(app: &App) -> (Color, bool) {
+    let mut t = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
+    t.draw(|f| draw(f, app, true)).unwrap();
+    let row = screen(app).remove(0);
+    let at = row.find("[4]").expect("the notifications tab");
+    let x = u16::try_from(row[..at].chars().count()).unwrap();
+    let cell = &t.backend().buffer()[(x, 0)];
+    (cell.fg, cell.modifier.contains(Modifier::BOLD))
+}
+
 #[test]
-fn the_notifications_screen_lists_them_newest_first() {
+fn the_tab_is_plain_with_nothing_unread() {
+    let mut a = app();
+    a.update(Msg::Notifications(1, Ok(notifications(vec![]))));
+    assert!(screen(&a)[0].ends_with("[4] Notifications (0)"));
+    assert_eq!(unread_tab_style(&a), (Color::Reset, false));
+}
+
+#[test]
+fn a_failed_read_is_told_on_an_empty_notifications_screen() {
+    let mut a = app();
+    a.screen = Screen::Notifications;
+    a.update(Msg::Notifications(
+        1,
+        Err(ApiError::Unavailable("busy".into())),
+    ));
+    let rows = screen(&a);
+    assert!(
+        has(
+            &rows,
+            "Could not read the notifications; read again at the next refresh."
+        ),
+        "{rows:#?}"
+    );
+    assert!(!has(&rows, "Reading…"));
+}
+
+#[test]
+fn the_notifications_screen_lists_them_in_the_order_read() {
     let mut a = app();
     a.screen = Screen::Notifications;
     assert!(has(&screen(&a), "Reading…"));
@@ -298,6 +339,11 @@ fn the_notifications_screen_lists_them_newest_first() {
             "#12    gordon         ready to merge Task 12  2026-12-23 10:00"
         ),
         "{rows:#?}"
+    );
+    let row_of = |want: &str| rows.iter().position(|r| r.contains(want)).unwrap();
+    assert!(
+        row_of("#12 ") < row_of("#11 "),
+        "Gordon's newest first: {rows:#?}"
     );
     assert!(has(&rows, "#11    gordon         waiting on you Task 11"));
     assert!(

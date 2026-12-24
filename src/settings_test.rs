@@ -44,12 +44,18 @@ fn an_unknown_value_or_key_is_refused_naming_the_file() {
     assert_eq!(e.path, "<dir>/gordctl/config.toml");
     assert_eq!(
         e.reason,
-        "unknown variant `loud`, expected one of `off`, `bell`, `osc9`, `osc777`"
+        "line 2, column 9: unknown variant `loud`, expected one of `off`, `bell`, `osc9`, `osc777`"
     );
     let e = from("[notifications]\nalrt = \"bell\"\n").unwrap_err();
-    assert_eq!(e.reason, "unknown field `alrt`, expected `alert`");
+    assert_eq!(
+        e.reason,
+        "line 2, column 1: unknown field `alrt`, expected `alert`"
+    );
     let e = from("color = true\n").unwrap_err();
-    assert_eq!(e.reason, "unknown field `color`, expected `notifications`");
+    assert_eq!(
+        e.reason,
+        "line 1, column 1: unknown field `color`, expected `notifications`"
+    );
 }
 
 #[test]
@@ -59,7 +65,24 @@ fn a_file_that_is_not_toml_is_refused() {
         e.to_string(),
         format!("the config file <dir>/gordctl/config.toml: {}", e.reason)
     );
-    assert!(e.reason.starts_with("unclosed table"), "{}", e.reason);
+    assert_eq!(e.reason, "line 1, column 15: unclosed table, expected `]`");
+}
+
+#[test]
+fn a_parse_error_names_its_line_and_column() {
+    let e = from("[notifications]\nalert = bell\n").unwrap_err();
+    assert_eq!(
+        e.reason,
+        "line 2, column 9: string values must be quoted, expected literal string"
+    );
+}
+
+#[test]
+fn a_position_counts_characters_from_one() {
+    assert_eq!(position("", 0), (1, 1));
+    assert_eq!(position("ab\ncd", 4), (2, 2));
+    assert_eq!(position("é=x", 3), (1, 3));
+    assert_eq!(position("ab", 99), (1, 3));
 }
 
 #[test]

@@ -50,7 +50,9 @@ fn a_failed_first_read_leaves_the_next_one_as_the_start() {
         told(&a),
         Some((Level::Error, "Gordon is unavailable: busy".into()))
     );
+    assert!(a.notifications.failed);
     assert!(answer(&mut a, vec![notification("40", "1")]).is_empty());
+    assert!(!a.notifications.failed, "a read that answers clears it");
 }
 
 #[test]
@@ -151,9 +153,20 @@ fn a_notification_for_the_open_task_is_marked_once_per_list() {
         answer(&mut a, vec![notification("50", "151")]).is_empty(),
         "a failed mark is not sent again for the same list"
     );
-    a.screen = Screen::Inbox;
     assert_eq!(
         answer(&mut a, vec![notification("51", "151")]),
+        [
+            Effect::Alert("waiting on you: Task 151 (gordon)".into()),
+            Effect::MarkRead {
+                up_to: "51".into(),
+                task: Some("151".into())
+            }
+        ],
+        "a newer one marks the page again"
+    );
+    a.screen = Screen::Inbox;
+    assert_eq!(
+        answer(&mut a, vec![notification("52", "151")]),
         [Effect::Alert("waiting on you: Task 151 (gordon)".into())],
         "only the page shown is marked"
     );

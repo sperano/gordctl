@@ -45,10 +45,29 @@ pub fn load(config_dir: Option<&Path>) -> Result<Settings, SettingsError> {
         reason,
     };
     match std::fs::read_to_string(&p) {
-        Ok(raw) => toml::from_str(&raw).map_err(|e| error(e.message().to_string())),
+        Ok(raw) => toml::from_str(&raw).map_err(|e| error(parse_reason(&raw, &e))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
         Err(e) => Err(error(format!("cannot read it: {e}"))),
     }
+}
+
+/// e's message, after its line and column in raw when it has a span.
+fn parse_reason(raw: &str, e: &toml::de::Error) -> String {
+    match e.span() {
+        Some(span) => {
+            let (line, column) = position(raw, span.start);
+            format!("line {line}, column {column}: {}", e.message())
+        }
+        None => e.message().to_string(),
+    }
+}
+
+/// The 1-based line and column (in characters) of byte offset in raw.
+fn position(raw: &str, offset: usize) -> (usize, usize) {
+    let before = raw.get(..offset).unwrap_or(raw);
+    let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+    let line = before.matches('\n').count() + 1;
+    (line, before[line_start..].chars().count() + 1)
 }
 
 #[cfg(test)]

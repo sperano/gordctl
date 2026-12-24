@@ -102,7 +102,9 @@ pub fn notifications(frame: &mut Frame, area: Rect, v: &NotificationsView) {
     let mut state = ListState::default().with_selected(v.selected);
     frame.render_stateful_widget(list, area, &mut state);
     if empty {
-        let what = if v.loaded() {
+        let what = if v.failed {
+            "Could not read the notifications; read again at the next refresh."
+        } else if v.loaded() {
             "Nothing unread."
         } else {
             "Reading…"

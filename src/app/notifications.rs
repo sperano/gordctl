@@ -19,6 +19,8 @@ pub struct NotificationsView {
     pub unread: Option<u32>,
     pub items: Vec<Notification>,
     pub selected: Option<usize>,
+    /// Whether the last read failed.
+    pub failed: bool,
     /// The highest id a read listed: a later one above it alerts.
     high: Option<u64>,
     /// The task and the id it was last marked read up to, so one list
@@ -116,6 +118,7 @@ impl App {
         if n != self.notifications_read {
             return vec![];
         }
+        self.notifications.failed = r.is_err();
         let Some(list) = self.ok(r) else {
             return vec![];
         };

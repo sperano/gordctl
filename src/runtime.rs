@@ -16,8 +16,9 @@ use crate::settings::Settings;
 use crate::stream;
 use crate::ui;
 
-/// How often the inbox and the board are read again while shown: they
-/// have no stream (the web app's 30 s).
+/// How often the inbox and the board are read again while shown, and
+/// the notifications on every screen: they have no stream (the web
+/// app's 30 s).
 pub const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 /// The answers and stream events waiting for the app at most: a stream
 /// waits while the app catches up.
