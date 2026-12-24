@@ -144,17 +144,26 @@ fn target(task: Option<String>, project: Option<String>, global: bool) -> Target
     }
 }
 
+/// Writes the completion script to `out`; a failed write is reported on `err`.
+fn print_completions(shell: Shell, out: &mut impl Write, err: &mut impl Write) -> ExitCode {
+    match out
+        .write_all(&completions(shell))
+        .and_then(|()| out.flush())
+    {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            // Nothing is left to report to if stderr fails too.
+            let _ = writeln!(err, "{NAME}: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
     if let Some(Command::Completions { shell }) = cli.command {
-        return match std::io::stdout().write_all(&completions(shell)) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => {
-                eprintln!("{NAME}: {e}");
-                ExitCode::FAILURE
-            }
-        };
+        return print_completions(shell, &mut std::io::stdout(), &mut std::io::stderr());
     }
     let c = match checked_client(&cli.conn).await {
         Ok(c) => c,

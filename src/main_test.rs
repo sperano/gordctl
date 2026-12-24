@@ -121,7 +121,7 @@ fn script(shell: Shell) -> String {
 }
 
 #[test]
-fn completions_take_a_shell_and_need_no_server() {
+fn completions_parse_a_shell() {
     let cli = Cli::try_parse_from(["gordctl", "completions", "zsh"]).unwrap();
     let Some(Command::Completions { shell }) = cli.command else {
         panic!()
@@ -154,5 +154,43 @@ fn completion_scripts_complete_gordctl_and_its_subcommands() {
     assert!(
         fish.contains("__fish_gordctl_using_subcommand ask\" -l task"),
         "{fish}"
+    );
+}
+
+struct ClosedPipe;
+
+impl Write for ClosedPipe {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn print_completions_writes_the_script_and_succeeds() {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(
+        print_completions(Shell::Zsh, &mut out, &mut err),
+        ExitCode::SUCCESS
+    );
+    assert_eq!(out, completions(Shell::Zsh));
+    assert!(err.is_empty());
+}
+
+#[test]
+fn print_completions_reports_a_failed_write_and_fails() {
+    let mut err = Vec::new();
+    assert_eq!(
+        print_completions(Shell::Bash, &mut ClosedPipe, &mut err),
+        ExitCode::FAILURE
+    );
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        format!(
+            "gordctl: {}\n",
+            std::io::Error::from(std::io::ErrorKind::BrokenPipe)
+        )
     );
 }
