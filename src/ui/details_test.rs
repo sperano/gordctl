@@ -202,6 +202,26 @@ fn wide_glyphs_are_cut_by_columns() {
 }
 
 #[test]
+fn a_run_message_is_cut_by_columns_after_its_mark() {
+    let mut a = full();
+    let t = a.task.as_mut().unwrap();
+    let message = "日".repeat(40);
+    t.task.as_mut().unwrap().runs = vec![run(
+        "r1",
+        "finished",
+        Some("Failed"),
+        Some(end("Failed", Some(&message), None)),
+    )];
+    let (lines, _) = super::lines(t, PANE);
+    let row = lines
+        .iter()
+        .find(|l| l.to_string().contains('日'))
+        .expect("the run's message row");
+    assert_eq!(row.to_string(), format!("  {}…", "日".repeat(18)));
+    assert_eq!(row.width(), PANE - 1, "no glyph split");
+}
+
+#[test]
 fn each_flag_has_its_word() {
     let mut a = on_task(&["ASK"]);
     let t = a.task.as_mut().unwrap().task.as_mut().unwrap();
