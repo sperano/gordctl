@@ -29,8 +29,8 @@ pub fn from_env() -> String {
 }
 
 /// text as the editor command leaves it once it exits: written to a
-/// temporary file ending in a line end, as editors write theirs, the
-/// command run by the shell with the file's path as its last argument,
+/// temporary file ending in a line end, as editors write theirs (an empty
+/// text as an empty file), the command run by the shell with the file's path as its last argument,
 /// the file read back without that one final line end, so the text's own
 /// trailing newlines survive. An editor that cannot start or exits
 /// non-zero is an error, and the text is not taken.
