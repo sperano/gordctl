@@ -150,6 +150,7 @@ impl App {
             Action::OpenWeb => return self.open_web_page(),
             Action::CopyLink => return self.copy_link(),
             Action::Commands => return self.open_commands(),
+            Action::Settings => return self.open_settings(),
             _ => {}
         }
         if let Some(fx) = self.run_key(action) {

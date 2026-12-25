@@ -22,6 +22,7 @@ pub mod rows;
 pub mod runpane;
 pub mod runs;
 pub mod search;
+pub mod settings;
 pub mod thread;
 
 use std::collections::HashMap;
@@ -34,6 +35,7 @@ use crate::api::model::{
     ProjectMark, RunEventPage, Task, TaskRuns, TaskSummary,
 };
 use crate::api::newtask::{CreateReceipt, NewTaskProject, QuickAdd};
+use crate::api::settings::{EditedTask, Settings, TaskEdit};
 use crate::config::WebUrl;
 use crate::stream::{Event, Update};
 pub use board::BoardView;
@@ -120,6 +122,11 @@ pub enum Msg {
     CommandSent(String, Result<CommandReceipt, ApiError>),
     /// What became of the command sent under that key.
     Outcome(String, Result<CommandOutcome, ApiError>),
+    /// The answer to the settings menu's read of that number, boxed: it
+    /// is far larger than the other answers.
+    Settings(u64, Result<Option<Box<Settings>>, ApiError>),
+    /// The answer to the edit of that number written on the task.
+    TaskEdited(u64, outbox::Target, TaskEdit, Result<EditedTask, ApiError>),
     /// The refresh clock: the inbox and the board have no stream.
     Refresh,
     /// The text the external editor left for page g's reply box, or why
@@ -236,6 +243,19 @@ pub enum Effect {
         key: String,
         command: Command,
     },
+    /// Read what the settings menu needs of task id, answering with the
+    /// request's number.
+    LoadSettings {
+        id: String,
+        request: u64,
+    },
+    /// Write edit on task, answering `Msg::TaskEdited` with the
+    /// request's number.
+    EditTask {
+        task: outbox::Target,
+        edit: TaskEdit,
+        request: u64,
+    },
     /// Read what became of the command sent on task id under key, once
     /// after has passed.
     PollOutcome {
@@ -308,6 +328,10 @@ pub struct App {
     drafts: HashMap<String, Compose>,
     /// The command menu's read the screen waits for, None once it is left.
     menu_read: Option<u64>,
+    /// The newest edit whose answer a task's page shows, by Gordon task
+    /// id: an older edit of that task answering later does not take its
+    /// place.
+    edit_shown: HashMap<String, u64>,
     /// The commands sent and not decided yet.
     pub outbox: Vec<Sent>,
     /// The new task form or quick-add line, over the screen.
@@ -347,6 +371,7 @@ impl App {
             chat_open: None,
             drafts: HashMap::new(),
             menu_read: None,
+            edit_shown: HashMap::new(),
             outbox: Vec::new(),
             new_task: None,
             new_task_read: None,
@@ -485,6 +510,11 @@ impl App {
             Msg::CommandTask(n, r) => self.command_task_read(n, r),
             Msg::CommandSent(key, r) => self.command_sent(&key, r),
             Msg::Outcome(key, r) => self.outcome_read(&key, r),
+            Msg::Settings(n, r) => self.settings_read(n, r.map(|s| s.map(|b| *b))),
+            Msg::TaskEdited(n, task, edit, r) => {
+                self.task_edited(n, &task, &edit, r);
+                vec![]
+            }
             Msg::Refresh => self.refresh(),
             Msg::Edited(g, r) => {
                 self.editor_answered(g, r);

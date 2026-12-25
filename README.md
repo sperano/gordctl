@@ -71,7 +71,7 @@ setting to fix. `gordctl --version` prints its version.
 | search | type the query, arrows or `Ctrl+N`/`Ctrl+P` move, `PgUp`/`PgDn`, `Enter` open, `Esc` back to the list |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
 | board columns | `h`/`l` or `←`/`→` previous / next column; the list keys move within the column |
-| task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `x` the task's commands, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` next pane (thread, run, details), `d` details pane (or back to the thread), `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
+| task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `x` the task's commands, `s` its settings, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` next pane (thread, run, details), `d` details pane (or back to the thread), `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
 | task details | `j`/`k` (or `PgUp`/`PgDn`, `G`) select a pull request or related task, `Enter` open it, `p` open the pull request (the selected one, else the newest), `w` open the task's web page, `y` copy its link |
 | run pane | `o` fold or unfold every tool call and result, `f` full screen, `/` search, `n`/`N` next/previous match, `g`/`Home` its start |
 | search box | type the text, `Enter` search, `Esc` close |
@@ -80,6 +80,7 @@ setting to fix. `gordctl --version` prints its version.
 | new task form | `Tab`/`Shift+Tab` next/previous field, `←`/`→` or `Space` change a choice, `Enter` save, `Ctrl+S` save and start (or ask), `Alt+Enter` or `Ctrl+J` new line in the description, `Esc` close (asks first when text was typed) |
 | quick add | type the line, `Enter` save, `Ctrl+S` save and start (or ask), `Esc` close (asks first when text was typed) |
 | confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
+| snooze date | type a date (`YYYY-MM-DD`) or a number of days, `Enter` snooze, `Esc` cancel |
 | picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
 | project picker | `Ctrl+F` add to or remove from the favourites, `Ctrl+A` archive or bring back |
 
@@ -189,6 +190,30 @@ links, bare URLs included, and opens the chosen one with `open` (macOS)
 or `xdg-open`: only `http` and `https` links are opened. Each entry is
 rendered once per width.
 
+### Task settings
+
+`s` on a task page reads the task and lists the settings it takes, each
+with its value now: its agent, mode (do, or ops with a target), account,
+cores and memory, priority, tags and snooze, and ending the snooze when
+it has one. Only the choices Gordon gives for the task are offered
+(`agents`, `opsTargets`, `accountChoices`, `coreChoices`,
+`memoryChoices`, the tags that exist), and a setting with none is left
+out. A closed task takes only its priority, its tags and the end of its
+snooze, an archived or deleted one only the end of its snooze, and a
+live agent run keeps its
+agent and mode. The account, cores and memory offer `default` (none
+chosen: Gordon's default); cores and memory are chosen one after the
+other and sent together. Tags are a picker of several choices: the
+task's are marked, `Tab` marks or unmarks one, and `no tags` clears
+them. A snooze lasts 1, 3, 7, 14 or 30 days, until no open task blocks
+it (when one does), or until a date typed: the start of that day in the
+local time zone, or a number of days from 1 to 365.
+
+The agent, mode, account, cores and memory are queued commands and
+followed as the task commands are (stored, then done, unchanged or
+refused). The priority, tags and snooze are written at once: the
+details pane shows the task Gordon answers.
+
 ### The run pane
 
 A task with runs shows a run pane below its thread: one stored stream
@@ -287,8 +312,8 @@ spent: fix forward with the next one.
 
 ## Not done yet
 
-- Relations, task settings, subtask approvals; a new task's
-  attachments, and its relations in the form (quick add sets them).
+- Relations, subtask approvals, new tags (the tag picker offers the tags
+  that exist); a new task's attachments, and its relations in the form (quick add sets them).
 - The run pane shows an agent's Markdown as its text.
 - The run pane folds every tool call and result at once, not one by one,
   and searches only the events it holds.

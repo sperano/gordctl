@@ -406,3 +406,48 @@ pub fn quick_reading(line: &str, title: &str) -> crate::api::newtask::QuickAdd {
         ok: true,
     }
 }
+
+/// Task 151's settings read: open in status, agent claude-opus of
+/// claude-opus and codex, mode DO with the ops targets CLUSTER and AWS,
+/// the accounts team (the default) and spare, the cores small (the
+/// default) and large, the memory 8Gi (the default), no priority, the
+/// tag ux of the tags api and ux, no snooze, no blocker and no run.
+pub fn settings_read(status: &str) -> crate::api::settings::Settings {
+    use crate::api::model::TaskTag;
+    use crate::api::settings::{Choice, Settings, SettingsTask};
+    let choice = |name: &str, default: bool| Choice {
+        name: name.into(),
+        default,
+    };
+    let task = SettingsTask {
+        id: "151".into(),
+        title: "Rust TUI".into(),
+        status: status.into(),
+        archived: false,
+        deleted: false,
+        mode: "DO".into(),
+        ops_target: None,
+        ops_targets: vec!["CLUSTER".into(), "AWS".into()],
+        agent: Some("claude-opus".into()),
+        agents: vec!["claude-opus".into(), "codex".into()],
+        account: None,
+        account_choices: vec![choice("team", true), choice("spare", false)],
+        cores: None,
+        memory: None,
+        core_choices: vec![choice("small", true), choice("large", false)],
+        memory_choices: vec![choice("8Gi", true)],
+        priority: None,
+        tags: vec![TaskTag {
+            name: "ux".into(),
+            color: "#ff0000".into(),
+        }],
+        snoozed_until: None,
+        snoozed_until_unblocked: false,
+        open_blockers: 0,
+        runs: vec![],
+    };
+    Settings {
+        task,
+        tags: vec!["api".into(), "ux".into()],
+    }
+}

@@ -16,7 +16,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::alert::Alerter;
-use crate::api::{Client, commands, newtask, ops};
+use crate::api::{Client, commands, newtask, ops, settings};
 use crate::app::newtask::NewTaskEffect;
 use crate::app::{App, Chat, Effect, Msg};
 use crate::browser;
@@ -267,6 +267,18 @@ impl Executor {
             Effect::Command { id, key, command } => self.answer(async move {
                 let r = commands::send(&c, &id, &key, &command).await;
                 Msg::CommandSent(key, r)
+            }),
+            Effect::LoadSettings { id, request } => self.answer(async move {
+                let r = settings::settings(&c, &id).await;
+                Msg::Settings(request, r.map(|s| s.map(Box::new)))
+            }),
+            Effect::EditTask {
+                task,
+                edit,
+                request,
+            } => self.answer(async move {
+                let r = settings::edit(&c, &task.id, &edit).await;
+                Msg::TaskEdited(request, task, edit, r)
             }),
             Effect::PollOutcome { id, key, after } => self.answer(async move {
                 tokio::time::sleep(after).await;
