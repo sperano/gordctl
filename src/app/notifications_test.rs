@@ -313,3 +313,14 @@ fn the_list_keys_move_the_selection_as_named() {
         assert_eq!(a.notifications.selected, Some(want), "{key:?}");
     }
 }
+
+#[test]
+fn four_and_n_open_the_notifications_and_read_them() {
+    for key in ['4', 'n'] {
+        let mut a = app();
+        assert_eq!(a.screen, Screen::Inbox);
+        let fx = work(a.key(press(key)));
+        assert_eq!(a.screen, Screen::Notifications, "key {key}");
+        assert_eq!(fx, vec![Effect::LoadNotifications(2)], "key {key}");
+    }
+}
