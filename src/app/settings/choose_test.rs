@@ -5,7 +5,7 @@ use crate::api::model::{CommandOutcome, CommandReceipt, TaskTag};
 use crate::app::Msg;
 use crate::app::outbox::OUTCOME_POLL_INTERVAL;
 use crate::app::settings::testing::*;
-use crate::fixtures::{on_task, settings_read, told};
+use crate::fixtures::{app, on_task, settings_read, task, told};
 
 #[test]
 fn the_menu_lists_the_settings_with_their_values_now() {
@@ -268,6 +268,7 @@ fn an_older_edit_answering_last_leaves_the_newer_answer_shown() {
     a = reopen(a, "Priority");
     choose(&mut a, "high");
     let newer = a.requests;
+    assert!(older < newer, "each edit is its own request");
     let answer = |p: &str| {
         Ok(EditedTask {
             id: "151".into(),
@@ -293,6 +294,47 @@ fn an_older_edit_answering_last_leaves_the_newer_answer_shown() {
         Some((Level::Success, "priority on #151 Rust TUI done".into())),
         "the older edit is still told"
     );
+}
+
+#[test]
+fn a_newer_edit_of_another_task_does_not_hide_this_tasks_answer() {
+    let mut a = app();
+    a.open_task("9".into());
+    let g = a.task.as_ref().unwrap().generation;
+    update(
+        &mut a,
+        Msg::Task(g, Ok(Some((Box::new(task("9", &["DO"], vec![])), false)))),
+    );
+    let other = Target {
+        id: "9".into(),
+        label: "#9 Other".into(),
+    };
+    let answer = |id: &str, p: &str| {
+        Ok(EditedTask {
+            id: id.into(),
+            priority: Some(p.into()),
+            tags: vec![],
+            snoozed_until: None,
+            snoozed_until_unblocked: false,
+        })
+    };
+    let edit = TaskEdit::Priority(None);
+    update(
+        &mut a,
+        Msg::TaskEdited(4, other, edit.clone(), answer("9", "HIGH")),
+    );
+    a.open_task("151".into());
+    let g = a.task.as_ref().unwrap().generation;
+    update(
+        &mut a,
+        Msg::Task(g, Ok(Some((Box::new(task("151", &["DO"], vec![])), false)))),
+    );
+    update(
+        &mut a,
+        Msg::TaskEdited(3, target(), edit, answer("151", "LOW")),
+    );
+    let t = a.task.as_ref().unwrap().task.as_ref().unwrap();
+    assert_eq!(t.priority.as_deref(), Some("LOW"));
 }
 
 #[test]

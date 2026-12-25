@@ -368,9 +368,9 @@ impl App {
             .task
             .as_mut()
             .and_then(|v| v.task.as_mut())
-            .filter(|t| t.id == edited.id && n > self.edit_shown)
+            .filter(|t| t.id == edited.id && self.edit_shown.get(&t.id).is_none_or(|&s| n > s))
         {
-            self.edit_shown = n;
+            self.edit_shown.insert(t.id.clone(), n);
             t.priority = edited.priority;
             t.tags = edited.tags;
             t.snoozed_until = edited.snoozed_until;

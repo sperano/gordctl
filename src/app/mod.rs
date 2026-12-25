@@ -328,9 +328,10 @@ pub struct App {
     drafts: HashMap<String, Compose>,
     /// The command menu's read the screen waits for, None once it is left.
     menu_read: Option<u64>,
-    /// The newest edit whose answer the page shows: an older one
-    /// answering later does not take its place.
-    edit_shown: u64,
+    /// The newest edit whose answer a task's page shows, by Gordon task
+    /// id: an older edit of that task answering later does not take its
+    /// place.
+    edit_shown: HashMap<String, u64>,
     /// The commands sent and not decided yet.
     pub outbox: Vec<Sent>,
     /// The new task form or quick-add line, over the screen.
@@ -370,7 +371,7 @@ impl App {
             chat_open: None,
             drafts: HashMap::new(),
             menu_read: None,
-            edit_shown: 0,
+            edit_shown: HashMap::new(),
             outbox: Vec::new(),
             new_task: None,
             new_task_read: None,
