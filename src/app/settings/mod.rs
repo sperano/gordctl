@@ -67,7 +67,8 @@ pub fn snoozed(t: &SettingsTask) -> bool {
 
 /// The settings s's task takes now, in the menu's order. A deleted or
 /// archived task takes none but the end of its snooze; a closed one
-/// (done, won't do) only its priority and tags; a live agent run keeps
+/// (done, won't do) only its priority, its tags and the end of its
+/// snooze; a live agent run keeps
 /// its agent and mode, which Gordon refuses to change under it.
 pub fn offered(s: &Settings) -> Vec<Setting> {
     let t = &s.task;

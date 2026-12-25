@@ -125,8 +125,8 @@ pub enum Msg {
     /// The answer to the settings menu's read of that number, boxed: it
     /// is far larger than the other answers.
     Settings(u64, Result<Option<Box<Settings>>, ApiError>),
-    /// The answer to the edit written on the task.
-    TaskEdited(outbox::Target, TaskEdit, Result<EditedTask, ApiError>),
+    /// The answer to the edit of that number written on the task.
+    TaskEdited(u64, outbox::Target, TaskEdit, Result<EditedTask, ApiError>),
     /// The refresh clock: the inbox and the board have no stream.
     Refresh,
     /// The text the external editor left for page g's reply box, or why
@@ -249,10 +249,12 @@ pub enum Effect {
         id: String,
         request: u64,
     },
-    /// Write edit on task, answering `Msg::TaskEdited`.
+    /// Write edit on task, answering `Msg::TaskEdited` with the
+    /// request's number.
     EditTask {
         task: outbox::Target,
         edit: TaskEdit,
+        request: u64,
     },
     /// Read what became of the command sent on task id under key, once
     /// after has passed.
@@ -326,6 +328,9 @@ pub struct App {
     drafts: HashMap<String, Compose>,
     /// The command menu's read the screen waits for, None once it is left.
     menu_read: Option<u64>,
+    /// The newest edit whose answer the page shows: an older one
+    /// answering later does not take its place.
+    edit_shown: u64,
     /// The commands sent and not decided yet.
     pub outbox: Vec<Sent>,
     /// The new task form or quick-add line, over the screen.
@@ -365,6 +370,7 @@ impl App {
             chat_open: None,
             drafts: HashMap::new(),
             menu_read: None,
+            edit_shown: 0,
             outbox: Vec::new(),
             new_task: None,
             new_task_read: None,
@@ -504,8 +510,8 @@ impl App {
             Msg::CommandSent(key, r) => self.command_sent(&key, r),
             Msg::Outcome(key, r) => self.outcome_read(&key, r),
             Msg::Settings(n, r) => self.settings_read(n, r.map(|s| s.map(|b| *b))),
-            Msg::TaskEdited(task, edit, r) => {
-                self.task_edited(&task, &edit, r);
+            Msg::TaskEdited(n, task, edit, r) => {
+                self.task_edited(n, &task, &edit, r);
                 vec![]
             }
             Msg::Refresh => self.refresh(),

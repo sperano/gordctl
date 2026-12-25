@@ -71,6 +71,19 @@ pub(super) fn choose(a: &mut App, label: &str) -> Vec<Effect> {
     press(a, KeyCode::Enter)
 }
 
+/// Opens setting's picker again on a, whose picker was closed: the menu
+/// is read anew, as the first read had it.
+pub(super) fn reopen(mut a: App, label: &str) -> App {
+    let fx = press(&mut a, KeyCode::Char('s'));
+    let [Effect::LoadSettings { request, .. }] = fx[..] else {
+        panic!("{fx:?}")
+    };
+    let s = crate::fixtures::settings_read("BACKLOG");
+    update(&mut a, Msg::Settings(request, Ok(Some(Box::new(s)))));
+    assert_eq!(choose(&mut a, label), []);
+    a
+}
+
 /// Opens setting's picker from the menu of s.
 pub(super) fn setting(s: Settings, label: &str) -> App {
     let mut a = menu_of(s);
@@ -86,9 +99,11 @@ pub(super) fn sent(command: Command) -> Vec<Effect> {
     }]
 }
 
-pub(super) fn edited(edit: TaskEdit) -> Vec<Effect> {
+/// The write of edit, a's latest request.
+pub(super) fn edited(a: &App, edit: TaskEdit) -> Vec<Effect> {
     vec![Effect::EditTask {
         task: target(),
         edit,
+        request: a.requests,
     }]
 }

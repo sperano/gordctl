@@ -14,8 +14,9 @@ impl App {
         }
     }
 
-    /// Inserts pasted text into the new task's entry or the open reply
-    /// box: its newlines are text, never a send.
+    /// Inserts pasted text into the snooze date prompt (its newlines as
+    /// spaces), the new task's entry or the open reply box: its newlines
+    /// are text, never a send.
     pub fn paste(&mut self, text: &str) -> Vec<Effect> {
         if let Some(super::Modal::Prompt(p)) = self.modal.as_mut() {
             p.input.insert(&text.replace(['\r', '\n'], " "));

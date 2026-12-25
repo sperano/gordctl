@@ -26,7 +26,7 @@ fn the_date_prompt_sends_the_date_typed() {
     typed(&mut a, "2027-01-04");
     assert_eq!(
         press(&mut a, KeyCode::Enter),
-        edited(TaskEdit::Snooze(Snooze::Until(date(2027, 1, 4))))
+        edited(&a, TaskEdit::Snooze(Snooze::Until(date(2027, 1, 4))))
     );
     assert_eq!(a.modal, None);
 }
@@ -49,7 +49,7 @@ fn the_date_prompt_says_what_it_takes_until_the_line_is_fixed() {
     }
     assert_eq!(
         press(&mut a, KeyCode::Enter),
-        edited(TaskEdit::Snooze(Snooze::Days(30)))
+        edited(&a, TaskEdit::Snooze(Snooze::Days(30)))
     );
 }
 

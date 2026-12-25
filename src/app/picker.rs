@@ -58,6 +58,8 @@ pub struct Picker {
     pub marked: BTreeSet<usize>,
     /// Several items may be chosen.
     pub multi: bool,
+    /// An item was marked or unmarked since the picker opened.
+    pub toggled: bool,
     pub pick: Pick,
 }
 
@@ -74,6 +76,7 @@ impl Picker {
             cursor,
             marked: BTreeSet::new(),
             multi,
+            toggled: false,
             pick,
         }
     }
@@ -140,13 +143,14 @@ impl Picker {
         if !self.marked.remove(&i) {
             self.marked.insert(i);
         }
+        self.toggled = true;
     }
 
     /// The items chosen, by index: the marked ones (filtered out or not),
-    /// else the highlighted one; none when the filter kept nothing and
-    /// nothing is marked.
+    /// none once every mark was taken off, else the highlighted one; none
+    /// when the filter kept nothing and nothing is marked.
     pub fn chosen(&self) -> Vec<usize> {
-        if self.multi && !self.marked.is_empty() {
+        if self.multi && (self.toggled || !self.marked.is_empty()) {
             return self.marked.iter().copied().collect();
         }
         self.highlighted().into_iter().collect()

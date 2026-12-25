@@ -90,7 +90,8 @@ fn settings_json() -> serde_json::Value {
             "coreChoices": [{"name": "2", "default": true}], "memoryChoices": [],
             "priority": "HIGH", "tags": [{"name": "ux", "color": "#ff0000"}],
             "snoozedUntil": null, "snoozedUntilUnblocked": false, "openBlockers": 1,
-            "runs": []
+            "runs": [{"family": "task-implement", "state": "active", "phase": null,
+                      "restartable": false}]
         },
         "tags": [{"name": "api"}, {"name": "ux"}]
     })
@@ -118,6 +119,15 @@ async fn settings_reads_the_task_and_every_tag_name() {
     );
     assert_eq!(s.task.cores.as_deref(), Some("2"));
     assert_eq!(s.task.open_blockers, 1);
+    assert_eq!(
+        s.task.runs,
+        [crate::api::model::RunSummary {
+            family: "task-implement".into(),
+            state: "active".into(),
+            phase: None,
+            restartable: false,
+        }]
+    );
 }
 
 #[tokio::test]

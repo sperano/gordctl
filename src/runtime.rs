@@ -272,9 +272,13 @@ impl Executor {
                 let r = settings::settings(&c, &id).await;
                 Msg::Settings(request, r.map(|s| s.map(Box::new)))
             }),
-            Effect::EditTask { task, edit } => self.answer(async move {
+            Effect::EditTask {
+                task,
+                edit,
+                request,
+            } => self.answer(async move {
                 let r = settings::edit(&c, &task.id, &edit).await;
-                Msg::TaskEdited(task, edit, r)
+                Msg::TaskEdited(request, task, edit, r)
             }),
             Effect::PollOutcome { id, key, after } => self.answer(async move {
                 tokio::time::sleep(after).await;

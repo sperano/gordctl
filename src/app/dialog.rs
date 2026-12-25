@@ -142,16 +142,18 @@ impl App {
             return vec![];
         };
         let chosen = p.chosen();
+        if let Pick::Tags { task } = &p.pick
+            && (p.toggled || !chosen.is_empty())
+        {
+            let (task, items) = (task.clone(), p.items.clone());
+            self.modal = None;
+            return self.tags_chosen(task, &items, &chosen);
+        }
         let Some(&first) = chosen.first() else {
             return vec![];
         };
         let item = p.items[first].clone();
         let pick = p.pick.clone();
-        if let Pick::Tags { task } = pick {
-            let items = p.items.clone();
-            self.modal = None;
-            return self.tags_chosen(task, &items, &chosen);
-        }
         self.modal = None;
         match pick {
             Pick::Project => self.show_project((first > 0).then_some(item)),

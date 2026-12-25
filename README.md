@@ -198,8 +198,9 @@ cores and memory, priority, tags and snooze, and ending the snooze when
 it has one. Only the choices Gordon gives for the task are offered
 (`agents`, `opsTargets`, `accountChoices`, `coreChoices`,
 `memoryChoices`, the tags that exist), and a setting with none is left
-out. A closed task takes only its priority and tags, an archived or
-deleted one only the end of its snooze, and a live agent run keeps its
+out. A closed task takes only its priority, its tags and the end of its
+snooze, an archived or deleted one only the end of its snooze, and a
+live agent run keeps its
 agent and mode. The account, cores and memory offer `default` (none
 chosen: Gordon's default); cores and memory are chosen one after the
 other and sent together. Tags are a picker of several choices: the

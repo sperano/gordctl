@@ -78,6 +78,13 @@ fn a_closed_task_takes_only_its_priority_and_tags() {
 }
 
 #[test]
+fn a_closed_snoozed_task_also_takes_the_end_of_its_snooze() {
+    let mut s = settings_read("DONE");
+    s.task.snoozed_until_unblocked = true;
+    assert_eq!(offered(&s), [Priority, Tags, Unsnooze]);
+}
+
+#[test]
 fn an_archived_or_deleted_task_takes_only_the_end_of_its_snooze() {
     let mut s = settings_read("BACKLOG");
     s.task.archived = true;

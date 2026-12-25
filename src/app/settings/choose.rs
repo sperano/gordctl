@@ -315,30 +315,38 @@ impl App {
         }
     }
 
-    /// The tags chosen (by item) in task's tag picker: item 0 is none.
+    /// The tags chosen (by item) in task's tag picker: item 0 is none,
+    /// which clears them whatever else is marked.
     pub(crate) fn tags_chosen(
         &mut self,
         task: Target,
         items: &[String],
         chosen: &[usize],
     ) -> Vec<Effect> {
-        let names: Vec<String> = chosen
-            .iter()
-            .filter(|&&i| i > 0)
-            .map(|&i| items[i].clone())
-            .collect();
+        let names: Vec<String> = if chosen.contains(&0) {
+            Vec::new()
+        } else {
+            chosen.iter().map(|&i| items[i].clone()).collect()
+        };
         self.edit_task(task, TaskEdit::Tags(names))
     }
 
     /// Writes edit on task.
     pub(crate) fn edit_task(&mut self, task: Target, edit: TaskEdit) -> Vec<Effect> {
         self.tell(Level::Info, format!("sending {}…", edit_name(&edit)));
-        vec![Effect::EditTask { task, edit }]
+        let request = self.next_request();
+        vec![Effect::EditTask {
+            task,
+            edit,
+            request,
+        }]
     }
 
-    /// The answer to edit on task: the page shows the task it returns.
+    /// The answer to edit n on task: the page shows the task it returns,
+    /// unless it already shows a newer edit's answer.
     pub(crate) fn task_edited(
         &mut self,
+        n: u64,
         task: &Target,
         edit: &TaskEdit,
         r: Result<EditedTask, ApiError>,
@@ -360,8 +368,9 @@ impl App {
             .task
             .as_mut()
             .and_then(|v| v.task.as_mut())
-            .filter(|t| t.id == edited.id)
+            .filter(|t| t.id == edited.id && n > self.edit_shown)
         {
+            self.edit_shown = n;
             t.priority = edited.priority;
             t.tags = edited.tags;
             t.snoozed_until = edited.snoozed_until;

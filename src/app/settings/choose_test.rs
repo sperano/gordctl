@@ -67,6 +67,22 @@ fn an_older_read_or_one_after_a_dialog_opened_is_dropped() {
 }
 
 #[test]
+fn a_failed_settings_read_is_told_and_opens_no_menu() {
+    let mut a = on_task(&["DO"]);
+    let fx = press(&mut a, KeyCode::Char('s'));
+    let [Effect::LoadSettings { request, .. }] = fx[..] else {
+        panic!("{fx:?}")
+    };
+    let lost = Err(ApiError::Transport("reset".into()));
+    update(&mut a, Msg::Settings(request, lost));
+    assert_eq!(a.modal, None);
+    assert_eq!(
+        told(&a),
+        Some((Level::Error, "cannot reach Gordon: reset".into()))
+    );
+}
+
+#[test]
 fn no_task_or_no_setting_is_told() {
     let mut a = on_task(&["DO"]);
     let fx = press(&mut a, KeyCode::Char('s'));
@@ -217,7 +233,7 @@ fn a_priority_is_written_and_the_page_shows_the_task_returned() {
     let mut a = setting(settings_read("BACKLOG"), "Priority");
     assert_eq!(items(&a), ["none", "low", "normal", "high", "urgent"]);
     let edit = TaskEdit::Priority(Some("HIGH".into()));
-    assert_eq!(choose(&mut a, "high"), edited(edit.clone()));
+    assert_eq!(choose(&mut a, "high"), edited(&a, edit.clone()));
     let answer = EditedTask {
         id: "151".into(),
         priority: Some("HIGH".into()),
@@ -228,7 +244,11 @@ fn a_priority_is_written_and_the_page_shows_the_task_returned() {
         snoozed_until: Some("2027-01-04T08:00:00Z".into()),
         snoozed_until_unblocked: true,
     };
-    update(&mut a, Msg::TaskEdited(target(), edit, Ok(answer.clone())));
+    let n = a.requests;
+    update(
+        &mut a,
+        Msg::TaskEdited(n, target(), edit, Ok(answer.clone())),
+    );
     let t = a.task.as_ref().unwrap().task.as_ref().unwrap();
     assert_eq!(t.priority, answer.priority);
     assert_eq!(t.tags, answer.tags);
@@ -241,12 +261,47 @@ fn a_priority_is_written_and_the_page_shows_the_task_returned() {
 }
 
 #[test]
+fn an_older_edit_answering_last_leaves_the_newer_answer_shown() {
+    let mut a = setting(settings_read("BACKLOG"), "Priority");
+    choose(&mut a, "low");
+    let older = a.requests;
+    a = reopen(a, "Priority");
+    choose(&mut a, "high");
+    let newer = a.requests;
+    let answer = |p: &str| {
+        Ok(EditedTask {
+            id: "151".into(),
+            priority: Some(p.into()),
+            tags: vec![],
+            snoozed_until: None,
+            snoozed_until_unblocked: false,
+        })
+    };
+    let edit = TaskEdit::Priority(None);
+    update(
+        &mut a,
+        Msg::TaskEdited(newer, target(), edit.clone(), answer("HIGH")),
+    );
+    update(
+        &mut a,
+        Msg::TaskEdited(older, target(), edit, answer("LOW")),
+    );
+    let t = a.task.as_ref().unwrap().task.as_ref().unwrap();
+    assert_eq!(t.priority.as_deref(), Some("HIGH"));
+    assert_eq!(
+        told(&a),
+        Some((Level::Success, "priority on #151 Rust TUI done".into())),
+        "the older edit is still told"
+    );
+}
+
+#[test]
 fn the_priority_picker_starts_on_the_tasks_and_none_clears_it() {
     let mut s = settings_read("BACKLOG");
     s.task.priority = Some("URGENT".into());
     let mut a = setting(s, "Priority");
     assert_eq!(highlighted(&a), "urgent");
-    assert_eq!(choose(&mut a, "none"), edited(TaskEdit::Priority(None)));
+    assert_eq!(choose(&mut a, "none"), edited(&a, TaskEdit::Priority(None)));
 }
 
 #[test]
@@ -265,7 +320,7 @@ fn an_edit_of_another_task_leaves_the_page_as_it_is() {
     };
     update(
         &mut a,
-        Msg::TaskEdited(other, TaskEdit::Priority(None), Ok(answer)),
+        Msg::TaskEdited(1, other, TaskEdit::Priority(None), Ok(answer)),
     );
     let t = a.task.as_ref().unwrap().task.as_ref().unwrap();
     assert_eq!(t.priority, None);
@@ -277,7 +332,7 @@ fn a_refused_or_lost_edit_is_told() {
     let refused = Err(ApiError::GraphQL(vec!["archived".into()]));
     update(
         &mut a,
-        Msg::TaskEdited(target(), TaskEdit::Unsnooze, refused),
+        Msg::TaskEdited(1, target(), TaskEdit::Unsnooze, refused),
     );
     assert_eq!(
         told(&a),
@@ -289,7 +344,7 @@ fn a_refused_or_lost_edit_is_told() {
     let lost = Err(ApiError::Transport("reset".into()));
     update(
         &mut a,
-        Msg::TaskEdited(target(), TaskEdit::Tags(vec![]), lost),
+        Msg::TaskEdited(1, target(), TaskEdit::Tags(vec![]), lost),
     );
     assert_eq!(
         told(&a),
@@ -312,7 +367,7 @@ fn tags_start_marked_as_the_task_has_them_and_send_the_marked_set() {
     press(&mut a, KeyCode::Tab);
     assert_eq!(
         press(&mut a, KeyCode::Enter),
-        edited(TaskEdit::Tags(vec!["api".into(), "ux".into()]))
+        edited(&a, TaskEdit::Tags(vec!["api".into(), "ux".into()]))
     );
 }
 
@@ -326,8 +381,43 @@ fn no_tags_chosen_clears_them() {
     assert_eq!(highlighted(&a), "no tags");
     assert_eq!(
         press(&mut a, KeyCode::Enter),
-        edited(TaskEdit::Tags(vec![]))
+        edited(&a, TaskEdit::Tags(vec![]))
     );
+}
+
+#[test]
+fn unmarking_every_tag_clears_them_whatever_is_highlighted() {
+    let mut a = setting(settings_read("BACKLOG"), "Tags");
+    press(&mut a, KeyCode::Down);
+    press(&mut a, KeyCode::Tab);
+    press(&mut a, KeyCode::Up);
+    assert_eq!(highlighted(&a), "api");
+    assert_eq!(
+        press(&mut a, KeyCode::Enter),
+        edited(&a, TaskEdit::Tags(vec![]))
+    );
+}
+
+#[test]
+fn no_tags_marked_clears_them_even_with_other_tags_marked() {
+    let mut a = setting(settings_read("BACKLOG"), "Tags");
+    press(&mut a, KeyCode::Up);
+    assert_eq!(highlighted(&a), "no tags");
+    press(&mut a, KeyCode::Tab);
+    assert_eq!(
+        press(&mut a, KeyCode::Enter),
+        edited(&a, TaskEdit::Tags(vec![]))
+    );
+}
+
+#[test]
+fn a_tag_picker_never_marked_and_filtered_to_nothing_stays_open() {
+    let mut s = settings_read("BACKLOG");
+    s.task.tags.clear();
+    let mut a = setting(s, "Tags");
+    typed(&mut a, "zzz");
+    assert_eq!(press(&mut a, KeyCode::Enter), []);
+    assert!(matches!(a.modal, Some(Modal::Picker(_))));
 }
 
 #[test]
@@ -354,7 +444,7 @@ fn a_snooze_is_by_days_until_unblocked_or_until_a_date() {
     );
     assert_eq!(
         choose(&mut a, "3 days"),
-        edited(TaskEdit::Snooze(Snooze::Days(3)))
+        edited(&a, TaskEdit::Snooze(Snooze::Days(3)))
     );
     let mut s = settings_read("BACKLOG");
     s.task.open_blockers = 2;
@@ -363,7 +453,7 @@ fn a_snooze_is_by_days_until_unblocked_or_until_a_date() {
     assert_eq!(notes(&a)[5], "2 open");
     assert_eq!(
         choose(&mut a, "unblocked"),
-        edited(TaskEdit::Snooze(Snooze::UntilUnblocked))
+        edited(&a, TaskEdit::Snooze(Snooze::UntilUnblocked))
     );
 }
 
@@ -372,6 +462,6 @@ fn the_end_of_a_snooze_is_written_at_once() {
     let mut s = settings_read("BACKLOG");
     s.task.snoozed_until_unblocked = true;
     let mut a = menu_of(s);
-    assert_eq!(choose(&mut a, "End"), edited(TaskEdit::Unsnooze));
+    assert_eq!(choose(&mut a, "End"), edited(&a, TaskEdit::Unsnooze));
     assert_eq!(a.modal, None);
 }
