@@ -75,7 +75,8 @@ setting to fix. `gordctl --version` prints its version.
 | task details | `j`/`k` (or `PgUp`/`PgDn`, `G`) select a pull request or related task, `Enter` open it, `p` open the pull request (the selected one, else the newest), `w` open the task's web page, `y` copy its link |
 | run pane | `o` fold or unfold every tool call and result, `f` full screen, `/` search, `n`/`N` next/previous match, `g`/`Home` its start |
 | search box | type the text, `Enter` search, `Esc` close |
-| reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close (asks first when text is typed) |
+| reply box | `Enter` or `Ctrl+Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter`, `Shift+Enter` or `Ctrl+J` new line, `Ctrl+G` edit in `$VISUAL` (else `$EDITOR`, else `vi`), `Esc` close (the text is kept) |
+| editing | arrows, `Ctrl+B`/`F`/`P`/`N` move; `Ctrl`/`Alt`+arrows or `Alt+B`/`F` by word; `Home`/`End` or `Ctrl+A`/`E` the line; `Ctrl+Home`/`End` the text; `Backspace`/`Delete`, `Ctrl+W`/`Alt+D` a word, `Ctrl+U`/`K` to the line's start/end |
 | confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
 | picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
 | project picker | `Ctrl+F` add to or remove from the favourites, `Ctrl+A` archive or bring back |
@@ -148,7 +149,14 @@ the task is gone. A task page reads up to five transcript pages, then
 follows the stream after the last entry; it reconnects as the web app
 does (3 s, doubling to 30 s, a 429's `Retry-After` honoured) and stops
 on a refused token, a task gone or an event it cannot read (`r` reads
-the page again). A send that fails without an answer keeps its text and
+the page again). The reply box moves and deletes by grapheme, so an accented letter,
+a flag or a wide character is one step and lines up in its cell. A
+paste is taken as text (bracketed paste): its newlines never send. The
+text left unsent when the box closes or the page is left is kept per
+task while `gordctl` runs; `a` brings it back. `Ctrl+G` hands the text
+to the editor, the terminal given back when it exits; an editor that
+fails or exits non-zero leaves the box's text as it was.
+A send that fails without an answer keeps its text and
 its idempotency key, so `Enter` retries it and Gordon decides it once;
 editing the text or changing the mode before the retry takes a new key.
 

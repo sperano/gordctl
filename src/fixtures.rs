@@ -1,11 +1,13 @@
 //! Values the tests build their pages from.
 
+use crate::api::commands::Command;
 use crate::api::model::{
     ProjectEntry, Relations, Run, RunEnd, RunEventPage, RunStream, StoredRunEvent, Task, TaskCost,
     TaskSummary, TranscriptEntry, TranscriptPage,
 };
 use crate::app::notice::Level;
-use crate::app::{App, Effect, Msg};
+use crate::app::outbox::Target;
+use crate::app::{App, Confirmed, Effect, Msg};
 
 pub const TOKEN: &str = "gordon_pat_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ";
 
@@ -296,4 +298,21 @@ pub fn command_task(status: &str) -> crate::api::model::CommandTask {
         pull_requests: vec![],
         runs: vec![],
     }
+}
+
+/// The action of the dialog `confirming` opens.
+pub const CONFIRMED_ACTION: &str = "Cancel the task's run";
+
+/// Opens the confirm dialog asking to cancel task 151's run.
+pub fn confirming(a: &mut App) {
+    let label = "#151 Rust TUI".to_string();
+    let target = Target {
+        id: "151".into(),
+        label: label.clone(),
+    };
+    a.confirm_on(
+        CONFIRMED_ACTION,
+        label,
+        Confirmed::Command(target, Command::Cancel),
+    );
 }

@@ -2,8 +2,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
 use crate::app::Effect;
+use crate::app::Help;
 use crate::app::picker::{Pick, Picker};
-use crate::app::{Confirmed, Help};
 use crate::fixtures::{app, on_task};
 
 fn press(k: &Key) -> KeyEvent {
@@ -22,9 +22,13 @@ fn layers() -> Vec<(&'static str, App)> {
     let mut notifications = app();
     notifications.screen = Screen::Notifications;
     let mut compose = on_task(&["ASK"]);
-    compose.task.as_mut().unwrap().open_compose("k".into());
+    compose
+        .task
+        .as_mut()
+        .unwrap()
+        .open_compose("k".into(), None);
     let mut confirm = on_task(&["ASK"]);
-    confirm.confirm("Discard the reply", Confirmed::DiscardReply(1));
+    crate::fixtures::confirming(&mut confirm);
     let mut multi = app();
     let p = Picker::new("P".into(), vec!["a".into()], true, 0, Pick::Project);
     multi.modal = Some(Modal::Picker(p));

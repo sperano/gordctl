@@ -49,6 +49,7 @@ pub enum Action {
     Send,
     NextMode,
     NewLine,
+    Edit,
     Delete,
     Close,
     Yes,
@@ -70,6 +71,9 @@ pub struct Key {
     pub code: KeyCode,
     pub mods: KeyModifiers,
 }
+
+/// The Ctrl key opening the reply box's text in `$VISUAL` or `$EDITOR`.
+pub const EDITOR_KEY: char = 'g';
 
 /// The modifiers a key is told apart by.
 const CHORD: KeyModifiers = KeyModifiers::CONTROL.union(KeyModifiers::ALT);
@@ -365,7 +369,17 @@ pub static RUN_SEARCH: Section = Section {
 pub static COMPOSE: Section = Section {
     title: "Reply box",
     bindings: &[
-        hint(&[plain(KeyCode::Enter)], Action::Send, "send"),
+        hint(
+            &[
+                plain(KeyCode::Enter),
+                Key {
+                    code: KeyCode::Enter,
+                    mods: KeyModifiers::CONTROL,
+                },
+            ],
+            Action::Send,
+            "send",
+        ),
         hint(&[plain(KeyCode::Tab)], Action::NextMode, "mode"),
         hint(
             &[
@@ -378,6 +392,7 @@ pub static COMPOSE: Section = Section {
             Action::NewLine,
             "new line",
         ),
+        hint(&[ctrl(EDITOR_KEY)], Action::Edit, "editor"),
         bind(&[plain(KeyCode::Backspace)], Action::Delete, "delete"),
         hint(&[plain(KeyCode::Esc)], Action::Close, "close"),
     ],

@@ -2,11 +2,11 @@
 //! box, then the screen. Keys resolve through `keymap`, which the help
 //! and the hints are drawn from.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyEvent, KeyModifiers};
 
 use super::keymap::{self, Action};
 use super::notice::Level;
-use super::{App, Chat, Confirmed, Effect, Screen};
+use super::{App, Chat, Effect, Screen};
 
 /// Lines a page key scrolls.
 pub const PAGE_LINES: usize = 10;
@@ -162,9 +162,7 @@ impl App {
             Action::Last => t.scroll_to_tail(),
             Action::Pane if !t.expanded => t.next_focus(),
             Action::Details if !t.expanded => t.toggle_details(),
-            Action::Reply if !t.open_compose(new_key()) => {
-                self.tell(Level::Info, "this task takes no message");
-            }
+            Action::Reply => self.open_compose(new_key()),
             Action::Links => self.pick_link(),
             _ => {}
         }
@@ -175,6 +173,7 @@ impl App {
         let Some(t) = self.task.as_mut() else {
             return vec![];
         };
+        let generation = t.generation;
         let Some(c) = t.compose.as_mut() else {
             return vec![];
         };
@@ -182,25 +181,20 @@ impl App {
             return vec![];
         }
         match action {
-            Some(Action::Close) if c.text.trim().is_empty() => t.compose = None,
-            Some(Action::Close) => {
-                let g = t.generation;
-                self.confirm("Discard the reply", Confirmed::DiscardReply(g));
-            }
+            Some(Action::Close) => self.stash_draft(),
             Some(Action::NextMode) => t.cycle_mode(),
-            Some(Action::NewLine) => c.text.push('\n'),
-            Some(Action::Send) => return self.send(),
-            Some(Action::Delete) => {
-                c.text.pop();
+            Some(Action::Edit) => {
+                return vec![Effect::Edit {
+                    generation,
+                    text: c.input.text().to_owned(),
+                }];
             }
-            None => {
-                if let KeyCode::Char(ch) = k.code
-                    && types_text(k.modifiers)
-                {
-                    c.text.push(ch);
-                }
+            Some(Action::Send) if !k.modifiers.contains(KeyModifiers::SHIFT) => {
+                return self.send();
             }
-            _ => {}
+            _ => {
+                c.input.key(k);
+            }
         }
         vec![]
     }
@@ -222,7 +216,7 @@ impl App {
         let Some(c) = t.compose.as_mut() else {
             return vec![];
         };
-        let text = c.text.trim().to_string();
+        let text = c.input.text().trim().to_string();
         if text.is_empty() {
             return vec![];
         }

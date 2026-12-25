@@ -16,10 +16,9 @@ use super::thread::{blocks, line_count, window};
 use crate::app::rows::status_label;
 use crate::app::thread::{Focus, TaskView};
 use crate::stream::Status;
-use crate::text::wrap;
 
 /// The reply box's most text rows.
-const COMPOSE_ROWS: u16 = 6;
+pub(crate) const COMPOSE_ROWS: u16 = 6;
 /// The run pane's share of the page, in percent, while the task has runs.
 const RUN_PANE_PERCENT: u16 = 40;
 /// The narrowest page that shows the details beside the thread; a
@@ -68,17 +67,12 @@ pub fn draw(frame: &mut Frame, area: Rect, t: Option<&TaskView>, cache: &mut Cac
 /// `COMPOSE_ROWS`; none while it is closed.
 fn compose_height(t: &TaskView, width: u16) -> u16 {
     t.compose.as_ref().map_or(0, |c| {
-        let rows = compose_lines(&c.text, width).len().max(1);
+        let rows = c.input.wrap(inner_width_of(width)).rows.len();
         u16::try_from(rows)
             .unwrap_or(COMPOSE_ROWS)
             .min(COMPOSE_ROWS)
             + 2
     })
-}
-
-/// The reply box's text and its cursor, wrapped inside a box width wide.
-fn compose_lines(text: &str, width: u16) -> Vec<String> {
-    wrap(&format!("{text}▏"), usize::from(width.saturating_sub(2)))
 }
 
 /// The thread, and below it the run pane while the task has runs; the
@@ -141,21 +135,44 @@ fn details_pane(frame: &mut Frame, area: Rect, t: &TaskView) {
     frame.render_widget(Paragraph::new(shown).block(block), area);
 }
 
+/// The reply box: the rows around its cursor, which the terminal shows
+/// unless a send is in flight.
 fn compose_box(frame: &mut Frame, area: Rect, t: &TaskView) {
     let Some(c) = &t.compose else { return };
     let mode = t.compose_mode().unwrap_or_default().to_ascii_lowercase();
     let state = if c.sending { " · sending…" } else { "" };
     let block = Block::bordered()
-        .title(format!(" {mode}{state} (Tab: mode) "))
+        .title(format!(" {mode}{state} (Tab: mode, Ctrl+G: editor) "))
         .border_style(Style::new().cyan());
-    let all = compose_lines(&c.text, area.width);
-    let shown = all.len().saturating_sub(usize::from(COMPOSE_ROWS));
-    let tail: Vec<Line> = all.into_iter().skip(shown).map(Line::from).collect();
-    frame.render_widget(Paragraph::new(tail).block(block), area);
+    let wrapped = c.input.wrap(inner_width_of(area.width));
+    let (row, col) = wrapped.cursor;
+    let shown = usize::from(area.height.saturating_sub(2)).max(1);
+    let first = (row + 1).saturating_sub(shown);
+    let rows: Vec<Line> = wrapped
+        .rows
+        .into_iter()
+        .skip(first)
+        .take(shown)
+        .map(Line::from)
+        .collect();
+    frame.render_widget(Paragraph::new(rows).block(block), area);
+    if !c.sending {
+        let x = u16::try_from(col).unwrap_or(u16::MAX);
+        let y = u16::try_from(row - first).unwrap_or(u16::MAX);
+        frame.set_cursor_position((
+            area.x.saturating_add(1).saturating_add(x),
+            area.y.saturating_add(1).saturating_add(y),
+        ));
+    }
+}
+
+/// The text width inside a box width wide.
+fn inner_width_of(width: u16) -> usize {
+    usize::from(width.saturating_sub(2)).max(1)
 }
 
 fn inner_width(a: Rect) -> usize {
-    usize::from(a.width.saturating_sub(2)).max(1)
+    inner_width_of(a.width)
 }
 
 fn header(t: &TaskView, title: &str, status: &str, mode: &str, agent: &str) -> Paragraph<'static> {

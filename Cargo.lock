@@ -912,6 +912,7 @@ dependencies = [
  "thiserror 2.0.22",
  "tokio",
  "toml",
+ "unicode-segmentation",
  "unicode-width",
  "url",
  "uuid",

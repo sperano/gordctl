@@ -4,9 +4,11 @@
 
 pub mod board;
 pub mod commands;
+mod compose;
 pub mod details;
 pub mod dialog;
 pub mod filter;
+pub mod input;
 pub mod keymap;
 pub mod keys;
 pub mod links;
@@ -21,6 +23,7 @@ pub mod runs;
 pub mod search;
 pub mod thread;
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::api::ApiError;
@@ -42,7 +45,10 @@ use notifications::NotificationsView;
 use outbox::Sent;
 use rows::Rows;
 use search::SearchView;
-use thread::TaskView;
+use thread::{Compose, TaskView};
+
+/// The notice on a task page whose task has a draft kept.
+pub const DRAFT_KEPT: &str = "a draft is kept: a opens it";
 
 /// The screens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +120,9 @@ pub enum Msg {
     Outcome(String, Result<CommandOutcome, ApiError>),
     /// The refresh clock: the inbox and the board have no stream.
     Refresh,
+    /// The text the external editor left for page g's reply box, or why
+    /// it failed.
+    Edited(u64, Result<String, String>),
     /// The timer of the notice of that id fired.
     NoticeTimer(u64),
     /// The browser opening that URL answered.
@@ -181,6 +190,12 @@ pub enum Effect {
         id: String,
         key: String,
         mode: String,
+        text: String,
+    },
+    /// Open page g's reply box text in `$VISUAL` or `$EDITOR`, answering
+    /// `Msg::Edited`. The event loop runs it, as it holds the terminal.
+    Edit {
+        generation: u64,
         text: String,
     },
     /// Read the notifications, answering with the read's number.
@@ -272,6 +287,9 @@ pub struct App {
     project_list_read: u64,
     /// The chat request the chats screen waits for, None once it is left.
     chat_open: Option<u64>,
+    /// The reply boxes closed unsent, by Gordon task id, while the app
+    /// runs: opening a task's box again brings its draft back.
+    drafts: HashMap<String, Compose>,
     /// The command menu's read the screen waits for, None once it is left.
     menu_read: Option<u64>,
     /// The commands sent and not decided yet.
@@ -307,6 +325,7 @@ impl App {
             notifications_read: 0,
             project_list_read: 0,
             chat_open: None,
+            drafts: HashMap::new(),
             menu_read: None,
             outbox: Vec::new(),
             new_key,
@@ -445,6 +464,10 @@ impl App {
             Msg::CommandSent(key, r) => self.command_sent(&key, r),
             Msg::Outcome(key, r) => self.outcome_read(&key, r),
             Msg::Refresh => self.refresh(),
+            Msg::Edited(g, r) => {
+                self.editor_answered(g, r);
+                vec![]
+            }
             Msg::NoticeTimer(id) => {
                 self.notices.timer(id);
                 vec![]
@@ -481,6 +504,7 @@ impl App {
     pub fn show(&mut self, screen: Screen) -> Vec<Effect> {
         let mut fx = Vec::new();
         if self.screen == Screen::Task && screen != Screen::Task {
+            self.stash_draft();
             self.task = None;
             self.visited.clear();
             fx.push(Effect::StopFollow);
@@ -538,6 +562,7 @@ impl App {
 
     /// Shows task id's page, read afresh, in place of the page shown.
     pub(crate) fn open_page(&mut self, id: String) -> Vec<Effect> {
+        self.stash_draft();
         self.generation += 1;
         self.menu_read = None;
         self.task = Some(TaskView::new(id.clone(), self.generation));
@@ -568,6 +593,9 @@ impl App {
                 return vec![];
             }
         };
+        let kept = r
+            .as_ref()
+            .is_some_and(|(task, _)| self.drafts.contains_key(&task.id));
         let Some(page) = self.page(g) else {
             return vec![];
         };
@@ -576,18 +604,21 @@ impl App {
             page.task = None;
             page.compose = None;
             let text = format!("no task {}", page.id);
-            self.drop_discard(g);
             self.tell(Level::Error, text);
             return vec![];
         };
         let id = task.id.clone();
         page.loaded(*task, truncated);
         page.follow_started();
-        vec![Effect::Follow {
+        let follow = Effect::Follow {
             id,
             cursor: page.cursor(),
             generation: g,
-        }]
+        };
+        if kept && page.compose.is_none() {
+            self.tell(Level::Info, DRAFT_KEPT);
+        }
+        vec![follow]
     }
 
     /// A stream update for page g; a run event entry reads the runs
@@ -626,6 +657,7 @@ impl App {
         match r {
             Err(e) if e.is_transient() => {}
             Err(_) => c.refused(new_key),
+            // An open box holds its task's draft: none is kept beside it.
             Ok(_) => page.compose = None,
         }
         let (level, text) = sent_status(r, true);

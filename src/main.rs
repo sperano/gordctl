@@ -13,6 +13,7 @@ mod browser;
 mod check;
 mod config;
 mod desktop;
+mod editor;
 mod markup;
 mod runevent;
 mod runtime;

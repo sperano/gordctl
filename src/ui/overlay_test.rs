@@ -7,7 +7,7 @@ use ratatui::style::{Color, Modifier};
 
 use crate::app::notice::Level;
 use crate::app::picker::{Pick, Picker};
-use crate::app::{App, Confirmed, Modal, Screen, keymap};
+use crate::app::{App, Modal, Screen, keymap};
 use crate::fixtures::{app, on_task};
 use crate::ui::{MIN_HEIGHT, MIN_WIDTH, color_enabled, draw};
 
@@ -45,10 +45,10 @@ fn has(rows: &[String], want: &str) -> bool {
 #[test]
 fn the_confirm_dialog_names_the_action_the_task_and_its_keys() {
     let mut a = on_task(&["ASK"]);
-    a.confirm("Discard the reply", Confirmed::DiscardReply(1));
+    crate::fixtures::confirming(&mut a);
     let shown = smallest(&a);
     assert!(has(&shown, " Confirm "), "{shown:#?}");
-    assert!(has(&shown, "│Discard the reply?"), "{shown:#?}");
+    assert!(has(&shown, "│Cancel the task's run?"), "{shown:#?}");
     assert!(has(&shown, "│#151 Rust TUI"));
     assert!(has(&shown, "│y/Enter yes · n/Esc no"));
     assert!(shown[usize::from(MIN_HEIGHT) - 1].starts_with("y yes · n no"));
@@ -184,11 +184,11 @@ fn colored(buf: &Buffer) -> bool {
 fn no_color_draws_without_colours_but_keeps_the_rest() {
     let mut a = on_task(&["ASK"]);
     a.tell(Level::Error, "refused");
-    a.confirm("Discard the reply", Confirmed::DiscardReply(1));
+    crate::fixtures::confirming(&mut a);
     assert!(colored(&buffer(&a, MIN_WIDTH, MIN_HEIGHT, true)));
     let plain = buffer(&a, MIN_WIDTH, MIN_HEIGHT, false);
     assert!(!colored(&plain));
-    assert!(has(&rows(&plain), "Discard the reply?"));
+    assert!(has(&rows(&plain), "Cancel the task's run?"));
     let bold = plain
         .content
         .iter()

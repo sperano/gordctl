@@ -6,7 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use crossterm::event::{Event, EventStream, KeyEventKind};
+use crossterm::event::{
+    DisableBracketedPaste, EnableBracketedPaste, Event, EventStream, KeyEventKind,
+};
+use crossterm::execute;
+use crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen};
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -16,6 +20,7 @@ use crate::api::{Client, commands, ops};
 use crate::app::{App, Chat, Effect, Msg};
 use crate::browser;
 use crate::config::WebUrl;
+use crate::editor::{self, Suspend};
 use crate::settings::Settings;
 use crate::ui;
 use crate::{desktop, state, stream};
@@ -42,9 +47,24 @@ pub async fn run(
 ) -> io::Result<()> {
     let alerter = Alerter::new(settings.notifications.alert, Box::new(io::stdout()));
     let mut terminal = ratatui::init();
-    let result = event_loop(&mut terminal, client, web, alerter, project_file).await;
+    restore_paste_on_panic();
+    let result = match execute!(io::stdout(), EnableBracketedPaste) {
+        Ok(()) => event_loop(&mut terminal, client, web, alerter, project_file).await,
+        Err(e) => Err(e),
+    };
+    let _ = execute!(io::stdout(), DisableBracketedPaste);
     ratatui::restore();
     result
+}
+
+/// Ends bracketed paste before the panic hook ratatui installed restores
+/// the rest of the terminal.
+fn restore_paste_on_panic() {
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = execute!(io::stdout(), DisableBracketedPaste);
+        hook(info);
+    }));
 }
 
 async fn event_loop(
@@ -68,9 +88,13 @@ async fn event_loop(
     let mut cache = ui::Cache::default();
     while !app.quit {
         terminal.draw(|f| ui::draw(f, &app, color, &mut cache))?;
-        let fx = tokio::select! {
+        let mut fx = tokio::select! {
             ev = keys.next() => match ev {
                 Some(Ok(Event::Key(k))) if k.kind == KeyEventKind::Press => app.key(k),
+                Some(Ok(Event::Paste(text))) => {
+                    app.paste(&text);
+                    vec![]
+                }
                 Some(Ok(_)) => vec![],
                 Some(Err(e)) => return Err(e),
                 None => return Ok(()),
@@ -78,10 +102,40 @@ async fn event_loop(
             Some(msg) = rx.recv() => app.update(msg),
             _ = refresh.tick() => app.update(Msg::Refresh),
         };
+        while let Some(i) = fx.iter().position(|e| matches!(e, Effect::Edit { .. })) {
+            let Effect::Edit { generation, text } = fx.remove(i) else {
+                unreachable!("matched above");
+            };
+            // The key reader would take the editor's keys: it ends while
+            // the editor runs, and a new one starts after.
+            drop(keys);
+            let edited = editor::suspended(&mut Screen(terminal), || {
+                editor::edit(&editor::from_env(), &text)
+            });
+            keys = EventStream::new();
+            fx.extend(app.update(Msg::Edited(generation, edited?)));
+        }
         exec.run(fx);
     }
     exec.stop_follow();
     Ok(())
+}
+
+/// The app's terminal, handed to the editor and taken back.
+struct Screen<'a>(&'a mut ratatui::DefaultTerminal);
+
+impl Suspend for Screen<'_> {
+    fn suspend(&mut self) -> io::Result<()> {
+        execute!(io::stdout(), DisableBracketedPaste, LeaveAlternateScreen)?;
+        crossterm::terminal::disable_raw_mode()?;
+        self.0.show_cursor()
+    }
+
+    fn resume(&mut self) -> io::Result<()> {
+        crossterm::terminal::enable_raw_mode()?;
+        execute!(io::stdout(), EnterAlternateScreen, EnableBracketedPaste)?;
+        self.0.clear()
+    }
 }
 
 /// The refresh clock: its first tick one interval from now, and the ticks
@@ -150,6 +204,8 @@ impl Executor {
         let c = self.client.clone();
         match e {
             Effect::StopFollow => self.stop_follow(),
+            // The event loop runs it: it holds the terminal.
+            Effect::Edit { .. } => {}
             Effect::Follow {
                 id,
                 cursor,
@@ -202,12 +258,7 @@ impl Executor {
                 key,
                 mode,
                 text,
-            } => self.answer(async move {
-                Msg::Sent(
-                    generation,
-                    ops::send_message(&c, &id, &key, &mode, &text).await,
-                )
-            }),
+            } => self.send_message(c, generation, id, key, mode, text),
             Effect::LoadNotifications(n) => self.load_notifications(c, n),
             Effect::MarkRead { up_to, task } => self.mark_read(c, up_to, task),
             Effect::Alert(text) => self.alerter.alert(&text),
@@ -239,6 +290,25 @@ impl Executor {
         }
     }
 
+    /// Sends text in mode on task id under key, answering page
+    /// generation's `Msg::Sent`.
+    fn send_message(
+        &self,
+        c: Client,
+        generation: u64,
+        id: String,
+        key: String,
+        mode: String,
+        text: String,
+    ) {
+        self.answer(async move {
+            Msg::Sent(
+                generation,
+                ops::send_message(&c, &id, &key, &mode, &text).await,
+            )
+        });
+    }
+
     /// Follows task id's stream after cursor, the one followed before
     /// stopped.
     fn start_follow(&mut self, c: Client, id: String, cursor: Option<String>, generation: u64) {
@@ -265,7 +335,7 @@ impl Executor {
 
     /// Opens url in the browser off the event loop, answering how the
     /// opener did.
-    fn open_url(&mut self, url: String) {
+    fn open_url(&self, url: String) {
         let opener = self.opener;
         self.answer(async move {
             let r = browser::open(opener, &url).await;
