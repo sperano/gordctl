@@ -12,6 +12,7 @@ mod ask;
 mod browser;
 mod check;
 mod config;
+mod desktop;
 mod markup;
 mod runevent;
 mod runtime;
@@ -36,7 +37,7 @@ use crate::api::Client;
 use crate::app::Chat;
 use crate::ask::Target;
 use crate::check::Origins;
-use crate::config::{ServerSource, TokenSource};
+use crate::config::{ConfigError, ServerSource, TokenSource, WebUrl};
 
 /// The prefix of every error printed.
 const NAME: &str = env!("CARGO_PKG_NAME");
@@ -47,6 +48,10 @@ const NAME: &str = env!("CARGO_PKG_NAME");
 struct Cli {
     #[command(flatten)]
     conn: Conn,
+    /// The web app's URL, under which the task pages opened in the
+    /// browser and the links copied are.
+    #[arg(long, env = "GORDON_WEB_URL")]
+    web_url: Option<String>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -145,6 +150,15 @@ async fn checked_client(conn: &Conn) -> Result<Client, String> {
     Ok(c)
 }
 
+/// The web app's URL the interactive client takes: None for a
+/// subcommand, which opens no page, or when none is set.
+fn web_url(command: Option<&Command>, raw: Option<&str>) -> Result<Option<WebUrl>, ConfigError> {
+    match raw.filter(|r| command.is_none() && !r.trim().is_empty()) {
+        Some(r) => WebUrl::parse(r).map(Some),
+        None => Ok(None),
+    }
+}
+
 /// Where the board's project is remembered between runs.
 fn project_file() -> Option<PathBuf> {
     let xdg = std::env::var("XDG_STATE_HOME").ok();
@@ -182,6 +196,10 @@ async fn main() -> ExitCode {
     if let Some(Command::Completions { shell }) = cli.command {
         return print_completions(shell, &mut std::io::stdout(), &mut std::io::stderr());
     }
+    let web = match web_url(cli.command.as_ref(), cli.web_url.as_deref()) {
+        Ok(w) => w,
+        Err(e) => return fail(&e.to_string()),
+    };
     let prefs = match terminal_settings(cli.command.as_ref()) {
         Ok(p) => p,
         Err(e) => return fail(&e),
@@ -191,7 +209,7 @@ async fn main() -> ExitCode {
         Err(e) => return fail(&e),
     };
     let result = match cli.command {
-        None => runtime::run(c, &prefs, project_file())
+        None => runtime::run(c, web, &prefs, project_file())
             .await
             .map_err(|e| e.to_string()),
         Some(Command::Ask {

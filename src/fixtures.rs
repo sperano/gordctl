@@ -1,8 +1,8 @@
 //! Values the tests build their pages from.
 
 use crate::api::model::{
-    ProjectEntry, Run, RunEnd, RunEventPage, RunStream, StoredRunEvent, Task, TaskSummary,
-    TranscriptEntry, TranscriptPage,
+    ProjectEntry, Relations, Run, RunEnd, RunEventPage, RunStream, StoredRunEvent, Task, TaskCost,
+    TaskSummary, TranscriptEntry, TranscriptPage,
 };
 use crate::app::notice::Level;
 use crate::app::{App, Effect, Msg};
@@ -60,13 +60,29 @@ pub fn task(id: &str, modes: &[&str], entries: Vec<TranscriptEntry>) -> Task {
         status: "RUNNING".into(),
         mode: "DO".into(),
         agent: Some("claude-opus".into()),
+        effort: None,
+        local: false,
+        manual_steps: false,
+        fix_suggestions: false,
+        auto_merge: false,
+        snoozed_until: None,
+        snoozed_until_unblocked: false,
+        open_blockers: 0,
+        priority: None,
+        tags: vec![],
         kind: "TASK".into(),
         message_modes: modes.iter().map(|m| (*m).to_string()).collect(),
         description: Some("GraphQL for views".into()),
         description_format: "MARKDOWN".into(),
         pull_requests: vec![],
+        relations: Relations::default(),
         runs: vec![],
         run_streams: vec![],
+        cost: TaskCost {
+            status: "UNKNOWN".into(),
+            cost_usd: None,
+            omitted_runs: 0,
+        },
         transcript: TranscriptPage {
             entries,
             next: None,
@@ -91,6 +107,10 @@ pub fn task_json(
     serde_json::json!({"id": id, "project": "gordon", "title": "Rust TUI", "status": "RUNNING", "mode": "DO",
         "agent": "claude-opus", "kind": "TASK", "messageModes": modes, "description": null,
         "descriptionFormat": "MARKDOWN", "pullRequests": [],
+        "effort": null, "local": false, "manualSteps": false, "fixSuggestions": false, "autoMerge": false,
+        "snoozedUntil": null, "snoozedUntilUnblocked": false, "openBlockers": 0, "priority": null, "tags": [],
+        "relations": {"parents": [], "subtasks": [], "blockedBy": [], "blocking": [], "related": []},
+        "runs": [], "cost": {"status": "UNKNOWN", "costUSD": null, "omittedRuns": 0},
         "transcript": {"entries": entries, "next": next}})
 }
 
@@ -110,7 +130,7 @@ pub fn on_task(modes: &[&str]) -> App {
     a.update(Msg::Task(
         g,
         Ok(Some((
-            task("151", modes, vec![entry("7", "comment", "hi", None)]),
+            Box::new(task("151", modes, vec![entry("7", "comment", "hi", None)])),
             false,
         ))),
     ));

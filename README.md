@@ -71,7 +71,8 @@ setting to fix. `gordctl --version` prints its version.
 | search | type the query, arrows or `Ctrl+N`/`Ctrl+P` move, `PgUp`/`PgDn`, `Enter` open, `Esc` back to the list |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
 | board columns | `h`/`l` or `←`/`→` previous / next column; the list keys move within the column |
-| task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `x` the task's commands, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
+| task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `x` the task's commands, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` next pane (thread, run, details), `d` details pane (or back to the thread), `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
+| task details | `j`/`k` (or `PgUp`/`PgDn`, `G`) select a pull request or related task, `Enter` open it, `p` open the pull request (the selected one, else the newest), `w` open the task's web page, `y` copy its link |
 | run pane | `o` fold or unfold every tool call and result, `f` full screen, `/` search, `n`/`N` next/previous match, `g`/`Home` its start |
 | search box | type the text, `Enter` search, `Esc` close |
 | reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close (asks first when text is typed) |
@@ -108,6 +109,22 @@ queues each command and decides it later: the status line says it is
 stored, then whether it was done, changed nothing or was refused, with
 Gordon's reason. A command whose answer was lost is sent again under the
 same idempotency key when chosen again, so it is decided once.
+
+The details pane shows the task's status, mode, agent, effort,
+priority, tags, flags, snooze, open blockers and cost, its pull
+requests, its related tasks by kind (parents, subtasks, blocked by,
+blocking, related) and its runs with how they ended. A terminal at
+least 120 columns wide shows it beside the thread; a narrower one
+shows it in place of the thread while it has the focus. `Enter` on a
+related task opens its page; `Esc` goes back through the tasks visited
+that way, then to the list the first was opened from.
+
+The browser is opened with `open` on macOS, `xdg-open` elsewhere. The
+task's web page and its link are under the web app's URL, which is not
+the token listener's: pass `--web-url` (or set `GORDON_WEB_URL`), e.g.
+`--web-url https://gordon.example`; without it `o` and `y` say so. A
+link is copied with an OSC 52 escape sequence, which works over ssh
+but needs a terminal that accepts it (tmux: `set -g set-clipboard on`).
 
 The status line names the keys taken now; `?` lists them all, from the
 same key map the keys are handled by. Its notices are marked `•` info,
@@ -247,3 +264,5 @@ spent: fix forward with the next one.
 - The run pane shows an agent's Markdown as its text.
 - The run pane folds every tool call and result at once, not one by one,
   and searches only the events it holds.
+- The details pane follows the stream for the status, mode and agent
+  only; the rest is as last read (`r` reads it again).

@@ -30,6 +30,17 @@ pub const TRANSCRIPT_PAGE: u32 = 200;
 /// app reads, though of fewer entries.
 pub const MAX_TRANSCRIPT_PAGES: usize = 5;
 
+/// The details pane's fields of a task page.
+fn details_fields() -> String {
+    let rel = format!("{{ {SUMMARY_FIELDS} }}");
+    format!(
+        "effort local manualSteps fixSuggestions autoMerge snoozedUntil snoozedUntilUnblocked \
+         openBlockers priority tags {{ name color }} \
+         relations {{ parents {rel} subtasks {rel} blockedBy {rel} blocking {rel} related {rel} }} \
+         cost {{ status costUSD omittedRuns }}"
+    )
+}
+
 /// The fields of a board card: a task row's, and the owner's priority,
 /// tags and the open blockers.
 const CARD_FIELDS: &str = "priority openBlockers tags { name color }";
@@ -65,8 +76,9 @@ fn board_query() -> String {
 fn task_query() -> String {
     format!(
         "query Task($id: ID!) {{ task(id: $id) {{ id project title status mode agent kind messageModes \
-         description descriptionFormat pullRequests {{ repository number url }} {RUNS_FIELDS} \
-         transcript(limit: {TRANSCRIPT_PAGE}) {{ entries {{ {ENTRY_FIELDS} }} next }} }} }}"
+         description descriptionFormat pullRequests {{ repository number url }} {RUNS_FIELDS} {} \
+         transcript(limit: {TRANSCRIPT_PAGE}) {{ entries {{ {ENTRY_FIELDS} }} next }} }} }}",
+        details_fields()
     )
 }
 

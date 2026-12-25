@@ -1,4 +1,5 @@
-//! The task page: its header, its thread, its run pane and the reply box.
+//! The task page: its header, its thread, its run pane, its details and
+//! the reply box.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -10,6 +11,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
 use super::cache::Cache;
+use super::details;
 use super::thread::{blocks, line_count, window};
 use crate::app::rows::status_label;
 use crate::app::thread::{Focus, TaskView};
@@ -20,6 +22,11 @@ use crate::text::wrap;
 const COMPOSE_ROWS: u16 = 6;
 /// The run pane's share of the page, in percent, while the task has runs.
 const RUN_PANE_PERCENT: u16 = 40;
+/// The narrowest page that shows the details beside the thread; a
+/// narrower one shows them in its place while they have the focus.
+pub const WIDE_WIDTH: u16 = 120;
+/// The details pane's width beside the thread, borders included.
+pub const DETAILS_WIDTH: u16 = 44;
 
 /// Draws the page of t, or that it is being read, or that it is gone;
 /// the thread's bodies come from cache.
@@ -42,7 +49,18 @@ pub fn draw(frame: &mut Frame, area: Rect, t: Option<&TaskView>, cache: &mut Cac
     ])
     .areas(area);
     frame.render_widget(header(t, &title, &status, &mode, &agent), head);
-    panes(frame, body, t, cache);
+    if t.expanded {
+        panes(frame, body, t, cache);
+    } else if body.width >= WIDE_WIDTH {
+        let [left, right] =
+            Layout::horizontal([Constraint::Min(1), Constraint::Length(DETAILS_WIDTH)]).areas(body);
+        panes(frame, left, t, cache);
+        details_pane(frame, right, t);
+    } else if t.focus == Focus::Details {
+        details_pane(frame, body, t);
+    } else {
+        panes(frame, body, t, cache);
+    }
     compose_box(frame, compose, t);
 }
 
@@ -103,6 +121,24 @@ fn thread_pane(frame: &mut Frame, area: Rect, t: &TaskView, cache: &mut Cache) {
         (t.thread_scroll, &t.thread_max),
         t.focus == Focus::Thread,
     );
+}
+
+/// The details, scrolled to keep the selected item in view while they
+/// have the focus.
+fn details_pane(frame: &mut Frame, area: Rect, t: &TaskView) {
+    let focused = t.focus == Focus::Details;
+    let (all, items) = details::lines(t, inner_width(area));
+    let height = usize::from(area.height.saturating_sub(2));
+    let selected = items.get(t.details_selected).copied().filter(|_| focused);
+    let start = details::first_shown(all.len(), height, selected);
+    let shown: Vec<Line> = all.into_iter().skip(start).take(height).collect();
+    let border = if focused {
+        Style::new().cyan()
+    } else {
+        Style::new().dim()
+    };
+    let block = Block::bordered().title(" Details ").border_style(border);
+    frame.render_widget(Paragraph::new(shown).block(block), area);
 }
 
 fn compose_box(frame: &mut Frame, area: Rect, t: &TaskView) {

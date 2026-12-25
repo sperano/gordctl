@@ -346,11 +346,16 @@ async fn an_opened_link_answers_what_its_opener_did() {
     let mut e = Executor::new(client("http://127.0.0.1:9"), tx, no_alerts(), None);
     e.opener = "true";
     e.run(vec![Effect::OpenUrl("https://x.y".into())]);
-    assert!(matches!(rx.recv().await, Some(Msg::Opened(Ok(())))));
+    assert!(matches!(rx.recv().await, Some(Msg::Opened(u, Ok(()))) if u == "https://x.y"));
     e.opener = "false";
     e.run(vec![Effect::OpenUrl("https://x.y".into())]);
     match rx.recv().await {
-        Some(Msg::Opened(Err(why))) => assert_eq!(why, "false failed (exit status: 1)"),
+        Some(Msg::Opened(u, Err(why))) => {
+            assert_eq!(
+                (u.as_str(), why.as_str()),
+                ("https://x.y", "false failed (exit status: 1)")
+            );
+        }
         other => panic!("unexpected answer {other:?}"),
     }
 }

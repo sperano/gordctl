@@ -18,6 +18,8 @@ pub const DEFAULT_MODE: &str = "ASK";
 pub enum Focus {
     Thread,
     Run,
+    /// The details pane: its keys move the selection.
+    Details,
 }
 
 /// The reply box.
@@ -129,6 +131,8 @@ pub struct TaskView {
     /// read before.
     pub gone: bool,
     pub focus: Focus,
+    /// The details pane's selected item (`TaskView::detail_links`).
+    pub details_selected: usize,
     pub compose: Option<Compose>,
 }
 
@@ -156,6 +160,7 @@ impl TaskView {
             thread_max: Cell::new(0),
             gone: false,
             focus: Focus::Thread,
+            details_selected: 0,
             compose: None,
         }
     }
@@ -176,6 +181,7 @@ impl TaskView {
         );
         self.task = Some(task);
         self.sync_output();
+        self.step_details(0);
     }
 
     /// The task stream is (re)opened from a transcript entry: it sends
@@ -253,7 +259,9 @@ impl TaskView {
 
     fn close_run_pane_if_empty(&mut self) {
         if !self.has_runs() {
-            self.focus = Focus::Thread;
+            if self.focus == Focus::Run {
+                self.focus = Focus::Thread;
+            }
             self.expanded = false;
             self.search = None;
         }
@@ -330,6 +338,7 @@ impl TaskView {
                     .saturating_add_signed(lines)
                     .min(self.thread_max.get());
             }
+            (Focus::Details, _) => self.step_details(-lines),
         }
     }
 
@@ -342,6 +351,7 @@ impl TaskView {
             }
             (Focus::Run, None) => {}
             (Focus::Thread, _) => self.thread_scroll = 0,
+            (Focus::Details, _) => self.last_detail(),
         }
     }
 

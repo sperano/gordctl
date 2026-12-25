@@ -6,7 +6,6 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::keymap::{self, Action};
 use super::notice::Level;
-use super::thread::Focus;
 use super::{App, Chat, Confirmed, Effect, Screen};
 
 /// Lines a page key scrolls.
@@ -139,8 +138,12 @@ impl App {
                     t.expanded = false;
                     return vec![];
                 }
-                return self.show(self.back);
+                return self.back_from_task();
             }
+            Action::Open => return self.open_selected(),
+            Action::OpenPr => return self.open_pull_request(),
+            Action::OpenWeb => return self.open_web_page(),
+            Action::CopyLink => return self.copy_link(),
             Action::Commands => return self.open_commands(),
             _ => {}
         }
@@ -151,20 +154,14 @@ impl App {
         let Some(t) = self.task.as_mut() else {
             return vec![];
         };
-        let has_runs = t.has_runs() && !t.expanded;
         match action {
             Action::Up => t.scroll_by(1),
             Action::Down => t.scroll_by(-1),
             Action::PageUp => t.scroll_by(page()),
             Action::PageDown => t.scroll_by(-page()),
             Action::Last => t.scroll_to_tail(),
-            Action::Pane if has_runs => {
-                t.focus = if t.focus == Focus::Thread {
-                    Focus::Run
-                } else {
-                    Focus::Thread
-                };
-            }
+            Action::Pane if !t.expanded => t.next_focus(),
+            Action::Details if !t.expanded => t.toggle_details(),
             Action::Reply if !t.open_compose(new_key()) => {
                 self.tell(Level::Info, "this task takes no message");
             }
