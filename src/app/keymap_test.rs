@@ -34,6 +34,15 @@ fn layers() -> Vec<(&'static str, App)> {
     search.open_search();
     let mut filter = app();
     filter.edit_filter();
+    let on = |screen| {
+        let mut a = app();
+        a.screen = screen;
+        a
+    };
+    let mut output = on(Screen::Builds);
+    output.ops.builds.output = Some(crate::app::buildoutput::OutputView::default());
+    let mut no_pods = app();
+    no_pods.ops.pods_on = Some(false);
     vec![
         ("inbox", app()),
         ("board", board),
@@ -47,6 +56,11 @@ fn layers() -> Vec<(&'static str, App)> {
         ("help", help),
         ("search", search),
         ("filter", filter),
+        ("builds", on(Screen::Builds)),
+        ("build output", output),
+        ("pods", on(Screen::Pods)),
+        ("limits", on(Screen::Limits)),
+        ("no pods", no_pods),
     ]
 }
 
@@ -73,7 +87,7 @@ fn every_key_named_resolves_to_its_bindings_action() {
 fn the_layers_take_their_own_keys() {
     let titles = |a: &App| active(a).iter().map(|s| s.title).collect::<Vec<_>>();
     let l = layers();
-    let want: [&[&str]; 12] = [
+    let want: [&[&str]; 17] = [
         &["Everywhere", "List", "Screens"],
         &["Everywhere", "List", "Board", "Screens"],
         &["Everywhere", "List", "Columns", "Board", "Screens"],
@@ -89,6 +103,11 @@ fn the_layers_take_their_own_keys() {
             "Everywhere",
             "Filter (words +project @agent #tag status:review)",
         ],
+        &["Everywhere", "Builds", "Screens"],
+        &["Everywhere", "Build output", "Screens"],
+        &["Everywhere", "Pods", "Screens"],
+        &["Everywhere", "Limits", "Screens"],
+        &["Everywhere", "List", "Screens"],
     ];
     for ((name, a), want) in l.iter().zip(want) {
         assert_eq!(titles(a), want, "{name}");
@@ -185,4 +204,19 @@ fn every_key_of_a_binding_presses_as_its_first_key() {
             }
         }
     }
+}
+
+#[test]
+fn the_pods_key_is_taken_and_named_only_while_the_pods_are_offered() {
+    let pods = KeyEvent::new(KeyCode::Char('6'), KeyModifiers::NONE);
+    let a = app();
+    assert_eq!(lookup(&active(&a), &pods), Some(Action::Pods));
+    let mut off = app();
+    off.ops.pods_on = Some(false);
+    let sections = active(&off);
+    assert_eq!(lookup(&sections, &pods), None);
+    let named: Vec<Action> = SCREENS_NO_PODS.bindings.iter().map(|b| b.action).collect();
+    let mut all: Vec<Action> = SCREENS.bindings.iter().map(|b| b.action).collect();
+    all.retain(|x| *x != Action::Pods);
+    assert_eq!(named, all, "every other screen key kept, in order");
 }

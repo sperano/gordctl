@@ -4,6 +4,7 @@
 
 pub mod commands;
 pub mod error;
+pub mod infra;
 pub mod model;
 pub mod ops;
 
@@ -104,6 +105,19 @@ impl Client {
             req = req.header("Last-Event-ID", c);
         }
         req
+    }
+
+    /// The POST request of a GraphQL operation answered as an event
+    /// stream (a subscription): an `event: next` per answer, `event:
+    /// complete` when it ends.
+    pub fn graphql_stream(&self, query: &str) -> reqwest::RequestBuilder {
+        let url = self.server.join(GRAPHQL_PATH);
+        let body = serde_json::json!({ "query": query });
+        self.stream_http
+            .post(url)
+            .bearer_auth(self.token.secret())
+            .header(reqwest::header::ACCEPT, "text/event-stream")
+            .json(&body)
     }
 
     /// The server's base, as the user gave it.

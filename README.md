@@ -60,10 +60,16 @@ setting to fix. `gordctl --version` prints its version.
 
 ### Keys
 
+The tab bar shows the host, then a tab per screen. When the tabs do
+not fit the terminal's width they take short names (`Chat`, `Bell`
+notifications, `Find` search, `Imgs` image builds, `Lims` limits),
+and the host is clipped, or left out once it has no room; an unread
+count past 99 shows as `99+`.
+
 | Where | Keys |
 | --- | --- |
 | everywhere | `Ctrl+C` quit |
-| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4`/`n` notifications, `/` search, `r` reload, `?` the screen's keys, `q` quit |
+| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4`/`n` notifications, `5` image builds, `6` pods, `7` limits, `/` search, `r` reload, `?` the screen's keys, `q` quit |
 | inbox and board | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `x` the selected task's commands, `f` filter, `F` clear the filter |
 | notifications | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `m` mark every notification listed read (no filter) |
 | chats | `j`/`k` or arrows move, `Enter` open |
@@ -71,6 +77,10 @@ setting to fix. `gordctl --version` prints its version.
 | search | type the query, arrows or `Ctrl+N`/`Ctrl+P` move, `PgUp`/`PgDn`, `Enter` open, `Esc` back to the list |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
 | board columns | `h`/`l` or `←`/`→` previous / next column; the list keys move within the column |
+| builds | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` the build's output, `x` cancel the build |
+| build output | `j`/`k` scroll, `PgUp`/`PgDn`, `g` top, `G` tail, `x` cancel the build, `Esc` back to the builds |
+| pods | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` the pod's task |
+| limits | `j`/`k` scroll, `PgUp`/`PgDn`, `g`/`G` top/bottom |
 | task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `x` the task's commands, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
 | run pane | `o` fold or unfold every tool call and result, `f` full screen, `/` search, `n`/`N` next/previous match, `g`/`Home` its start |
 | search box | type the text, `Enter` search, `Esc` close |
@@ -185,6 +195,34 @@ Ghostty) and `osc777` (rxvt-unicode, foot, WezTerm, Ghostty) ask the terminal fo
 never alerts, nor does one read before the next poll. tmux passes the
 bell on but not the OSC sequences. A value or key the file does not
 know stops the client before it starts, naming the file.
+
+### Operations screens
+
+`5` shows the image builds: the BuildKit builders' latest probes, then
+each (image, environment) queue's running build, pending builds and
+last finished ones. They come from Gordon's `builds` subscription,
+which the token listener serves over server-sent events like the web
+listener: the screen follows it while shown (reconnecting as the task
+page does) and ends it when left. `Enter` opens the selected build's
+output, the stream Gordon stored from its Kelos Task's pods, read again
+every 3 s until it ends (the newest 5000 lines are kept). `x` cancels a
+queued, waiting or running build after a confirmation; Gordon queues
+the cancel and decides it later, so the status line says it is stored,
+then whether the build was cancelled, had already finished, was not
+found, or image builds are off. A cancel whose answer was lost is sent
+again under the same key when chosen again.
+
+`6` shows the agents' live pods: what each is for, its phase,
+readiness and restarts, and its CPU and memory use against its limits
+(no use without metrics-server). `Enter` opens a run's task. The screen
+and its key are hidden when Gordon names no pods namespace (status
+`OFF`). `7` shows each subscription account's limits (the limit stops
+its runs met, and its provider's share used of each window when Gordon
+holds the account's token) and GitHub's rate limit budgets. Every time
+on these screens is in the local time zone.
+
+The pods are read again every 10 s and the limits every 30 s while
+shown, each read once the one before answered.
 
 ### The ask lane from a shell
 

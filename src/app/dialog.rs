@@ -28,6 +28,8 @@ pub enum Confirmed {
     DiscardReply(u64),
     /// Sends the command on the task.
     Command(Target, Command),
+    /// Sends the cancel of the build of that id.
+    CancelBuild(String),
 }
 
 /// A question before an action: it names the action and the task.
@@ -141,6 +143,7 @@ impl App {
                 vec![]
             }
             Confirmed::Command(task, command) => self.send_command(task, command),
+            Confirmed::CancelBuild(id) => self.send_cancel(id),
         }
     }
 

@@ -60,6 +60,12 @@ impl App {
             Screen::Notifications => self.notifications_key(action),
             Screen::Task => self.task_key(action),
             Screen::Search => vec![],
+            Screen::Builds => self.builds_key(action),
+            Screen::Pods => self.pods_key(action),
+            Screen::Limits => {
+                self.limits_key(action);
+                vec![]
+            }
         }
     }
 
@@ -70,6 +76,9 @@ impl App {
             Action::Board => self.show(Screen::Board),
             Action::Chats => self.show(Screen::Chats),
             Action::Notifications => self.show(Screen::Notifications),
+            Action::Builds => self.show(Screen::Builds),
+            Action::Pods => self.show(Screen::Pods),
+            Action::Limits => self.show(Screen::Limits),
             Action::Reload => {
                 if let Some(o) = self.task.as_mut().and_then(|t| t.output.as_mut()) {
                     o.retry();

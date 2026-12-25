@@ -2,10 +2,13 @@
 //! and the keys, and any dialog or help over them.
 
 mod board;
+mod builds;
 mod cache;
 mod help;
+mod limits;
 mod lists;
 mod overlay;
+mod pods;
 mod run;
 mod search;
 pub(crate) mod task;
@@ -79,6 +82,9 @@ fn draw_app(frame: &mut Frame, app: &App, cache: &mut Cache) {
         Screen::Notifications => lists::notifications(frame, main, &app.notifications),
         Screen::Task => task::draw(frame, main, app.task.as_ref(), cache),
         Screen::Search => search::draw(frame, main, &app.search),
+        Screen::Builds => builds::draw(frame, main, &app.ops.builds, &app.zone),
+        Screen::Pods => pods::draw(frame, main, &app.ops.pods),
+        Screen::Limits => limits::draw(frame, main, &app.ops.limits, &app.zone),
     }
     frame.render_widget(status(app, bottom), bottom);
     match &app.modal {
@@ -89,27 +95,80 @@ fn draw_app(frame: &mut Frame, app: &App, cache: &mut Cache) {
     help::draw(frame, main, app);
 }
 
-/// The tab bar, width wide: the host, clipped to leave the tabs and
-/// the unread count room, then the tabs.
+/// A tab of the tab bar.
+struct Tab {
+    key: &'static str,
+    name: &'static str,
+    /// The name when the full names do not fit.
+    short: &'static str,
+    screen: Screen,
+}
+
+const fn tab(key: &'static str, name: &'static str, short: &'static str, screen: Screen) -> Tab {
+    Tab {
+        key,
+        name,
+        short,
+        screen,
+    }
+}
+
+/// The tab bar's tabs. The short names fit `MIN_WIDTH` with every tab
+/// and the widest unread count (`UNREAD_SHOWN_MAX`).
+const TABS: [Tab; 8] = [
+    tab("1", "Inbox", "Inbox", Screen::Inbox),
+    tab("2", "Board", "Board", Screen::Board),
+    tab("3", "Chats", "Chat", Screen::Chats),
+    tab("4", "Notifications", "Bell", Screen::Notifications),
+    tab("/", "Search", "Find", Screen::Search),
+    tab("5", "Builds", "Imgs", Screen::Builds),
+    tab("6", "Pods", "Pods", Screen::Pods),
+    tab("7", "Limits", "Lims", Screen::Limits),
+];
+
+/// The largest unread count the tab bar spells out; more shows as
+/// "99+".
+const UNREAD_SHOWN_MAX: u32 = 99;
+
+/// The tab bar, width wide: the host, clipped to leave the tabs room,
+/// then the tabs (the pods' only while offered). The tabs take their
+/// short names when the full ones do not fit, and the host is left
+/// out when not even one of its characters fits.
 fn tabs(app: &App, width: usize) -> Line<'static> {
-    let unread = app.notifications.unread;
+    let mut spans = tab_spans(app, false);
+    if spans_width(&spans) > width {
+        spans = tab_spans(app, true);
+    }
+    let frame = HOST_FRAME.chars().count();
+    let room = width.saturating_sub(spans_width(&spans));
+    if room > frame {
+        let host = crate::text::clip_to(&app.host, room - frame);
+        spans.insert(0, Span::from(format!(" Gordon · {host} ")).bold());
+    }
+    Line::from(spans)
+}
+
+fn spans_width(spans: &[Span]) -> usize {
+    spans.iter().map(|s| s.content.chars().count()).sum()
+}
+
+/// The tabs' spans, each after a space, with their short names or not.
+fn tab_spans(app: &App, short: bool) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
-    for (key, name, screen) in [
-        ("1", "Inbox", Screen::Inbox),
-        ("2", "Board", Screen::Board),
-        ("3", "Chats", Screen::Chats),
-        ("4", "Notifications", Screen::Notifications),
-        ("/", "Search", Screen::Search),
-    ] {
-        let mut style =
-            if app.screen == screen || (app.screen == Screen::Task && app.back == screen) {
-                Style::new().add_modifier(Modifier::REVERSED)
-            } else {
-                Style::new()
-            };
-        let mut label = format!("[{key}] {name}");
-        if let (Screen::Notifications, Some(n)) = (screen, unread) {
-            label = format!("{label} ({n})");
+    for t in &TABS {
+        if t.screen == Screen::Pods && !app.pods_offered() {
+            continue;
+        }
+        let shown = app.screen == t.screen || (app.screen == Screen::Task && app.back == t.screen);
+        let mut style = if shown {
+            Style::new().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::new()
+        };
+        let name = if short { t.short } else { t.name };
+        let mut label = format!("[{}] {name}", t.key);
+        if let (Screen::Notifications, Some(n)) = (t.screen, app.notifications.unread) {
+            label = format!("{label} ({})", unread_label(n));
             if n > 0 {
                 style = style.yellow().bold();
             }
@@ -117,11 +176,16 @@ fn tabs(app: &App, width: usize) -> Line<'static> {
         spans.push(Span::from(" "));
         spans.push(Span::styled(label, style));
     }
-    let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
-    let room = width.saturating_sub(used + HOST_FRAME.chars().count());
-    let host = crate::text::clip_to(&app.host, room);
-    spans.insert(0, Span::from(format!(" Gordon · {host} ")).bold());
-    Line::from(spans)
+    spans
+}
+
+/// The unread count n as the tab bar spells it.
+fn unread_label(n: u32) -> String {
+    if n > UNREAD_SHOWN_MAX {
+        format!("{UNREAD_SHOWN_MAX}+")
+    } else {
+        n.to_string()
+    }
 }
 
 /// The host's span less the host.
