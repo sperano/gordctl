@@ -8,7 +8,7 @@ use crate::api::commands::Command;
 use crate::api::model::{CommandTask, RunSummary};
 
 /// The statuses of an open task: neither done nor won't do.
-const OPEN: [&str; 6] = [
+pub(crate) const OPEN: [&str; 6] = [
     "BACKLOG",
     "QUEUED",
     "RUNNING",
@@ -31,7 +31,7 @@ const RUN_FINISHED: &str = "finished";
 const PHASE_FAILED: &str = "Failed";
 
 /// Whether an agent run of the task is live.
-fn live(runs: &[RunSummary]) -> bool {
+pub(crate) fn live(runs: &[RunSummary]) -> bool {
     runs.iter()
         .any(|r| r.family == AGENT_FAMILY && r.state != RUN_FINISHED)
 }
@@ -96,6 +96,10 @@ pub fn label(command: &Command) -> &'static str {
         Command::RunSteps => "Run the post-merge steps",
         Command::SetFixSuggestions(true) => "Fix review suggestions: turn on",
         Command::SetFixSuggestions(false) => "Fix review suggestions: turn off",
+        Command::SetAgent(_) => "Agent",
+        Command::SetMode { .. } => "Mode",
+        Command::SetAccount(_) => "Account",
+        Command::SetResources { .. } => "Cores and memory",
     }
 }
 
@@ -113,6 +117,10 @@ pub fn name(command: &Command) -> &'static str {
         Command::RunSteps => "post-merge steps",
         Command::SetFixSuggestions(true) => "fix suggestions on",
         Command::SetFixSuggestions(false) => "fix suggestions off",
+        Command::SetAgent(_) => "agent change",
+        Command::SetMode { .. } => "mode change",
+        Command::SetAccount(_) => "account change",
+        Command::SetResources { .. } => "cores and memory change",
     }
 }
 
@@ -129,7 +137,11 @@ pub fn confirm(command: &Command) -> Option<&'static str> {
         | Command::Restart
         | Command::Rereview
         | Command::CancelMergeWhenGreen
-        | Command::SetFixSuggestions(_) => None,
+        | Command::SetFixSuggestions(_)
+        | Command::SetAgent(_)
+        | Command::SetMode { .. }
+        | Command::SetAccount(_)
+        | Command::SetResources { .. } => None,
     }
 }
 

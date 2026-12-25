@@ -17,6 +17,11 @@ impl App {
     /// Inserts pasted text into the new task's entry or the open reply
     /// box: its newlines are text, never a send.
     pub fn paste(&mut self, text: &str) -> Vec<Effect> {
+        if let Some(super::Modal::Prompt(p)) = self.modal.as_mut() {
+            p.input.insert(&text.replace(['\r', '\n'], " "));
+            p.error = None;
+            return vec![];
+        }
         if self.modal.is_some() {
             return vec![];
         }

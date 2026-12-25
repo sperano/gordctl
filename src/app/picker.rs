@@ -5,7 +5,9 @@
 use std::collections::BTreeSet;
 
 use super::outbox::Target;
+use super::settings::{Choice, Setting};
 use crate::api::commands::Command;
+use crate::api::settings::Settings;
 
 /// What a picker's choice is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +30,17 @@ pub enum Pick {
     /// The agent a start of task assigns: item 0 is the project's
     /// default, every other item an agent's name.
     Agent { task: Target },
+    /// The settings menu of task: item i is settings[i], read the
+    /// settings read it was made from.
+    Settings {
+        task: Target,
+        settings: Vec<Setting>,
+        read: Box<Settings>,
+    },
+    /// A setting's choices on task: item i does choices[i].
+    Choice { task: Target, choices: Vec<Choice> },
+    /// task's tags: item 0 is none, every other item a tag's name.
+    Tags { task: Target },
 }
 
 /// The picker's state.

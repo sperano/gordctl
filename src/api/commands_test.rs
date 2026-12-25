@@ -42,7 +42,11 @@ fn each_command_is_its_mutation_with_its_own_arguments() {
             "mergeWhenGreen",
             "cancelMergeWhenGreen",
             "runSteps",
-            "setFixSuggestions"
+            "setFixSuggestions",
+            "setAgent",
+            "setMode",
+            "setAccount",
+            "setResources"
         ]
     );
 }
@@ -65,6 +69,52 @@ fn variables_carry_the_agent_and_the_flag_only_where_taken() {
     assert_eq!(
         Command::Close.variables("151", "k"),
         json!({"id": "151", "key": "k"})
+    );
+}
+
+#[test]
+fn the_settings_commands_carry_their_values() {
+    assert_eq!(
+        Command::SetMode {
+            mode: "OPS".into(),
+            ops_target: None
+        }
+        .document(),
+        format!(
+            "mutation SetMode($id: ID!, $key: String!, $mode: TaskMode!, $opsTarget: OpsTarget) {{ setMode(id: $id, key: $key, mode: $mode, opsTarget: $opsTarget) {RECEIPT} }}"
+        )
+    );
+    assert_eq!(
+        Command::SetAgent("codex".into()).variables("151", "k"),
+        json!({"id": "151", "key": "k", "agent": "codex"})
+    );
+    let ops = Command::SetMode {
+        mode: "OPS".into(),
+        ops_target: Some("AWS".into()),
+    };
+    assert_eq!(
+        ops.variables("151", "k"),
+        json!({"id": "151", "key": "k", "mode": "OPS", "opsTarget": "AWS"})
+    );
+    let back = Command::SetMode {
+        mode: "DO".into(),
+        ops_target: None,
+    };
+    assert_eq!(
+        back.variables("151", "k"),
+        json!({"id": "151", "key": "k", "mode": "DO", "opsTarget": null})
+    );
+    assert_eq!(
+        Command::SetAccount(String::new()).variables("151", "k"),
+        json!({"id": "151", "key": "k", "account": ""})
+    );
+    let resources = Command::SetResources {
+        cores: "4".into(),
+        memory: String::new(),
+    };
+    assert_eq!(
+        resources.variables("151", "k"),
+        json!({"id": "151", "key": "k", "cores": "4", "memory": ""})
     );
 }
 
