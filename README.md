@@ -2,12 +2,38 @@
 
 `gordctl`, a terminal client of Gordon's web API on its token
 listener (see sperano/gordon's DEPLOYMENT.md, "API tokens (native
-clients)"): the inbox, the board, the chats and the task
-pages are read over GraphQL (`/api/graphql`); a task page follows the
+clients)"): the inbox, the board, the chats, the notifications and
+the task pages are read over GraphQL (`/api/graphql`); a task page follows the
 task's event stream (`/api/tasks/{id}/events`, server-sent events read
 with `reqwest` and `eventsource-stream`) for its new entries, its live
 run and the asks' replies as they stream; the reply box sends to the
 ask lane (or any mode the task takes) from the terminal.
+
+## Installing it
+
+Each [release](https://github.com/sperano/gordctl/releases) carries a
+`gordctl-<version>-<target>.tar.gz` archive for macOS arm64
+(`aarch64-apple-darwin`), Linux amd64 (`x86_64-unknown-linux-gnu`) and
+Linux arm64 (`aarch64-unknown-linux-gnu`), and `SHA256SUMS`, their
+SHA-256 sums. An archive holds the binary, the licence and the
+completions of bash, zsh and fish:
+
+```sh
+version=0.1.0 target=aarch64-apple-darwin
+base=https://github.com/sperano/gordctl/releases/download/v$version
+curl -fsSLO "$base/gordctl-$version-$target.tar.gz" -O "$base/SHA256SUMS"
+shasum -a 256 -c --ignore-missing SHA256SUMS   # Linux: sha256sum -c --ignore-missing SHA256SUMS
+tar -xzf "gordctl-$version-$target.tar.gz"
+install -m 755 "gordctl-$version-$target/gordctl" ~/.local/bin/
+```
+
+The completion scripts are in its `completions/` directory: copy
+`gordctl.bash` to `~/.local/share/bash-completion/completions/gordctl`,
+`_gordctl` to a directory of zsh's `$fpath`, `gordctl.fish` to
+`~/.config/fish/completions/`. `gordctl completions <shell>` prints the
+same scripts. A macOS binary downloaded with a browser is quarantined:
+`xattr -d com.apple.quarantine ~/.local/bin/gordctl` (`curl` sets no
+quarantine). From a checkout instead: `cargo install --locked --path .`.
 
 ## Running it
 
@@ -17,7 +43,6 @@ Mint a token in the web app (Settings, API tokens), then:
 mkdir -p ~/.config/gordctl
 echo 'https://<token listener host>' > ~/.config/gordctl/server
 install -m 600 /dev/stdin ~/.config/gordctl/token <<< 'gordon_pat_...'
-cargo install --path .
 gordctl
 ```
 
@@ -37,15 +62,73 @@ setting to fix. `gordctl --version` prints its version.
 
 | Where | Keys |
 | --- | --- |
-| everywhere | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `r` reload, `q` quit, `Ctrl+C` quit |
-| lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open |
-| board | `[` / `]` previous / next project (every project first) |
-| task page | `a` (or `m`) reply box, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `Esc` back |
+| everywhere | `Ctrl+C` quit |
+| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4`/`n` notifications, `/` search, `r` reload, `?` the screen's keys, `q` quit |
+| inbox and board | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `x` the selected task's commands, `f` filter, `F` clear the filter |
+| notifications | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `m` mark every notification listed read (no filter) |
+| chats | `j`/`k` or arrows move, `Enter` open |
+| filter line | type to narrow the list, `Enter` keep, `Esc` put back the filter the edit started from |
+| search | type the query, arrows or `Ctrl+N`/`Ctrl+P` move, `PgUp`/`PgDn`, `Enter` open, `Esc` back to the list |
+| board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
+| board columns | `h`/`l` or `←`/`→` previous / next column; the list keys move within the column |
+| task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `x` the task's commands, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
+| run pane | `o` fold or unfold every tool call and result, `f` full screen, `/` search, `n`/`N` next/previous match, `g`/`Home` its start |
+| search box | type the text, `Enter` search, `Esc` close |
 | reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter`, `Shift+Enter` or `Ctrl+J` new line, `Ctrl+G` edit in `$VISUAL` (else `$EDITOR`, else `vi`), `Esc` close (the text is kept) |
 | editing | arrows, `Ctrl+B`/`F`/`P`/`N` move; `Ctrl`/`Alt`+arrows or `Alt+B`/`F` by word; `Home`/`End` or `Ctrl+A`/`E` the line; `Ctrl+Home`/`End` the text; `Backspace`/`Delete`, `Ctrl+W`/`Alt+D` a word, `Ctrl+U`/`K` to the line's start/end |
+| confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
+| picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
+| project picker | `Ctrl+F` add to or remove from the favourites, `Ctrl+A` archive or bring back |
+
+`/` searches every project's tasks (closed ones included) for the
+words typed, in their title or description, once the typing pauses
+for 250 ms; an answer to an older query is dropped, and the first 50
+tasks found are shown. `Enter` opens the task chosen, and `Esc` on its
+page comes back to the search. A query that is a task id (`12` or
+`#12`) opens that task directly on `Enter`, unless a task found was
+chosen with the arrows.
+
+`f` filters the inbox or the board by the tasks already read, as
+typed: a word must be in the title (or be the task's id), `+project`,
+`@agent`, `#tag` and `status:review` (`waiting_on_you`,
+`ready-to-merge`, ...) keep the tasks with that field, several values
+of one field keep a task with any of them, and every word and field
+must match, case ignored. The list's title shows the filter and how
+many of the tasks read it keeps while it is set; each list keeps its
+own filter across its reads and the board's projects.
+
+### Task commands
+
+`x` on a task page, or on a selected inbox or board row, reads the task
+and lists the commands its state takes: start (with a choice of agent
+when the task has none), cancel, restart a failed run, re-review the
+pull request, merge when green (or stop it), run the post-merge steps,
+turn fixing review suggestions on or off, close as done or as won't do.
+Cancelling, closing, merging and post-merge steps ask first. Gordon
+queues each command and decides it later: the status line says it is
+stored, then whether it was done, changed nothing or was refused, with
+Gordon's reason. A command whose answer was lost is sent again under the
+same idempotency key when chosen again, so it is decided once.
+
+The status line names the keys taken now; `?` lists them all, from the
+same key map the keys are handled by. Its notices are marked `•` info,
+`✓` success or `✗` error, shown at least 2 s before a newer one replaces
+them, then 6 s in all (15 s for an error). The screens need at least
+80x24; a smaller terminal shows a message instead. `NO_COLOR` set to
+anything but empty draws without colours.
+
+The board shows its status columns side by side when each gets at
+least 28 cells, and one list of them otherwise; a card shows its
+priority, open blockers, tags and agent (and its project on the board
+of every project). The project picker lists the favourites (`★`) first
+and the archived projects last. The board's project is remembered
+between runs in `$XDG_STATE_HOME/gordctl/project`
+(`~/.local/state/gordctl/project`).
 
 The inbox and the board are read again every 30 s while shown (they
-have no stream). A task page reads up to five transcript pages, then
+have no stream), the notifications every 30 s on every screen; the
+selection stays on the same task, or at its place in its column when
+the task is gone. A task page reads up to five transcript pages, then
 follows the stream after the last entry; it reconnects as the web app
 does (3 s, doubling to 30 s, a 429's `Retry-After` honoured) and stops
 on a refused token, a task gone or an event it cannot read (`r` reads
@@ -59,6 +142,57 @@ fails or exits non-zero leaves the box's text as it was.
 A send that fails without an answer keeps its text and
 its idempotency key, so `Enter` retries it and Gordon decides it once;
 editing the text or changing the mode before the retry takes a new key.
+
+The thread and the description are rendered, not shown as source:
+Markdown (headings, emphasis, inline code, code blocks, lists, task
+lists, quotes, links, tables) and imported HTML (`descriptionFormat`
+`HTML`, Vikunja comments) go through one renderer, wrapped to the pane
+(code blocks are kept as written) and without their control characters.
+A link shows its text; `o` (the run pane not focused) lists the page's
+links, bare URLs included, and opens the chosen one with `open` (macOS)
+or `xdg-open`: only `http` and `https` links are opened. Each entry is
+rendered once per width.
+
+### The run pane
+
+A task with runs shows a run pane below its thread: one stored stream
+(a run, or a retry of it) at a time, the live one by default, the
+newest otherwise. `R` lists every stream with its run's family, agent
+and state and how it ended (exit, duration, head), and the runs Gordon
+holds no output of. A live run follows its tail as it streams;
+scrolling up stops following and `G` follows again. A finished run
+opens at its start and is read by pages of 200 events (`runEvents`) as
+it is scrolled; at most five pages are held (six while the oldest holds
+the top row shown), the farthest dropped and read again when scrolled
+back to. A tool call or result shows one line, with the lines it hides; `o` shows every input and output in full (each
+event's text up to 8192 characters). `/` searches the events held, not
+the pages dropped or not read yet; the title shows the match and the
+count. A run's start or end in the thread reads the runs again.
+### Notifications
+
+The tab bar counts the unread notifications on every screen (a task
+entering waiting on you or ready to merge; at most one unread per
+task). The notifications screen lists the newest 50, newest first;
+`Enter` opens the task. Opening a task's page marks its listed
+notifications read, as does a new one arriving for the page shown; `m`
+marks every one listed read (and the older ones past the list's end).
+
+A new notification can alert, as the config file
+`$XDG_CONFIG_HOME/gordctl/config.toml` (`~/.config/gordctl/config.toml`)
+says; it is off without one:
+
+```toml
+[notifications]
+# off (the default), bell, osc9 or osc777
+alert = "osc9"
+```
+
+`bell` rings the terminal's bell; `osc9` (iTerm2, kitty, WezTerm,
+Ghostty) and `osc777` (rxvt-unicode, foot, WezTerm, Ghostty) ask the terminal for a desktop notification naming the task
+(or how many arrived). What was already unread when the client started
+never alerts, nor does one read before the next poll. tmux passes the
+bell on but not the OSC sequences. A value or key the file does not
+know stops the client before it starts, naming the file.
 
 ### The ask lane from a shell
 
@@ -90,9 +224,34 @@ Gordon. Every GraphQL operation the client sends is validated against
 `schema/`, a copy of Gordon's schema at the commit in `schema/VERSION`
 (see AGENTS.md for refreshing it).
 
+## Releases
+
+A tag `vX.Y.Z` pushed to GitHub runs `.github/workflows/release.yml`:
+it fails unless the tag is `v` followed by `Cargo.toml`'s `version`,
+runs the tests, builds the three targets natively (the Linux ones on
+Ubuntu 22.04, for its older glibc) and publishes the release with the
+archives, `SHA256SUMS` and generated notes. To cut one:
+
+1. Open a pull request that sets `version` in `Cargo.toml` and runs
+   `cargo check` (so `Cargo.lock` follows), and merge it.
+2. Tag the merged commit and push the tag:
+
+   ```sh
+   git switch main && git pull --ff-only
+   git tag -a v0.2.0 -m 'gordctl 0.2.0'
+   git push origin v0.2.0
+   ```
+
+A run that failed on a runner fault is re-run from the Actions tab. One
+that failed on the tagged commit (a version that does not match, a
+failing test or build) published nothing: delete the tag
+(`git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z`) and push it
+again on the fixed commit. Once a release is published its version is
+spent: fix forward with the next one.
+
 ## Not done yet
 
-- Task commands beyond messages (start, cancel, merge when green,
-  relations, subtask approvals), creating a task, search.
-- Markdown is shown as its text; imported HTML is reduced to text.
-- The run pane shows the newest followed run only.
+- Relations, task settings, subtask approvals, creating a task.
+- The run pane shows an agent's Markdown as its text.
+- The run pane folds every tool call and result at once, not one by one,
+  and searches only the events it holds.

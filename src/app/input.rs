@@ -7,6 +7,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+use super::keys::types_text;
+
 /// The cells a tab takes: it is drawn as one space.
 const TAB_CELLS: usize = 1;
 
@@ -258,14 +260,6 @@ fn clean(text: &str) -> String {
         .chars()
         .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
         .collect()
-}
-
-/// Whether a character typed with modifiers is text: a Ctrl or an Alt
-/// chord is not, but both together are AltGr, which types characters
-/// ('@' on many layouts).
-fn types_text(m: KeyModifiers) -> bool {
-    let chord = m & (KeyModifiers::CONTROL | KeyModifiers::ALT);
-    chord.is_empty() || chord == KeyModifiers::CONTROL | KeyModifiers::ALT
 }
 
 fn is_word(g: &str) -> bool {

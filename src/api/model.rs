@@ -18,6 +18,39 @@ pub struct TaskSummary {
     pub agent: Option<String>,
     #[serde(default)]
     pub updated_at: String,
+    /// The owner's priority (`TaskPriority`), read on the board only.
+    #[serde(default)]
+    pub priority: Option<String>,
+    /// The owner's tags, read on the board only.
+    #[serde(default)]
+    pub tags: Vec<TaskTag>,
+    /// How many tasks blocking it are open, read on the board only.
+    #[serde(default)]
+    pub open_blockers: u32,
+}
+
+/// A tag as a task carries it (`TaskTag`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TaskTag {
+    pub name: String,
+    /// A lowercase #rrggbb.
+    #[serde(default)]
+    pub color: String,
+}
+
+/// A project with the owner's marks on it (`ProjectEntry`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ProjectEntry {
+    pub name: String,
+    pub favorite: bool,
+    pub archived: bool,
+}
+
+/// A mark the owner sets on a project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectMark {
+    Favorite,
+    Archived,
 }
 
 /// The inbox page (`Inbox`).
@@ -108,7 +141,75 @@ pub struct Task {
     pub description_format: String,
     #[serde(default)]
     pub pull_requests: Vec<PullRequest>,
+    /// The task's runs, most recently created first.
+    #[serde(default)]
+    pub runs: Vec<Run>,
+    /// The stored output of the task's runs, oldest first.
+    #[serde(default)]
+    pub run_streams: Vec<RunStream>,
     pub transcript: TranscriptPage,
+}
+
+/// A run of a task (`Run`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Run {
+    pub name: String,
+    pub family: String,
+    #[serde(default)]
+    pub agent: Option<String>,
+    /// submitting, active or finished.
+    pub state: String,
+    #[serde(default)]
+    pub phase: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub end: Option<RunEnd>,
+}
+
+/// How a run generation ended (`RunEnd`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunEnd {
+    pub phase: String,
+    #[serde(default)]
+    pub message: Option<String>,
+    /// Signed as the schema's Int: a value out of range is left
+    /// unshown rather than failing the read.
+    #[serde(default)]
+    pub duration_seconds: Option<i64>,
+    #[serde(default)]
+    pub head_sha: Option<String>,
+    #[serde(default)]
+    pub exit_code: Option<i64>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// The runs of a task and their stored streams, read again after a run
+/// event.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskRuns {
+    pub runs: Vec<Run>,
+    pub run_streams: Vec<RunStream>,
+}
+
+/// A page of a run stream's stored events (`RunEventPage`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct RunEventPage {
+    pub events: Vec<StoredRunEvent>,
+    #[serde(default)]
+    pub next: Option<String>,
+}
+
+/// One stored event of a run stream (`RunEvent`): Lucarne's event as
+/// JSON text.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct StoredRunEvent {
+    pub pos: String,
+    pub event: String,
 }
 
 /// A run stream's header (`RunStream`), sent again whenever it changes.
@@ -119,8 +220,13 @@ pub struct RunStream {
     pub run_name: String,
     #[serde(default)]
     pub events: u64,
+    /// The oldest events Gordon dropped past its caps.
+    #[serde(default)]
+    pub dropped: u64,
     #[serde(default)]
     pub ended: String,
+    #[serde(default)]
+    pub created_at: String,
 }
 
 /// One event of a followed run: Lucarne's event as stored.
@@ -163,4 +269,80 @@ pub struct ProjectChat {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct GlobalChat {
     pub id: String,
+}
+
+/// The owner's unread notifications (`Notifications`): the newest listed
+/// and how many are unread in all.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Notifications {
+    pub unread: u32,
+    pub items: Vec<Notification>,
+}
+
+/// A task entering a status that needs the owner (`Notification`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Notification {
+    pub id: String,
+    /// The task's Gordon id.
+    pub task: String,
+    pub title: String,
+    pub project: String,
+    pub kind: String,
+    pub at: String,
+}
+
+/// What the worker made of a stored command (`CommandOutcome`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CommandOutcome {
+    /// WAITING, RECORDED, REFUSED or FAILED.
+    pub state: String,
+    /// For REFUSED: the task was already as the command asked.
+    #[serde(default)]
+    pub unchanged: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// A task as a command menu reads it: what decides the commands offered.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // the schema's flags, as it names them
+pub struct CommandTask {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub archived: bool,
+    pub deleted: bool,
+    pub auto_merge: bool,
+    pub fix_suggestions: bool,
+    #[serde(default)]
+    pub agent: Option<String>,
+    /// The configured agents a task may take.
+    #[serde(default)]
+    pub agents: Vec<String>,
+    #[serde(default)]
+    pub pull_requests: Vec<MergedPullRequest>,
+    /// The task's runs, most recently created first.
+    #[serde(default)]
+    pub runs: Vec<RunSummary>,
+}
+
+/// A pull request's number and its merge commit once merged.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergedPullRequest {
+    pub number: u64,
+    #[serde(default)]
+    pub merge_sha: Option<String>,
+}
+
+/// A run as the command menu reads it (`Run`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RunSummary {
+    pub family: String,
+    /// submitting, active or finished.
+    pub state: String,
+    #[serde(default)]
+    pub phase: Option<String>,
+    pub restartable: bool,
 }

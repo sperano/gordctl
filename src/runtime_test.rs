@@ -1,12 +1,13 @@
 use std::time::Duration;
 
 use serde_json::json;
-use wiremock::matchers::{body_partial_json, path};
+use wiremock::matchers::{body_partial_json, body_string_contains, path};
 use wiremock::{Mock, MockServer};
 
 use super::*;
-use crate::api::model::CommandReceipt;
-use crate::fixtures::{client, data, sse};
+use crate::alert::{Alert, Alerter};
+use crate::api::model::{CommandReceipt, ProjectMark};
+use crate::fixtures::{Shared, client, data, no_alerts, project, sse};
 use crate::stream::{Status, Update};
 
 /// A stream answer that would hold the connection far past any test.
@@ -14,16 +15,18 @@ const HELD: Duration = Duration::from_secs(3600);
 
 fn exec(s: &MockServer) -> (Executor, mpsc::Receiver<Msg>) {
     let (tx, rx) = mpsc::channel(16);
-    (Executor::new(client(&s.uri()), tx), rx)
+    (Executor::new(client(&s.uri()), tx, no_alerts(), None), rx)
 }
 
 #[tokio::test]
 async fn reads_answer_their_message() {
     let s = MockServer::start().await;
     Mock::given(body_partial_json(
-        json!({"query": "query Projects { projects }"}),
+        json!({"query": "query ProjectList { projectList { name favorite archived } }"}),
     ))
-    .respond_with(data(&json!({"projects": ["gordon"]})))
+    .respond_with(data(
+        &json!({"projectList": [{"name": "gordon", "favorite": true, "archived": false}]}),
+    ))
     .mount(&s)
     .await;
     Mock::given(body_partial_json(
@@ -33,8 +36,10 @@ async fn reads_answer_their_message() {
     .mount(&s)
     .await;
     let (mut e, mut rx) = exec(&s);
-    e.run(vec![Effect::LoadProjects]);
-    assert!(matches!(rx.recv().await, Some(Msg::Projects(Ok(p))) if p == vec!["gordon"]));
+    e.run(vec![Effect::LoadProjects(1)]);
+    assert!(
+        matches!(rx.recv().await, Some(Msg::Projects(1, Ok(p))) if p == vec![project("gordon", true, false)])
+    );
     e.run(vec![Effect::LoadChatProjects]);
     assert!(matches!(rx.recv().await, Some(Msg::ChatProjects(Ok(p))) if p == vec!["puckdb"]));
 }
@@ -53,6 +58,36 @@ async fn a_board_answer_carries_its_read_number() {
     e.run(vec![Effect::LoadBoard(Some("gordon".into()), 7)]);
     assert!(
         matches!(rx.recv().await, Some(Msg::Board(7, Ok(b))) if b.project.as_deref() == Some("gordon"))
+    );
+}
+
+#[tokio::test]
+async fn a_board_card_decodes_its_priority_blockers_and_tags() {
+    let s = MockServer::start().await;
+    let task = json!({"id": "9", "project": "gordon", "title": "t", "status": "BACKLOG",
+        "mode": "DO", "priority": "HIGH", "openBlockers": 2,
+        "tags": [{"name": "x", "color": "#aabbcc"}]});
+    let board = json!({"board": {"project": null,
+        "columns": [{"status": "BACKLOG", "total": 1, "tasks": [task]}],
+        "needsApproval": {"total": 0, "tasks": []}}});
+    Mock::given(path("/api/graphql"))
+        .respond_with(data(&board))
+        .mount(&s)
+        .await;
+    let (mut e, mut rx) = exec(&s);
+    e.run(vec![Effect::LoadBoard(None, 1)]);
+    let Some(Msg::Board(1, Ok(b))) = rx.recv().await else {
+        panic!("no board")
+    };
+    let t = &b.columns[0].tasks[0];
+    assert_eq!(t.priority.as_deref(), Some("HIGH"));
+    assert_eq!(t.open_blockers, 2);
+    assert_eq!(
+        t.tags,
+        vec![crate::api::model::TaskTag {
+            name: "x".into(),
+            color: "#aabbcc".into()
+        }]
     );
 }
 
@@ -190,4 +225,388 @@ async fn the_refresh_clock_skips_the_ticks_it_missed() {
     let late = tokio::time::Instant::now();
     clock.tick().await;
     assert_eq!(late.elapsed(), REFRESH_INTERVAL, "no burst of missed ticks");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_notice_timer_answers_once_its_time_has_passed() {
+    const AFTER: Duration = Duration::from_secs(2);
+    const EARLY: Duration = Duration::from_millis(1999);
+    let (tx, mut rx) = mpsc::channel(16);
+    let mut e = Executor::new(client("http://127.0.0.1:9"), tx, no_alerts(), None);
+    e.run(vec![Effect::NoticeTimer {
+        id: 4,
+        after: AFTER,
+    }]);
+    assert!(
+        tokio::time::timeout(EARLY, rx.recv()).await.is_err(),
+        "not before its time"
+    );
+    assert!(matches!(rx.recv().await, Some(Msg::NoticeTimer(4))));
+}
+
+#[tokio::test]
+async fn notifications_are_read_and_marked_read() {
+    let s = MockServer::start().await;
+    let list = json!({"notifications": {"unread": 3, "items": [
+        {"id": "40", "task": "151", "title": "Rust TUI", "project": "gordon",
+         "kind": "WAITING_ON_YOU", "at": "2026-12-23T10:00:00Z"}]}});
+    Mock::given(body_string_contains("query Notifications"))
+        .respond_with(data(&list))
+        .mount(&s)
+        .await;
+    Mock::given(body_partial_json(
+        json!({"variables": {"upTo": "40", "task": "151"}}),
+    ))
+    .respond_with(data(&json!({"markNotificationsRead": 1})))
+    .mount(&s)
+    .await;
+    Mock::given(body_partial_json(
+        json!({"variables": {"upTo": "40", "task": null}}),
+    ))
+    .respond_with(data(&json!({"markNotificationsRead": 3})))
+    .mount(&s)
+    .await;
+    let (mut e, mut rx) = exec(&s);
+    e.run(vec![Effect::LoadNotifications(7)]);
+    match rx.recv().await {
+        Some(Msg::Notifications(7, Ok(n))) => {
+            assert_eq!((n.unread, n.items[0].task.as_str()), (3, "151"));
+        }
+        other => panic!("{other:?}"),
+    }
+    e.run(vec![Effect::MarkRead {
+        up_to: "40".into(),
+        task: Some("151".into()),
+    }]);
+    assert!(
+        matches!(rx.recv().await, Some(Msg::NotificationsMarked(Some(t), Ok(1))) if t == "151")
+    );
+    e.run(vec![Effect::MarkRead {
+        up_to: "40".into(),
+        task: None,
+    }]);
+    assert!(matches!(
+        rx.recv().await,
+        Some(Msg::NotificationsMarked(None, Ok(3)))
+    ));
+}
+
+#[tokio::test]
+async fn an_alert_is_written_to_the_terminal_in_the_configured_mode() {
+    let (tx, _rx) = mpsc::channel(16);
+    let out = Shared::default();
+    let alerter = Alerter::new(Alert::Osc777, Box::new(out.clone()));
+    let mut e = Executor::new(client("http://127.0.0.1:9"), tx, alerter, None);
+    e.run(vec![Effect::Alert("2 new notifications".into())]);
+    assert_eq!(
+        out.written(),
+        b"\x1b]777;notify;Gordon;2 new notifications\x07"
+    );
+}
+
+#[tokio::test]
+async fn run_events_are_read_after_their_position_and_answer_their_request() {
+    let s = MockServer::start().await;
+    let page =
+        |pos: &str| json!({"runEvents": {"events": [{"pos": pos, "event": "{}"}], "next": null}});
+    Mock::given(body_partial_json(
+        json!({"variables": {"uid": "u-1", "after": null}}),
+    ))
+    .respond_with(data(&page("1")))
+    .expect(1)
+    .mount(&s)
+    .await;
+    Mock::given(body_partial_json(
+        json!({"variables": {"uid": "u-1", "after": "200"}}),
+    ))
+    .respond_with(data(&page("201")))
+    .expect(1)
+    .mount(&s)
+    .await;
+    let (mut e, mut rx) = exec(&s);
+    for (after, request, want) in [(0, 3, "1"), (200, 4, "201")] {
+        e.run(vec![Effect::LoadRunEvents {
+            generation: 2,
+            uid: "u-1".into(),
+            after,
+            request,
+        }]);
+        let got = rx.recv().await;
+        assert!(
+            matches!(&got, Some(Msg::RunEvents { generation: 2, uid, request: r, result: Ok(p) })
+                if uid == "u-1" && *r == request && p.events[0].pos == want),
+            "{got:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_opened_link_answers_what_its_opener_did() {
+    let (tx, mut rx) = mpsc::channel(16);
+    let mut e = Executor::new(client("http://127.0.0.1:9"), tx, no_alerts(), None);
+    e.opener = "true";
+    e.run(vec![Effect::OpenUrl("https://x.y".into())]);
+    assert!(matches!(rx.recv().await, Some(Msg::Opened(Ok(())))));
+    e.opener = "false";
+    e.run(vec![Effect::OpenUrl("https://x.y".into())]);
+    match rx.recv().await {
+        Some(Msg::Opened(Err(why))) => assert_eq!(why, "false failed (exit status: 1)"),
+        other => panic!("unexpected answer {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn runs_are_read_again_with_their_ends_and_streams() {
+    let s = MockServer::start().await;
+    let runs = json!({"task": {
+        "runs": [{"name": "task-151", "family": "agent", "agent": "claude-opus", "state": "finished",
+            "phase": "Failed", "createdAt": "2026-12-23T10:00:00Z",
+            "end": {"phase": "Failed", "message": null, "durationSeconds": 61, "headSha": "abc",
+                "exitCode": 1, "reason": "Error"}}],
+        "runStreams": [{"taskUid": "u-1", "runName": "task-151", "events": 9, "dropped": 2,
+            "ended": "run_finished", "createdAt": "2026-12-23T10:00:00Z"}]}});
+    Mock::given(body_partial_json(json!({"variables": {"id": "151"}})))
+        .respond_with(data(&runs))
+        .mount(&s)
+        .await;
+    let (mut e, mut rx) = exec(&s);
+    e.run(vec![Effect::LoadRuns {
+        id: "151".into(),
+        generation: 5,
+        request: 7,
+    }]);
+    let Some(Msg::Runs(5, 7, Ok(Some(r)))) = rx.recv().await else {
+        panic!("no runs answer");
+    };
+    let end = r.runs[0].end.as_ref().unwrap();
+    assert_eq!(
+        (end.exit_code, end.reason.as_deref(), end.duration_seconds),
+        (Some(1), Some("Error"), Some(61))
+    );
+    assert_eq!(
+        (r.run_streams[0].task_uid.as_str(), r.run_streams[0].dropped),
+        ("u-1", 2)
+    );
+    let st = &r.run_streams[0];
+    assert_eq!(
+        (st.events, st.ended.as_str(), st.created_at.as_str()),
+        (9, "run_finished", "2026-12-23T10:00:00Z")
+    );
+    assert_eq!(
+        (
+            r.runs[0].agent.as_deref(),
+            r.runs[0].created_at.as_str(),
+            end.head_sha.as_deref()
+        ),
+        (Some("claude-opus"), "2026-12-23T10:00:00Z", Some("abc"))
+    );
+}
+
+#[tokio::test]
+async fn a_mark_sends_its_mutation_and_answers_the_projects_marks() {
+    let s = MockServer::start().await;
+    Mock::given(body_partial_json(
+        json!({"variables": {"project": "gordon", "on": true}}),
+    ))
+    .and(body_partial_json(
+        json!({"query": ops_text("setProjectArchived")}),
+    ))
+    .respond_with(data(&json!({"setProjectArchived":
+        {"name": "gordon", "favorite": false, "archived": true}})))
+    .mount(&s)
+    .await;
+    Mock::given(body_partial_json(
+        json!({"variables": {"project": "gordon", "on": false}}),
+    ))
+    .respond_with(data(&json!({})))
+    .mount(&s)
+    .await;
+    let (mut e, mut rx) = exec(&s);
+    e.run(vec![Effect::MarkProject {
+        project: "gordon".into(),
+        mark: ProjectMark::Archived,
+        on: true,
+    }]);
+    assert!(matches!(
+        rx.recv().await,
+        Some(Msg::Marked(ProjectMark::Archived, Ok(p))) if p == project("gordon", false, true)
+    ));
+    e.run(vec![Effect::MarkProject {
+        project: "gordon".into(),
+        mark: ProjectMark::Favorite,
+        on: false,
+    }]);
+    let Some(Msg::Marked(ProjectMark::Favorite, Err(err))) = rx.recv().await else {
+        panic!("no answer")
+    };
+    assert_eq!(
+        err,
+        crate::api::ApiError::Decode("no setProjectFavorite in the answer".into())
+    );
+}
+
+/// The mutation document whose field is field, as the client sends it.
+fn ops_text(field: &str) -> String {
+    crate::api::ops::documents()
+        .into_iter()
+        .find(|d| d.contains(&format!("{{ {field}(")))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_project_is_written_to_the_project_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join(crate::state::PROJECT_FILE);
+    let (tx, mut rx) = mpsc::channel(16);
+    let mut e = Executor::new(
+        client("http://127.0.0.1:9"),
+        tx,
+        no_alerts(),
+        Some(f.clone()),
+    );
+    e.run(vec![Effect::SaveProject(Some("puckdb".into()))]);
+    assert!(matches!(rx.recv().await, Some(Msg::ProjectSaved(Ok(())))));
+    assert_eq!(remembered_project(Some(&f)), Ok(Some("puckdb".into())));
+    let (tx, mut rx) = mpsc::channel(16);
+    let mut e = Executor::new(
+        client("http://127.0.0.1:9"),
+        tx,
+        no_alerts(),
+        Some(dir.path().into()),
+    );
+    e.run(vec![Effect::SaveProject(None)]);
+    let Some(Msg::ProjectSaved(Err(err))) = rx.recv().await else {
+        panic!("no answer")
+    };
+    assert!(
+        err.starts_with(&format!("{}: ", dir.path().display())),
+        "names the file: {err}"
+    );
+}
+
+#[test]
+fn a_save_finishing_after_a_newer_one_is_not_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("project");
+    let saved = Mutex::new(0);
+    save_newest(&saved, 2, &f, Some("gordon")).unwrap();
+    save_newest(&saved, 1, &f, Some("puckdb")).unwrap();
+    assert_eq!(remembered_project(Some(&f)), Ok(Some("gordon".into())));
+    save_newest(&saved, 3, &f, None).unwrap();
+    assert_eq!(remembered_project(Some(&f)), Ok(None));
+}
+
+#[test]
+fn a_save_older_than_a_failed_newer_one_is_not_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("project");
+    let saved = Mutex::new(0);
+    std::fs::create_dir(state::temp_path(&f)).unwrap();
+    let e = save_newest(&saved, 2, &f, Some("gordon")).unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::IsADirectory);
+    std::fs::remove_dir(state::temp_path(&f)).unwrap();
+    save_newest(&saved, 1, &f, Some("puckdb")).unwrap();
+    assert_eq!(remembered_project(Some(&f)), Ok(None));
+}
+
+#[tokio::test]
+async fn without_a_project_file_nothing_is_saved_or_remembered() {
+    let s = MockServer::start().await;
+    Mock::given(path("/api/graphql"))
+        .respond_with(data(&json!({"projectList": []})))
+        .mount(&s)
+        .await;
+    let (mut e, mut rx) = exec(&s);
+    e.run(vec![
+        Effect::SaveProject(Some("g".into())),
+        Effect::LoadProjects(1),
+    ]);
+    assert!(
+        matches!(rx.recv().await, Some(Msg::Projects(1, Ok(p))) if p.is_empty()),
+        "the first answer is the read's: no save ran"
+    );
+    assert_eq!(remembered_project(None), Ok(None));
+    let dir = tempfile::tempdir().unwrap();
+    let err = remembered_project(Some(dir.path())).unwrap_err();
+    assert!(
+        err.starts_with(&format!("{}: ", dir.path().display())),
+        "names the file: {err}"
+    );
+}
+
+#[tokio::test]
+async fn commands_answer_with_their_key_and_the_menu_read_with_its_number() {
+    let s = MockServer::start().await;
+    Mock::given(body_partial_json(
+        json!({"variables": {"key": "k1", "agent": "codex"}}),
+    ))
+    .respond_with(data(
+        &json!({"startTask": {"task": "151", "command": "start", "duplicate": false}}),
+    ))
+    .mount(&s)
+    .await;
+    Mock::given(body_partial_json(
+        json!({"variables": {"id": "151", "key": "k2"}}),
+    ))
+    .respond_with(data(
+        &json!({"commandOutcome": {"state": "RECORDED", "unchanged": false, "reason": null}}),
+    ))
+    .mount(&s)
+    .await;
+    Mock::given(body_partial_json(json!({"variables": {"id": "9"}})))
+        .respond_with(data(&json!({"task": null})))
+        .mount(&s)
+        .await;
+    let (mut e, mut rx) = exec(&s);
+    let command = crate::api::commands::Command::Start {
+        agent: Some("codex".into()),
+    };
+    e.run(vec![Effect::Command {
+        id: "151".into(),
+        key: "k1".into(),
+        command,
+    }]);
+    assert!(
+        matches!(rx.recv().await, Some(Msg::CommandSent(k, Ok(r))) if k == "k1" && r.command == "start")
+    );
+    e.run(vec![Effect::PollOutcome {
+        id: "151".into(),
+        key: "k2".into(),
+        after: Duration::ZERO,
+    }]);
+    assert!(
+        matches!(rx.recv().await, Some(Msg::Outcome(k, Ok(o))) if k == "k2" && o.state == "RECORDED")
+    );
+    e.run(vec![Effect::LoadCommandTask {
+        id: "9".into(),
+        request: 4,
+    }]);
+    assert!(matches!(
+        rx.recv().await,
+        Some(Msg::CommandTask(4, Ok(None)))
+    ));
+}
+
+#[tokio::test]
+async fn a_search_and_its_timer_answer_their_edit() {
+    let s = MockServer::start().await;
+    let found = json!({"searchTasks": [{"id": "12", "project": "gordon", "title": "t",
+        "status": "BACKLOG", "mode": "DO", "agent": null, "updatedAt": "2026-12-23T10:00:00Z", "tags": []}]});
+    Mock::given(body_partial_json(json!({"variables": {"query": "rust"}})))
+        .respond_with(data(&found))
+        .mount(&s)
+        .await;
+    let (mut e, mut rx) = exec(&s);
+    e.run(vec![Effect::SearchTimer {
+        edit: 3,
+        after: Duration::ZERO,
+    }]);
+    assert!(matches!(rx.recv().await, Some(Msg::SearchTimer(3))));
+    e.run(vec![Effect::Search {
+        query: "rust".into(),
+        edit: 4,
+    }]);
+    assert!(
+        matches!(rx.recv().await, Some(Msg::Search(4, Ok((t, false)))) if t.len() == 1 && t[0].id == "12")
+    );
 }

@@ -1,6 +1,7 @@
 //! The reply box's life beyond its keys: the drafts kept per task, a
 //! paste, the external editor's answer.
 
+use super::notice::Level;
 use super::{App, Screen};
 
 impl App {
@@ -9,7 +10,7 @@ impl App {
         let Some(t) = self.task.as_mut() else { return };
         let draft = t.gordon_id().and_then(|id| self.drafts.remove(id));
         if !t.open_compose(key, draft) {
-            self.status = "this task takes no message".into();
+            self.tell(Level::Info, "this task takes no message");
         }
     }
 
@@ -29,16 +30,13 @@ impl App {
 
     /// The editor's answer: its text replaces the box's, or the box keeps
     /// its own and the failure is told.
-    pub(crate) fn edited(&mut self, g: u64, r: Result<String, String>) {
+    pub(crate) fn editor_answered(&mut self, g: u64, r: Result<String, String>) {
         let Some(c) = self.page(g).and_then(|p| p.compose.as_mut()) else {
             return;
         };
         match r {
-            Ok(text) => {
-                c.input.set_text(&text);
-                self.status.clear();
-            }
-            Err(e) => self.status = format!("editor failed, text kept: {e}"),
+            Ok(text) => c.input.set_text(&text),
+            Err(e) => self.tell(Level::Error, format!("editor failed, text kept: {e}")),
         }
     }
 

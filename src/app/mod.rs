@@ -2,21 +2,50 @@
 //! a message to `App`, which answers the effects to run (reads, the
 //! stream, sends). No I/O happens here, so all of it is tested directly.
 
+pub mod board;
+pub mod commands;
 mod compose;
+pub mod dialog;
+pub mod filter;
 pub mod input;
+pub mod keymap;
 pub mod keys;
+pub mod links;
+pub mod notice;
+pub mod notifications;
+pub mod outbox;
+pub mod output;
+pub mod picker;
 pub mod rows;
+pub mod runpane;
+pub mod runs;
+pub mod search;
 pub mod thread;
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use crate::api::ApiError;
-use crate::api::model::{Board, CommandReceipt, Inbox, Task};
-use crate::stream::Update;
+use crate::api::commands::Command;
+use crate::api::model::{
+    Board, CommandOutcome, CommandReceipt, CommandTask, Inbox, Notifications, ProjectEntry,
+    ProjectMark, RunEventPage, Task, TaskRuns, TaskSummary,
+};
+use crate::stream::{Event, Update};
+pub use board::BoardView;
+
+/// The kind of the transcript entry of a run's start or end.
+pub const RUN_EVENT_ENTRY: &str = "run_event";
+pub use dialog::{Confirm, Confirmed, Help, Modal};
+use filter::ListFilter;
+use notice::{Level, Notice, Notices};
+use notifications::NotificationsView;
+use outbox::Sent;
 use rows::Rows;
+use search::SearchView;
 use thread::{Compose, TaskView};
 
-/// The status line on a task page whose task has a draft kept.
+/// The notice on a task page whose task has a draft kept.
 pub const DRAFT_KEPT: &str = "a draft is kept: a opens it";
 
 /// The screens.
@@ -25,7 +54,9 @@ pub enum Screen {
     Inbox,
     Board,
     Chats,
+    Notifications,
     Task,
+    Search,
 }
 
 /// The chats screen: the global chat, then each project with an ask Session.
@@ -34,14 +65,6 @@ pub struct Chats {
     pub projects: Vec<String>,
     /// 0 is the global chat, i+1 the project projects[i].
     pub selected: usize,
-}
-
-/// The board screen: the project shown (None: every project) and its rows.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BoardView {
-    pub projects: Vec<String>,
-    pub project: Option<String>,
-    pub rows: Rows,
 }
 
 /// A chat to open.
@@ -58,18 +81,53 @@ pub enum Msg {
     Inbox(u64, Result<Inbox, ApiError>),
     /// The answer to the board read of that number.
     Board(u64, Result<Board, ApiError>),
-    Projects(Result<Vec<String>, ApiError>),
+    /// The answer to the projects read of that number.
+    Projects(u64, Result<Vec<ProjectEntry>, ApiError>),
+    /// The answer to a mark set on a project.
+    Marked(ProjectMark, Result<ProjectEntry, ApiError>),
+    /// The board's project written for the next run, or why it was not.
+    ProjectSaved(Result<(), String>),
     ChatProjects(Result<Vec<String>, ApiError>),
     /// A chat's task id, to open, for the chat request of that number.
     ChatOpened(u64, Result<String, ApiError>),
     Task(u64, Result<Option<(Task, bool)>, ApiError>),
     Stream(u64, Update),
     Sent(u64, Result<CommandReceipt, ApiError>),
+    /// The answer to the notifications read of that number.
+    Notifications(u64, Result<Notifications, ApiError>),
+    /// The answer to a read mark of task's notifications (None: all),
+    /// how many it marked.
+    NotificationsMarked(Option<String>, Result<i64, ApiError>),
+    /// The runs of page generation's task, read again, for the read
+    /// request of that number.
+    Runs(u64, u64, Result<Option<TaskRuns>, ApiError>),
+    /// A page of stream uid's output, for page generation's read request.
+    RunEvents {
+        generation: u64,
+        uid: String,
+        request: u64,
+        result: Result<RunEventPage, ApiError>,
+    },
+    /// The answer to the command menu's read of that number.
+    CommandTask(u64, Result<Option<CommandTask>, ApiError>),
+    /// The answer to the command sent under that key.
+    CommandSent(String, Result<CommandReceipt, ApiError>),
+    /// What became of the command sent under that key.
+    Outcome(String, Result<CommandOutcome, ApiError>),
     /// The refresh clock: the inbox and the board have no stream.
     Refresh,
     /// The text the external editor left for page g's reply box, or why
     /// it failed.
     Edited(u64, Result<String, String>),
+    /// The timer of the notice of that id fired.
+    NoticeTimer(u64),
+    /// The browser opened a link, or why it did not.
+    Opened(Result<(), String>),
+    /// The typing of the search's edit of that number paused.
+    SearchTimer(u64),
+    /// The tasks found for the search's edit of that number, and whether
+    /// Gordon found more.
+    Search(u64, Result<(Vec<TaskSummary>, bool), ApiError>),
 }
 
 /// Work for the runtime.
@@ -80,7 +138,17 @@ pub enum Effect {
     /// Read a project's board (None: every project's), answering with the
     /// read's number.
     LoadBoard(Option<String>, u64),
-    LoadProjects,
+    /// Read the projects with their marks, answering with the read's
+    /// number.
+    LoadProjects(u64),
+    /// Set a project's mark to on.
+    MarkProject {
+        project: String,
+        mark: ProjectMark,
+        on: bool,
+    },
+    /// Remember the board's project (None: every project) for the next run.
+    SaveProject(Option<String>),
     LoadChatProjects,
     /// Open a chat, answering with the request's number.
     OpenChat(Chat, u64),
@@ -96,6 +164,21 @@ pub enum Effect {
     },
     /// End the stream followed.
     StopFollow,
+    /// Read task id's runs again, for page generation, answering with
+    /// the request's number.
+    LoadRuns {
+        id: String,
+        generation: u64,
+        request: u64,
+    },
+    /// Read run stream uid's events after position after, answering
+    /// with the request's number.
+    LoadRunEvents {
+        generation: u64,
+        uid: String,
+        after: u64,
+        request: u64,
+    },
     Send {
         generation: u64,
         id: String,
@@ -109,6 +192,52 @@ pub enum Effect {
         generation: u64,
         text: String,
     },
+    /// Read the notifications, answering with the read's number.
+    LoadNotifications(u64),
+    /// Mark read the notifications up to that id, only task's when given.
+    MarkRead {
+        up_to: String,
+        task: Option<String>,
+    },
+    /// Alert the terminal of a new notification, as the config file says.
+    Alert(String),
+    /// Open an `http` or `https` URL in the browser, answering
+    /// `Msg::Opened`.
+    OpenUrl(String),
+    /// Read what the command menu needs of task id, answering with the
+    /// request's number.
+    LoadCommandTask {
+        id: String,
+        request: u64,
+    },
+    /// Send command on task id under key.
+    Command {
+        id: String,
+        key: String,
+        command: Command,
+    },
+    /// Read what became of the command sent on task id under key, once
+    /// after has passed.
+    PollOutcome {
+        id: String,
+        key: String,
+        after: Duration,
+    },
+    /// Answer `Msg::NoticeTimer(id)` once after has passed.
+    NoticeTimer {
+        id: u64,
+        after: Duration,
+    },
+    /// Answer `Msg::SearchTimer(edit)` once after has passed.
+    SearchTimer {
+        edit: u64,
+        after: Duration,
+    },
+    /// Search every project for query, answering with edit.
+    Search {
+        query: String,
+        edit: u64,
+    },
 }
 
 /// The client's state.
@@ -119,11 +248,18 @@ pub struct App {
     /// The screen the task page goes back to.
     pub back: Screen,
     pub inbox: Rows,
+    pub inbox_filter: ListFilter,
     pub board: BoardView,
     pub chats: Chats,
+    pub notifications: NotificationsView,
     pub task: Option<TaskView>,
-    /// The last thing worth telling: an error, a send's receipt.
-    pub status: String,
+    pub search: SearchView,
+    /// The status line's notices: info, success and error text.
+    pub notices: Notices,
+    /// The dialog over the screen, which takes the keys.
+    pub modal: Option<Modal>,
+    /// The help overlay, over the screen and any dialog.
+    pub help: Option<Help>,
     pub quit: bool,
     generation: u64,
     /// The number of the last inbox, board or chat request: only the
@@ -132,11 +268,19 @@ pub struct App {
     requests: u64,
     inbox_read: u64,
     board_read: u64,
+    notifications_read: u64,
+    /// The number of the newest projects read, also moved on by each mark
+    /// sent: a read sent before a mark answers with the marks it had.
+    project_list_read: u64,
     /// The chat request the chats screen waits for, None once it is left.
     chat_open: Option<u64>,
     /// The reply boxes closed unsent, by Gordon task id, while the app
     /// runs: opening a task's box again brings its draft back.
     drafts: HashMap<String, Compose>,
+    /// The command menu's read the screen waits for, None once it is left.
+    menu_read: Option<u64>,
+    /// The commands sent and not decided yet.
+    pub outbox: Vec<Sent>,
     new_key: fn() -> String,
 }
 
@@ -149,24 +293,33 @@ impl App {
             screen: Screen::Inbox,
             back: Screen::Inbox,
             inbox: Rows::default(),
+            inbox_filter: ListFilter::default(),
             board: BoardView::default(),
             chats: Chats::default(),
+            notifications: NotificationsView::default(),
             task: None,
-            status: String::new(),
+            search: SearchView::default(),
+            notices: Notices::default(),
+            modal: None,
+            help: None,
             quit: false,
             generation: 0,
             requests: 0,
             inbox_read: 0,
             board_read: 0,
+            notifications_read: 0,
+            project_list_read: 0,
             chat_open: None,
             drafts: HashMap::new(),
+            menu_read: None,
+            outbox: Vec::new(),
             new_key,
         };
-        let fx = vec![app.load_inbox()];
+        let fx = vec![app.load_inbox(), app.load_notifications()];
         (app, fx)
     }
 
-    fn next_request(&mut self) -> u64 {
+    pub(crate) fn next_request(&mut self) -> u64 {
         self.requests += 1;
         self.requests
     }
@@ -183,6 +336,18 @@ impl App {
         Effect::LoadBoard(self.board.project.clone(), self.board_read)
     }
 
+    /// The projects read, the newest from now on.
+    fn load_projects(&mut self) -> Effect {
+        self.project_list_read += 1;
+        Effect::LoadProjects(self.project_list_read)
+    }
+
+    /// Drops the answer of every projects read sent so far: a mark is on
+    /// its way, which they do not carry.
+    pub(crate) fn supersede_projects_reads(&mut self) {
+        self.project_list_read += 1;
+    }
+
     /// The request opening chat, the one the chats screen now waits for.
     pub(crate) fn open_chat(&mut self, chat: Chat) -> Effect {
         let n = self.next_request();
@@ -192,24 +357,65 @@ impl App {
 
     /// Applies an answer.
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
+        let mut fx = self.apply(msg);
+        fx.extend(self.run_reads());
+        fx.extend(self.notice_timers());
+        fx
+    }
+
+    /// The notice shown on the status line.
+    pub fn notice(&self) -> Option<&Notice> {
+        self.notices.current()
+    }
+
+    /// Tells text at level on the status line.
+    pub(crate) fn tell(&mut self, level: Level, text: impl Into<String>) {
+        self.notices.tell(level, text.into());
+    }
+
+    /// The timers the notices told since the last call need.
+    pub(crate) fn notice_timers(&mut self) -> Vec<Effect> {
+        self.notices
+            .take_timers()
+            .into_iter()
+            .map(|(id, after)| Effect::NoticeTimer { id, after })
+            .collect()
+    }
+
+    /// Whether the reply box of the task page shown takes the keys.
+    pub fn composing(&self) -> bool {
+        self.screen == Screen::Task && self.task.as_ref().is_some_and(|t| t.compose.is_some())
+    }
+
+    fn apply(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
             Msg::Inbox(n, r) if n == self.inbox_read => {
                 if let Some(i) = self.ok(r) {
-                    self.inbox.replace(rows::inbox_rows(&i));
+                    self.inbox_filter
+                        .load(rows::inbox_rows(&i), &mut self.inbox);
                 }
                 vec![]
             }
             Msg::Board(n, r) if n == self.board_read => {
                 if let Some(b) = self.ok(r) {
-                    self.board.rows.replace(rows::board_rows(&b));
+                    self.board
+                        .filter
+                        .load(rows::board_rows(&b), &mut self.board.rows);
                 }
                 vec![]
             }
             // Superseded by a newer read, which answers in its turn.
             Msg::Inbox(..) | Msg::Board(..) => vec![],
-            Msg::Projects(r) => {
-                if let Some(p) = self.ok(r) {
-                    self.board.projects = p;
+            Msg::Projects(n, r) => {
+                if n == self.project_list_read {
+                    self.projects_read(r);
+                }
+                vec![]
+            }
+            Msg::Marked(mark, r) => self.marked(mark, r),
+            Msg::ProjectSaved(r) => {
+                if let Err(e) = r {
+                    self.tell(Level::Error, format!("cannot remember the project: {e}"));
                 }
                 vec![]
             }
@@ -222,19 +428,43 @@ impl App {
             }
             Msg::ChatOpened(n, r) => self.chat_opened(n, r),
             Msg::Task(g, r) => self.task_read(g, r),
-            Msg::Stream(g, u) => {
-                self.stream_update(g, u);
-                vec![]
-            }
+            Msg::Stream(g, u) => self.stream_update(g, u),
             Msg::Sent(g, r) => {
                 self.sent(g, &r);
                 vec![]
             }
-            Msg::Refresh => self.refresh(),
-            Msg::Edited(g, r) => {
-                self.edited(g, r);
+            Msg::Notifications(n, r) => self.notifications_answered(n, r),
+            Msg::NotificationsMarked(task, r) => self.notifications_marked(task.as_deref(), r),
+            Msg::Runs(g, request, r) => self.runs_read(g, request, r),
+            Msg::RunEvents {
+                generation,
+                uid,
+                request,
+                result,
+            } => {
+                self.run_events_read(generation, &uid, request, result);
                 vec![]
             }
+            Msg::CommandTask(n, r) => self.command_task_read(n, r),
+            Msg::CommandSent(key, r) => self.command_sent(&key, r),
+            Msg::Outcome(key, r) => self.outcome_read(&key, r),
+            Msg::Refresh => self.refresh(),
+            Msg::Edited(g, r) => {
+                self.editor_answered(g, r);
+                vec![]
+            }
+            Msg::NoticeTimer(id) => {
+                self.notices.timer(id);
+                vec![]
+            }
+            Msg::Opened(r) => {
+                if let Err(e) = r {
+                    self.tell(Level::Error, format!("not opened: {e}"));
+                }
+                vec![]
+            }
+            Msg::SearchTimer(edit) => self.search_timer(edit),
+            Msg::Search(edit, r) => self.found(edit, r),
         }
     }
 
@@ -250,7 +480,7 @@ impl App {
 
     /// r's value, or None with its error told.
     fn ok<T>(&mut self, r: Result<T, ApiError>) -> Option<T> {
-        r.map_err(|e| self.status = e.to_string()).ok()
+        r.map_err(|e| self.tell(Level::Error, e.to_string())).ok()
     }
 
     /// Goes to screen, with the reads it needs.
@@ -264,6 +494,7 @@ impl App {
         if screen != Screen::Chats {
             self.chat_open = None;
         }
+        self.menu_read = None;
         self.screen = screen;
         fx.extend(self.reads(screen));
         fx
@@ -273,8 +504,9 @@ impl App {
     pub(crate) fn reads(&mut self, screen: Screen) -> Vec<Effect> {
         match screen {
             Screen::Inbox => vec![self.load_inbox()],
-            Screen::Board => vec![Effect::LoadProjects, self.load_board()],
+            Screen::Board => vec![self.load_projects(), self.load_board()],
             Screen::Chats => vec![Effect::LoadChatProjects],
+            Screen::Notifications => vec![self.load_notifications()],
             Screen::Task => self
                 .task
                 .as_ref()
@@ -285,14 +517,19 @@ impl App {
                     }]
                 })
                 .unwrap_or_default(),
+            Screen::Search => self.search_read(),
         }
     }
 
+    /// The reads of the refresh clock: the list shown, and the
+    /// notifications on every screen (the tab bar counts them).
     fn refresh(&mut self) -> Vec<Effect> {
-        match self.screen {
+        let mut fx = match self.screen {
             Screen::Inbox | Screen::Board => self.reads(self.screen),
-            Screen::Chats | Screen::Task => vec![],
-        }
+            Screen::Chats | Screen::Notifications | Screen::Task | Screen::Search => vec![],
+        };
+        fx.push(self.load_notifications());
+        fx
     }
 
     /// Opens task id's page; the screen it was opened from is where Esc
@@ -303,16 +540,18 @@ impl App {
         }
         self.stash_draft();
         self.generation += 1;
+        self.menu_read = None;
         self.task = Some(TaskView::new(id.clone(), self.generation));
         self.screen = Screen::Task;
-        self.status.clear();
-        vec![
+        let mut fx = vec![
             Effect::StopFollow,
             Effect::LoadTask {
                 id,
                 generation: self.generation,
             },
-        ]
+        ];
+        fx.extend(self.mark_open_task());
+        fx
     }
 
     /// The open page of generation g.
@@ -325,7 +564,7 @@ impl App {
             Ok(r) => r,
             Err(e) => {
                 if self.page(g).is_some() {
-                    self.status = e.to_string();
+                    self.tell(Level::Error, e.to_string());
                 }
                 return vec![];
             }
@@ -340,28 +579,43 @@ impl App {
             page.gone = true;
             page.task = None;
             page.compose = None;
-            self.status = format!("no task {}", page.id);
+            let text = format!("no task {}", page.id);
+            self.tell(Level::Error, text);
             return vec![];
         };
         let id = task.id.clone();
         page.loaded(task, truncated);
+        page.follow_started();
         let follow = Effect::Follow {
             id,
             cursor: page.cursor(),
             generation: g,
         };
         if kept && page.compose.is_none() {
-            self.status = DRAFT_KEPT.into();
+            self.tell(Level::Info, DRAFT_KEPT);
         }
         vec![follow]
     }
 
-    fn stream_update(&mut self, g: u64, u: Update) {
-        let Some(page) = self.page(g) else { return };
+    /// A stream update for page g; a run event entry reads the runs
+    /// again (their states and ends changed).
+    fn stream_update(&mut self, g: u64, u: Update) -> Vec<Effect> {
         match u {
-            Update::Event(e) => page.apply(e),
-            Update::Status(s) => page.stream = Some(s),
+            Update::Event(Event::Entry(e)) if e.kind == RUN_EVENT_ENTRY => {
+                return self.run_event_entry(g, e);
+            }
+            Update::Event(e) => {
+                if let Some(page) = self.page(g) {
+                    page.apply(e);
+                }
+            }
+            Update::Status(s) => {
+                if let Some(page) = self.page(g) {
+                    page.stream = Some(s);
+                }
+            }
         }
+        vec![]
     }
 
     /// The answer to a send on page g. A reload that found no task may
@@ -371,7 +625,8 @@ impl App {
         let new_key = self.new_key;
         let Some(page) = self.page(g) else { return };
         let Some(c) = page.compose.as_mut() else {
-            self.status = sent_status(r, false);
+            let (level, text) = sent_status(r, false);
+            self.tell(level, text);
             return;
         };
         c.sending = false;
@@ -381,14 +636,15 @@ impl App {
             // An open box holds its task's draft: none is kept beside it.
             Ok(_) => page.compose = None,
         }
-        self.status = sent_status(r, true);
+        let (level, text) = sent_status(r, true);
+        self.tell(level, text);
     }
 }
 
-/// The status line telling a send's answer; can_retry says whether a box
-/// is left for Enter to resend.
-fn sent_status(r: &Result<CommandReceipt, ApiError>, can_retry: bool) -> String {
-    match r {
+/// The notice telling a send's answer; can_retry says whether a box is
+/// left for Enter to resend.
+fn sent_status(r: &Result<CommandReceipt, ApiError>, can_retry: bool) -> (Level, String) {
+    let text = match r {
         Err(e) if e.is_transient() && can_retry => format!("not sent ({e}): Enter retries"),
         Err(e) if e.is_transient() => format!("not sent ({e})"),
         Err(e) => format!("refused: {e}"),
@@ -398,9 +654,10 @@ fn sent_status(r: &Result<CommandReceipt, ApiError>, can_retry: bool) -> String 
             } else {
                 "sent"
             };
-            format!("{} {verb}", receipt.command)
+            return (Level::Success, format!("{} {verb}", receipt.command));
         }
-    }
+    };
+    (Level::Error, text)
 }
 
 #[cfg(test)]

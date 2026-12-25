@@ -2,6 +2,8 @@
 //! the refresh clock, and carries out its effects.
 
 use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use crossterm::event::{
@@ -13,14 +15,18 @@ use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::api::{Client, ops};
+use crate::alert::Alerter;
+use crate::api::{Client, commands, ops};
 use crate::app::{App, Chat, Effect, Msg};
+use crate::browser;
 use crate::editor::{self, Suspend};
-use crate::stream;
+use crate::settings::Settings;
 use crate::ui;
+use crate::{state, stream};
 
-/// How often the inbox and the board are read again while shown: they
-/// have no stream (the web app's 30 s).
+/// How often the inbox and the board are read again while shown, and
+/// the notifications on every screen: they have no stream (the web
+/// app's 30 s).
 pub const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 /// The answers and stream events waiting for the app at most: a stream
 /// waits while the app catches up.
@@ -28,12 +34,19 @@ pub const MSG_QUEUE: usize = 1024;
 /// The stream events waiting for the forwarder at most.
 const UPDATE_QUEUE: usize = 256;
 
-/// Runs the client until the user quits.
-pub async fn run(client: Client) -> io::Result<()> {
+/// Runs the client until the user quits, as settings say; project_file
+/// remembers the board's project between runs (None: nothing is
+/// remembered).
+pub async fn run(
+    client: Client,
+    settings: &Settings,
+    project_file: Option<PathBuf>,
+) -> io::Result<()> {
+    let alerter = Alerter::new(settings.notifications.alert, Box::new(io::stdout()));
     let mut terminal = ratatui::init();
     restore_paste_on_panic();
     let result = match execute!(io::stdout(), EnableBracketedPaste) {
-        Ok(()) => event_loop(&mut terminal, client).await,
+        Ok(()) => event_loop(&mut terminal, client, alerter, project_file).await,
         Err(e) => Err(e),
     };
     let _ = execute!(io::stdout(), DisableBracketedPaste);
@@ -51,16 +64,25 @@ fn restore_paste_on_panic() {
     }));
 }
 
-async fn event_loop(terminal: &mut ratatui::DefaultTerminal, client: Client) -> io::Result<()> {
+async fn event_loop(
+    terminal: &mut ratatui::DefaultTerminal,
+    client: Client,
+    alerter: Alerter,
+    project_file: Option<PathBuf>,
+) -> io::Result<()> {
     let (tx, mut rx) = mpsc::channel(MSG_QUEUE);
     let host = client.server().host().to_string();
-    let mut exec = Executor::new(client, tx);
-    let (mut app, fx) = App::new(host, ops::new_key);
+    let remembered = remembered_project(project_file.as_deref());
+    let mut exec = Executor::new(client, tx, alerter, project_file);
+    let (mut app, mut fx) = App::new(host, ops::new_key);
+    fx.extend(app.restore_project(remembered));
     exec.run(fx);
+    let color = ui::color_enabled(std::env::var_os("NO_COLOR").as_deref());
     let mut keys = EventStream::new();
     let mut refresh = refresh_clock();
+    let mut cache = ui::Cache::default();
     while !app.quit {
-        terminal.draw(|f| ui::draw(f, &app))?;
+        terminal.draw(|f| ui::draw(f, &app, color, &mut cache))?;
         let mut fx = tokio::select! {
             ev = keys.next() => match ev {
                 Some(Ok(Event::Key(k))) if k.kind == KeyEventKind::Press => app.key(k),
@@ -123,20 +145,46 @@ fn refresh_clock() -> tokio::time::Interval {
     clock
 }
 
+/// The project remembered in file (None: every project).
+fn remembered_project(file: Option<&Path>) -> Result<Option<String>, String> {
+    let Some(f) = file else { return Ok(None) };
+    state::load_project(f).map_err(|e| format!("{}: {e}", f.display()))
+}
+
 /// Carries out effects, each in a task of its own that answers a Msg.
 pub struct Executor {
     client: Client,
     tx: mpsc::Sender<Msg>,
+    /// Where the board's project is remembered; None: it is not.
+    project_file: Option<PathBuf>,
     /// The stream followed, aborted when another is followed.
     follow: Option<JoinHandle<()>>,
+    alerter: Alerter,
+    /// The program a link is opened with (`browser::opener`).
+    opener: &'static str,
+    /// The number of the last save started.
+    saves: u64,
+    /// The number of the last save written: one finishing after a newer
+    /// one is not written.
+    saved: Arc<Mutex<u64>>,
 }
 
 impl Executor {
-    pub fn new(client: Client, tx: mpsc::Sender<Msg>) -> Self {
+    pub fn new(
+        client: Client,
+        tx: mpsc::Sender<Msg>,
+        alerter: Alerter,
+        project_file: Option<PathBuf>,
+    ) -> Self {
         Self {
             client,
             tx,
+            project_file,
             follow: None,
+            alerter,
+            opener: browser::opener(),
+            saves: 0,
+            saved: Arc::default(),
         }
     }
 
@@ -171,9 +219,13 @@ impl Executor {
             Effect::LoadBoard(p, n) => {
                 self.answer(async move { Msg::Board(n, ops::board(&c, p.as_deref()).await) });
             }
-            Effect::LoadProjects => {
-                self.answer(async move { Msg::Projects(ops::projects(&c).await) });
+            Effect::LoadProjects(n) => {
+                self.answer(async move { Msg::Projects(n, ops::project_list(&c).await) });
             }
+            Effect::MarkProject { project, mark, on } => self.answer(async move {
+                Msg::Marked(mark, ops::mark_project(&c, &project, mark, on).await)
+            }),
+            Effect::SaveProject(project) => self.save_project(project),
             Effect::LoadChatProjects => {
                 self.answer(async move { Msg::ChatProjects(ops::chat_projects(&c).await) });
             }
@@ -183,19 +235,121 @@ impl Executor {
             Effect::LoadTask { id, generation } => {
                 self.answer(async move { Msg::Task(generation, ops::task(&c, &id).await) });
             }
+            Effect::LoadRuns {
+                id,
+                generation,
+                request,
+            } => {
+                self.answer(async move {
+                    Msg::Runs(generation, request, ops::task_runs(&c, &id).await)
+                });
+            }
+            Effect::LoadRunEvents {
+                generation,
+                uid,
+                after,
+                request,
+            } => self.answer(async move {
+                let result = ops::run_events(&c, &uid, after).await;
+                Msg::RunEvents {
+                    generation,
+                    uid,
+                    request,
+                    result,
+                }
+            }),
             Effect::Send {
                 generation,
                 id,
                 key,
                 mode,
                 text,
-            } => self.answer(async move {
-                Msg::Sent(
-                    generation,
-                    ops::send_message(&c, &id, &key, &mode, &text).await,
-                )
+            } => self.send_message(c, generation, id, key, mode, text),
+            Effect::LoadNotifications(n) => self.load_notifications(c, n),
+            Effect::MarkRead { up_to, task } => self.mark_read(c, up_to, task),
+            Effect::Alert(text) => self.alerter.alert(&text),
+            Effect::OpenUrl(url) => self.open_url(url),
+            Effect::LoadCommandTask { id, request } => self.answer(async move {
+                Msg::CommandTask(request, commands::command_task(&c, &id).await)
             }),
+            Effect::Command { id, key, command } => self.answer(async move {
+                let r = commands::send(&c, &id, &key, &command).await;
+                Msg::CommandSent(key, r)
+            }),
+            Effect::PollOutcome { id, key, after } => self.answer(async move {
+                tokio::time::sleep(after).await;
+                let r = commands::outcome(&c, &id, &key).await;
+                Msg::Outcome(key, r)
+            }),
+            Effect::NoticeTimer { id, after } => self.answer(async move {
+                tokio::time::sleep(after).await;
+                Msg::NoticeTimer(id)
+            }),
+            Effect::SearchTimer { edit, after } => self.answer(async move {
+                tokio::time::sleep(after).await;
+                Msg::SearchTimer(edit)
+            }),
+            Effect::Search { query, edit } => {
+                self.answer(async move { Msg::Search(edit, ops::search_tasks(&c, &query).await) });
+            }
         }
+    }
+
+    /// Sends text in mode on task id under key, answering page
+    /// generation's `Msg::Sent`.
+    fn send_message(
+        &self,
+        c: Client,
+        generation: u64,
+        id: String,
+        key: String,
+        mode: String,
+        text: String,
+    ) {
+        self.answer(async move {
+            Msg::Sent(
+                generation,
+                ops::send_message(&c, &id, &key, &mode, &text).await,
+            )
+        });
+    }
+
+    /// Opens url with the opener, answering what it did.
+    fn open_url(&self, url: String) {
+        let opener = self.opener;
+        self.answer(async move { Msg::Opened(browser::open(opener, &url).await) });
+    }
+
+    /// Reads the notifications, answering with read n's number.
+    fn load_notifications(&self, c: Client, n: u64) {
+        self.answer(async move { Msg::Notifications(n, ops::notifications(&c).await) });
+    }
+
+    /// Marks read the notifications up to that id, only task's when given.
+    fn mark_read(&self, c: Client, up_to: String, task: Option<String>) {
+        self.answer(async move {
+            let r = ops::mark_notifications_read(&c, &up_to, task.as_deref()).await;
+            Msg::NotificationsMarked(task, r)
+        });
+    }
+
+    /// Writes project to the project file off the event loop, answering
+    /// whether it was written.
+    fn save_project(&mut self, project: Option<String>) {
+        let Some(f) = self.project_file.clone() else {
+            return;
+        };
+        self.saves += 1;
+        let (n, saved) = (self.saves, Arc::clone(&self.saved));
+        self.answer(async move {
+            let r = tokio::task::spawn_blocking(move || {
+                save_newest(&saved, n, &f, project.as_deref())
+                    .map_err(|e| format!("{}: {e}", f.display()))
+            })
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+            Msg::ProjectSaved(r)
+        });
     }
 
     /// Ends the stream followed, if any.
@@ -211,6 +365,18 @@ impl Executor {
             let _ = tx.send(f.await).await;
         });
     }
+}
+
+/// Writes save n of project to f unless a newer save was attempted:
+/// saves finishing out of order leave the newest project, and a newer
+/// save that failed is not undone by an older one.
+fn save_newest(saved: &Mutex<u64>, n: u64, f: &Path, project: Option<&str>) -> io::Result<()> {
+    let mut last = saved.lock().unwrap_or_else(PoisonError::into_inner);
+    if n < *last {
+        return Ok(());
+    }
+    *last = n;
+    state::save_project(f, project)
 }
 
 /// The chat's task id.

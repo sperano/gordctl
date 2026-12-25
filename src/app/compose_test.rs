@@ -1,10 +1,11 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use super::super::notice::Level;
 use super::super::{DRAFT_KEPT, Effect, Msg, Screen};
 use super::*;
 use crate::api::ApiError;
 use crate::api::model::CommandReceipt;
-use crate::fixtures::{entry, on_task, task};
+use crate::fixtures::{entry, on_task, task, work};
 
 fn press(a: &mut App, code: KeyCode) -> Vec<Effect> {
     a.key(KeyEvent::new(code, KeyModifiers::NONE))
@@ -28,6 +29,11 @@ fn text(a: &App) -> &str {
         .text()
 }
 
+/// The status line's notice: its level and text.
+fn notice(a: &App) -> Option<(Level, &str)> {
+    a.notice().map(|n| (n.level, n.text.as_str()))
+}
+
 /// Opens task id's page and answers its read, with an ASK mode.
 fn open(a: &mut App, id: &str) {
     a.open_task(id.into());
@@ -38,7 +44,7 @@ fn open(a: &mut App, id: &str) {
 
 /// The key of the send Enter starts.
 fn sent_key(a: &mut App) -> String {
-    match &press(a, KeyCode::Enter)[..] {
+    match &work(press(a, KeyCode::Enter))[..] {
         [Effect::Send { key, .. }] => key.clone(),
         other => panic!("{other:?}"),
     }
@@ -55,7 +61,7 @@ fn a_typo_fixed_in_the_middle_is_sent_as_fixed() {
     typed(&mut a, "wh?");
     press(&mut a, KeyCode::Left);
     typed(&mut a, "y");
-    match &press(&mut a, KeyCode::Enter)[..] {
+    match &work(press(&mut a, KeyCode::Enter))[..] {
         [Effect::Send { text, .. }] => assert_eq!(text, "why?"),
         other => panic!("{other:?}"),
     }
@@ -70,7 +76,7 @@ fn shift_enter_types_a_newline_and_ctrl_enter_sends() {
     assert!(fx.is_empty());
     typed(&mut a, "b");
     assert_eq!(text(&a), "a\nb");
-    let fx = a.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
+    let fx = work(a.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL)));
     assert!(matches!(&fx[..], [Effect::Send { text, .. }] if text == "a\nb"));
 }
 
@@ -82,7 +88,7 @@ fn a_pasted_newline_is_text_and_never_sends() {
     press(&mut a, KeyCode::Left);
     a.paste("one\r\ntwo\n");
     assert_eq!(text(&a), "[one\ntwo\n]");
-    assert_eq!(a.status, "", "nothing was sent");
+    assert_eq!(notice(&a), None, "nothing was sent");
     assert!(!a.task.as_ref().unwrap().compose.as_ref().unwrap().sending);
 }
 
@@ -111,10 +117,9 @@ fn ctrl_g_hands_the_text_to_the_editor_and_takes_its_answer() {
             text: "draft".into()
         }]
     );
-    a.status = "old".into();
     a.update(Msg::Edited(1, Ok("edited\r\ntext".into())));
     assert_eq!(text(&a), "edited\ntext");
-    assert_eq!(a.status, "");
+    assert_eq!(notice(&a), None);
     typed(&mut a, "!");
     assert_eq!(text(&a), "edited\ntext!", "the cursor is at the end");
 }
@@ -126,7 +131,10 @@ fn an_editor_that_failed_leaves_the_text_and_says_why() {
     typed(&mut a, "draft");
     a.update(Msg::Edited(1, Err("vi: exit status: 1".into())));
     assert_eq!(text(&a), "draft");
-    assert_eq!(a.status, "editor failed, text kept: vi: exit status: 1");
+    assert_eq!(
+        notice(&a),
+        Some((Level::Error, "editor failed, text kept: vi: exit status: 1"))
+    );
 }
 
 #[test]
@@ -139,7 +147,7 @@ fn an_editor_answer_for_another_page_or_a_closed_box_is_dropped() {
     press(&mut a, KeyCode::Esc);
     a.update(Msg::Edited(1, Ok("stale".into())));
     assert_eq!(a.task.as_ref().unwrap().compose, None);
-    assert_eq!(a.status, "");
+    assert_eq!(notice(&a), None);
 }
 
 #[test]
@@ -160,6 +168,7 @@ fn esc_keeps_the_text_and_a_brings_it_back_with_its_mode() {
     typed(&mut a, "later");
     press(&mut a, KeyCode::Esc);
     assert_eq!(a.task.as_ref().unwrap().compose, None);
+    assert_eq!(a.modal, None, "nothing is lost, so nothing is asked");
     press(&mut a, KeyCode::Char('a'));
     assert_eq!(text(&a), "later");
     assert_eq!(a.task.as_ref().unwrap().compose_mode(), Some("DO"));
@@ -171,7 +180,7 @@ fn a_draft_is_kept_per_task_across_pages() {
     press(&mut a, KeyCode::Char('a'));
     typed(&mut a, "for 151");
     open(&mut a, "152");
-    assert_eq!(a.status, "", "152 has no draft");
+    assert_eq!(notice(&a), None, "152 has no draft");
     press(&mut a, KeyCode::Char('a'));
     assert_eq!(text(&a), "", "152's box is its own");
     typed(&mut a, "for 152");
@@ -179,7 +188,7 @@ fn a_draft_is_kept_per_task_across_pages() {
     press(&mut a, KeyCode::Esc);
     assert_eq!(a.screen, Screen::Inbox, "left the page");
     open(&mut a, "151");
-    assert_eq!(a.status, DRAFT_KEPT);
+    assert_eq!(notice(&a), Some((Level::Info, DRAFT_KEPT)));
     press(&mut a, KeyCode::Char('a'));
     assert_eq!(text(&a), "for 151");
     open(&mut a, "152");
@@ -199,7 +208,7 @@ fn a_box_emptied_drops_its_draft() {
     press(&mut a, KeyCode::Esc);
     assert!(a.drafts.is_empty());
     open(&mut a, "151");
-    assert_eq!(a.status, "");
+    assert_eq!(notice(&a), None);
 }
 
 #[test]
