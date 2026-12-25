@@ -5,6 +5,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use super::newtask::Entry;
 use super::picker::{Pick, Picker};
 use super::{App, Modal, Screen};
 
@@ -62,6 +63,14 @@ pub enum Action {
     Find,
     NextMatch,
     PrevMatch,
+    NewTask,
+    QuickAdd,
+    Save,
+    SaveSend,
+    NextField,
+    PrevField,
+    NextChoice,
+    PrevChoice,
 }
 
 /// A key: its code and the Ctrl and Alt it is pressed with (Shift is
@@ -74,6 +83,10 @@ pub struct Key {
 
 /// The Ctrl key opening the reply box's text in `$VISUAL` or `$EDITOR`.
 pub const EDITOR_KEY: char = 'g';
+
+/// The Ctrl key saving a new task and sending its first message: a
+/// start, or the description asked of the ask lane.
+pub const SEND_KEY: char = 's';
 
 /// The modifiers a key is told apart by.
 const CHORD: KeyModifiers = KeyModifiers::CONTROL.union(KeyModifiers::ALT);
@@ -110,7 +123,10 @@ impl Key {
             KeyCode::Enter => "Enter".into(),
             KeyCode::Esc => "Esc".into(),
             KeyCode::Tab => "Tab".into(),
+            KeyCode::BackTab => "Shift+Tab".into(),
             KeyCode::Backspace => "Backspace".into(),
+            KeyCode::Left => "←".into(),
+            KeyCode::Right => "→".into(),
             KeyCode::Up => "↑".into(),
             KeyCode::Down => "↓".into(),
             KeyCode::PageUp => "PgUp".into(),
@@ -199,7 +215,7 @@ pub static SCREENS: Section = Section {
         bind(&[ch('1'), ch('i')], Action::Inbox, "inbox"),
         bind(&[ch('2'), ch('b')], Action::Board, "board"),
         bind(&[ch('3'), ch('c')], Action::Chats, "chats"),
-        bind(&[ch('4'), ch('n')], Action::Notifications, "notifications"),
+        bind(&[ch('4')], Action::Notifications, "notifications"),
         bind(&[ch('r')], Action::Reload, "reload"),
         hint(&[ch('/')], Action::Search, "search"),
         hint(&[ch('?')], Action::Help, "help"),
@@ -221,6 +237,8 @@ pub static LIST: Section = Section {
         hint(&[ch('x')], Action::Commands, "commands"),
         hint(&[ch('f')], Action::Filter, "filter"),
         bind(&[ch('F')], Action::ClearFilter, "clear the filter"),
+        bind(&[ch('n')], Action::NewTask, "new task"),
+        bind(&[ch('N')], Action::QuickAdd, "quick add"),
     ],
 };
 
@@ -398,6 +416,52 @@ pub static COMPOSE: Section = Section {
     ],
 };
 
+/// The new task form's keys; any other key edits the focused text.
+pub static FORM: Section = Section {
+    title: "New task",
+    bindings: &[
+        hint(&[plain(KeyCode::Enter)], Action::Save, "save"),
+        hint(&[ctrl(SEND_KEY)], Action::SaveSend, "save and start"),
+        hint(&[plain(KeyCode::Tab)], Action::NextField, "next field"),
+        bind(
+            &[Key {
+                code: KeyCode::BackTab,
+                mods: KeyModifiers::NONE,
+            }],
+            Action::PrevField,
+            "previous field",
+        ),
+        bind(
+            &[plain(KeyCode::Right), ch(' ')],
+            Action::NextChoice,
+            "change",
+        ),
+        bind(&[plain(KeyCode::Left)], Action::PrevChoice, "change back"),
+        bind(
+            &[
+                Key {
+                    code: KeyCode::Enter,
+                    mods: KeyModifiers::ALT,
+                },
+                ctrl('j'),
+            ],
+            Action::NewLine,
+            "new line (description)",
+        ),
+        hint(&[plain(KeyCode::Esc)], Action::Close, "close"),
+    ],
+};
+
+/// The quick-add line's keys; any other key edits the line.
+pub static QUICK_ADD: Section = Section {
+    title: "Quick add (+project @agent *mode *flag !effort #12 cores: mem:)",
+    bindings: &[
+        hint(&[plain(KeyCode::Enter)], Action::Save, "save"),
+        hint(&[ctrl(SEND_KEY)], Action::SaveSend, "save and start"),
+        hint(&[plain(KeyCode::Esc)], Action::Close, "close"),
+    ],
+};
+
 /// The confirm dialog's keys.
 pub static CONFIRM: Section = Section {
     title: "Confirm",
@@ -455,6 +519,11 @@ pub static HELP: Section = Section {
 /// The sections of the screen shown, a box or a dialog over it aside:
 /// what the help overlay lists.
 pub fn screen_sections(app: &App) -> Vec<&'static Section> {
+    match app.new_task.as_ref().map(|nt| &nt.entry) {
+        Some(Entry::Form(_)) => return vec![&ALWAYS, &FORM],
+        Some(Entry::Quick(_)) => return vec![&ALWAYS, &QUICK_ADD],
+        None => {}
+    }
     if app.composing() {
         return vec![&ALWAYS, &COMPOSE];
     }

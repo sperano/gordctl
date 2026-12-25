@@ -25,6 +25,11 @@ pub enum Modal {
 pub enum Confirmed {
     /// Sends the command on the task.
     Command(Target, Command),
+    /// Drops the new task form or quick-add line, and what it holds.
+    Discard,
+    /// Saves the new task in its project although an earlier attempt may
+    /// be stored in another; send as the save asked.
+    CreateElsewhere { send: bool },
 }
 
 /// A question before an action: it names the action and the task.
@@ -111,6 +116,11 @@ impl App {
     fn confirmed(&mut self, then: Confirmed) -> Vec<Effect> {
         match then {
             Confirmed::Command(task, command) => self.send_command(task, command),
+            Confirmed::Discard => {
+                self.new_task = None;
+                vec![]
+            }
+            Confirmed::CreateElsewhere { send } => self.save_new_task(send, true),
         }
     }
 

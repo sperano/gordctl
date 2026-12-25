@@ -6,6 +6,7 @@ mod cache;
 mod details;
 mod help;
 mod lists;
+mod newtask;
 mod overlay;
 mod run;
 mod search;
@@ -82,6 +83,9 @@ fn draw_app(frame: &mut Frame, app: &App, cache: &mut Cache) {
         Screen::Search => search::draw(frame, main, &app.search),
     }
     frame.render_widget(status(app, bottom), bottom);
+    if let Some(nt) = &app.new_task {
+        newtask::draw(frame, main, nt);
+    }
     match &app.modal {
         Some(Modal::Confirm(c)) => overlay::confirm(frame, main, c),
         Some(Modal::Picker(p)) => overlay::picker(frame, main, p),

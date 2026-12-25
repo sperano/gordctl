@@ -187,7 +187,7 @@ fn a_mark_answered_reads_the_list_again() {
 fn the_list_moves_opens_the_task_and_marks_all_read() {
     let mut a = app();
     a.update(Msg::Refresh);
-    work(a.key(press('n')));
+    work(a.key(press('4')));
     assert_eq!(a.screen, Screen::Notifications);
     answer(
         &mut a,

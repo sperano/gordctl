@@ -33,6 +33,9 @@ impl App {
         if self.modal.is_some() {
             return self.modal_key(action, k);
         }
+        if self.new_task.is_some() {
+            return self.new_task_key(action, k);
+        }
         if self.composing() {
             return self.compose_key(action, k);
         }
@@ -109,6 +112,8 @@ impl App {
             Action::Commands => return self.open_commands(),
             Action::Filter => self.edit_filter(),
             Action::ClearFilter => self.set_filter(String::new()),
+            Action::NewTask => return self.open_form(),
+            Action::QuickAdd => self.open_quick_add(),
             _ => {}
         }
         vec![]

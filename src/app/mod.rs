@@ -12,6 +12,7 @@ pub mod input;
 pub mod keymap;
 pub mod keys;
 pub mod links;
+pub mod newtask;
 pub mod notice;
 pub mod notifications;
 pub mod outbox;
@@ -32,6 +33,7 @@ use crate::api::model::{
     Board, CommandOutcome, CommandReceipt, CommandTask, Inbox, Notifications, ProjectEntry,
     ProjectMark, RunEventPage, Task, TaskRuns, TaskSummary,
 };
+use crate::api::newtask::{CreateReceipt, NewTaskProject, QuickAdd};
 use crate::config::WebUrl;
 use crate::stream::{Event, Update};
 pub use board::BoardView;
@@ -134,6 +136,18 @@ pub enum Msg {
     /// The tasks found for the search's edit of that number, and whether
     /// Gordon found more.
     Search(u64, Result<(Vec<TaskSummary>, bool), ApiError>),
+    /// The answer to the new task form's read of that number.
+    NewTaskOptions(u64, Result<Vec<NewTaskProject>, ApiError>),
+    /// The typing of the quick-add line's edit of that number paused.
+    QuickAddTimer(u64),
+    /// Gordon's reading of the quick-add line of that edit.
+    QuickAdd(u64, Result<QuickAdd, ApiError>),
+    /// The answer to the task saved under that key.
+    CreateSent(String, Result<CreateReceipt, ApiError>),
+    /// What became of the task saved under that key.
+    CreateOutcome(String, Result<CommandOutcome, ApiError>),
+    /// The id of the task created under that key, found by its title.
+    CreatedFound(String, Result<Option<String>, ApiError>),
 }
 
 /// Work for the runtime.
@@ -246,6 +260,8 @@ pub enum Effect {
         query: String,
         edit: u64,
     },
+    /// An effect of task creation.
+    NewTask(newtask::NewTaskEffect),
 }
 
 /// The client's state.
@@ -294,6 +310,10 @@ pub struct App {
     menu_read: Option<u64>,
     /// The commands sent and not decided yet.
     pub outbox: Vec<Sent>,
+    /// The new task form or quick-add line, over the screen.
+    pub new_task: Option<newtask::NewTask>,
+    /// The form's read of the options it waits for.
+    new_task_read: Option<u64>,
     new_key: fn() -> String,
 }
 
@@ -328,6 +348,8 @@ impl App {
             drafts: HashMap::new(),
             menu_read: None,
             outbox: Vec::new(),
+            new_task: None,
+            new_task_read: None,
             new_key,
         };
         let fx = vec![app.load_inbox(), app.load_notifications()];
@@ -482,6 +504,15 @@ impl App {
             }
             Msg::SearchTimer(edit) => self.search_timer(edit),
             Msg::Search(edit, r) => self.found(edit, r),
+            Msg::NewTaskOptions(n, r) => self.new_task_options(n, r),
+            Msg::QuickAddTimer(edit) => self.quick_add_timer(edit),
+            Msg::QuickAdd(edit, r) => {
+                self.quick_add_read(edit, r);
+                vec![]
+            }
+            Msg::CreateSent(key, r) => self.create_sent(&key, r),
+            Msg::CreateOutcome(key, r) => self.create_outcome_read(&key, r),
+            Msg::CreatedFound(key, r) => self.created_found(&key, r),
         }
     }
 
