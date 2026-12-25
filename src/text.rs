@@ -1,5 +1,10 @@
 //! Text helpers of the views: printable text, times, wrapping.
 
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+/// The columns of the ellipsis that marks a cut.
+const ELLIPSIS_COLUMNS: usize = 1;
+
 /// text without control characters but newline and tab: an escape
 /// sequence in an agent's reply (a title, a clipboard write, a cursor
 /// move) does not reach the terminal, only its printable rest.
@@ -48,6 +53,29 @@ pub fn clip_to(text: &str, max: usize) -> String {
     } else {
         format!("{}…", &text[..at])
     }
+}
+
+/// text cut to max display columns (a wide glyph takes two), an ellipsis
+/// marking the cut (within max).
+pub fn clip_cols(text: &str, max: usize) -> String {
+    if text.width() <= max {
+        return text.to_string();
+    }
+    let Some(room) = max.checked_sub(ELLIPSIS_COLUMNS) else {
+        return String::new();
+    };
+    let mut used = 0;
+    let mut out = String::new();
+    for c in text.chars() {
+        let w = c.width().unwrap_or(0);
+        if used + w > room {
+            break;
+        }
+        used += w;
+        out.push(c);
+    }
+    out.push('…');
+    out
 }
 
 #[cfg(test)]

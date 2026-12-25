@@ -224,3 +224,25 @@ fn print_completions_reports_a_failed_flush_and_fails() {
         )
     );
 }
+
+#[test]
+fn the_web_url_is_read_for_the_interactive_client_only() {
+    let cli = parse(&["--web-url", "https://web.example"]).unwrap();
+    assert_eq!(cli.web_url.as_deref(), Some("https://web.example"));
+    assert_eq!(
+        web_url(None, Some("https://web.example")),
+        Ok(Some(WebUrl::parse("https://web.example").unwrap()))
+    );
+    assert_eq!(web_url(None, None), Ok(None));
+    assert_eq!(web_url(None, Some("  ")), Ok(None), "empty is unset");
+    assert_eq!(
+        web_url(None, Some("web.example")),
+        Err(ConfigError::BadWebUrl("web.example".into()))
+    );
+    let ask = parse(&["ask", "--global", "q"]).unwrap();
+    assert_eq!(
+        web_url(ask.command.as_ref(), Some("web.example")),
+        Ok(None),
+        "ask opens no page: a bad one is not refused there"
+    );
+}

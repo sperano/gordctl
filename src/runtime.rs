@@ -19,10 +19,11 @@ use crate::alert::Alerter;
 use crate::api::{Client, commands, ops};
 use crate::app::{App, Chat, Effect, Msg};
 use crate::browser;
+use crate::config::WebUrl;
 use crate::editor::{self, Suspend};
 use crate::settings::Settings;
 use crate::ui;
-use crate::{state, stream};
+use crate::{desktop, state, stream};
 
 /// How often the inbox and the board are read again while shown, and
 /// the notifications on every screen: they have no stream (the web
@@ -34,11 +35,13 @@ pub const MSG_QUEUE: usize = 1024;
 /// The stream events waiting for the forwarder at most.
 const UPDATE_QUEUE: usize = 256;
 
-/// Runs the client until the user quits, as settings say; project_file
+/// Runs the client until the user quits, as settings say; web is the
+/// web app's URL for the task pages opened and copied, project_file
 /// remembers the board's project between runs (None: nothing is
 /// remembered).
 pub async fn run(
     client: Client,
+    web: Option<WebUrl>,
     settings: &Settings,
     project_file: Option<PathBuf>,
 ) -> io::Result<()> {
@@ -46,7 +49,7 @@ pub async fn run(
     let mut terminal = ratatui::init();
     restore_paste_on_panic();
     let result = match execute!(io::stdout(), EnableBracketedPaste) {
-        Ok(()) => event_loop(&mut terminal, client, alerter, project_file).await,
+        Ok(()) => event_loop(&mut terminal, client, web, alerter, project_file).await,
         Err(e) => Err(e),
     };
     let _ = execute!(io::stdout(), DisableBracketedPaste);
@@ -67,6 +70,7 @@ fn restore_paste_on_panic() {
 async fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
     client: Client,
+    web: Option<WebUrl>,
     alerter: Alerter,
     project_file: Option<PathBuf>,
 ) -> io::Result<()> {
@@ -75,6 +79,7 @@ async fn event_loop(
     let remembered = remembered_project(project_file.as_deref());
     let mut exec = Executor::new(client, tx, alerter, project_file);
     let (mut app, mut fx) = App::new(host, ops::new_key);
+    app.web = web;
     fx.extend(app.restore_project(remembered));
     exec.run(fx);
     let color = ui::color_enabled(std::env::var_os("NO_COLOR").as_deref());
@@ -205,16 +210,7 @@ impl Executor {
                 id,
                 cursor,
                 generation,
-            } => {
-                self.stop_follow();
-                self.follow = Some(tokio::spawn(follow(
-                    c,
-                    id,
-                    cursor,
-                    generation,
-                    self.tx.clone(),
-                )));
-            }
+            } => self.start_follow(c, id, cursor, generation),
             Effect::LoadInbox(n) => self.answer(async move { Msg::Inbox(n, ops::inbox(&c).await) }),
             Effect::LoadBoard(p, n) => {
                 self.answer(async move { Msg::Board(n, ops::board(&c, p.as_deref()).await) });
@@ -232,9 +228,7 @@ impl Executor {
             Effect::OpenChat(chat, n) => {
                 self.answer(async move { Msg::ChatOpened(n, open_chat(&c, &chat).await) });
             }
-            Effect::LoadTask { id, generation } => {
-                self.answer(async move { Msg::Task(generation, ops::task(&c, &id).await) });
-            }
+            Effect::LoadTask { id, generation } => self.load_task(c, id, generation),
             Effect::LoadRuns {
                 id,
                 generation,
@@ -285,6 +279,7 @@ impl Executor {
                 tokio::time::sleep(after).await;
                 Msg::NoticeTimer(id)
             }),
+            Effect::Copy(text) => self.copy(&text),
             Effect::SearchTimer { edit, after } => self.answer(async move {
                 tokio::time::sleep(after).await;
                 Msg::SearchTimer(edit)
@@ -314,10 +309,47 @@ impl Executor {
         });
     }
 
-    /// Opens url with the opener, answering what it did.
+    /// Follows task id's stream after cursor, the one followed before
+    /// stopped.
+    fn start_follow(&mut self, c: Client, id: String, cursor: Option<String>, generation: u64) {
+        self.stop_follow();
+        self.follow = Some(tokio::spawn(follow(
+            c,
+            id,
+            cursor,
+            generation,
+            self.tx.clone(),
+        )));
+    }
+
+    /// Reads task id for the page of generation, its answer boxed.
+    fn load_task(&mut self, c: Client, id: String, generation: u64) {
+        self.answer(async move {
+            let r = ops::task(&c, &id).await;
+            Msg::Task(
+                generation,
+                r.map(|t| t.map(|(t, more)| (Box::new(t), more))),
+            )
+        });
+    }
+
+    /// Opens url in the browser off the event loop, answering how the
+    /// opener did.
     fn open_url(&self, url: String) {
         let opener = self.opener;
-        self.answer(async move { Msg::Opened(browser::open(opener, &url).await) });
+        self.answer(async move {
+            let r = browser::open(opener, &url).await;
+            Msg::Opened(url, r)
+        });
+    }
+
+    /// Puts text on the terminal's clipboard, answering only a failure.
+    /// The terminal is ours: nothing else writes to it meanwhile.
+    fn copy(&mut self, text: &str) {
+        if let Err(e) = desktop::copy(&mut io::stdout(), text) {
+            let e = e.to_string();
+            self.answer(async move { Msg::CopyFailed(e) });
+        }
     }
 
     /// Reads the notifications, answering with read n's number.

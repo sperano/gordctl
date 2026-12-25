@@ -31,7 +31,7 @@ fn with_runs() -> (App, Vec<Effect>) {
         stream("a", "task-151", "run_finished"),
         stream("b", "task-151", "run_finished"),
     ];
-    let fx = a.update(Msg::Task(1, Ok(Some((t, false)))));
+    let fx = a.update(Msg::Task(1, Ok(Some((Box::new(t), false)))));
     (a, work(fx))
 }
 

@@ -42,6 +42,10 @@ pub enum ConfigError {
     #[error("cannot read the token file {path}: {reason}")]
     TokenFile { path: String, reason: String },
     #[error(
+        "--web-url or GORDON_WEB_URL: {0:?} is not an http(s) URL without a user, a password, a query or a fragment"
+    )]
+    BadWebUrl(String),
+    #[error(
         "the API token is not a Gordon token: it starts with gordon_pat_ followed by 43 base64url characters"
     )]
     BadToken,
@@ -116,6 +120,43 @@ impl Server {
 impl fmt::Display for Server {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.0.as_str())
+    }
+}
+
+/// The web app's base URL (not the token listener's): the task pages
+/// the browser opens and the links copied are under it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebUrl(Url);
+
+impl WebUrl {
+    /// Parses raw: an http(s) URL with a host and no user, password,
+    /// query or fragment. No token is sent there, so plain http is taken.
+    pub fn parse(raw: &str) -> Result<Self, ConfigError> {
+        let bad = || ConfigError::BadWebUrl(raw.to_string());
+        let mut url = Url::parse(raw.trim()).map_err(|_| bad())?;
+        let plain = url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none();
+        if !matches!(url.scheme(), "https" | "http")
+            || url.host_str().is_none_or(str::is_empty)
+            || !plain
+        {
+            return Err(bad());
+        }
+        url.path_segments_mut()
+            .expect("an http(s) URL has path segments")
+            .pop_if_empty();
+        Ok(Self(url))
+    }
+
+    /// The web page of the task of that Gordon id.
+    pub fn task_page(&self, id: &str) -> String {
+        let mut url = self.0.clone();
+        url.path_segments_mut()
+            .expect("an http(s) URL has path segments")
+            .extend(["tasks", id]);
+        url.into()
     }
 }
 

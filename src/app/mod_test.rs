@@ -126,7 +126,11 @@ fn opening_a_task_reads_it_then_follows_its_stream_after_the_last_entry() {
     let fx = a.update(Msg::Task(
         1,
         Ok(Some((
-            task("151", &["ASK"], vec![entry("7", "comment", "hi", None)]),
+            Box::new(task(
+                "151",
+                &["ASK"],
+                vec![entry("7", "comment", "hi", None)],
+            )),
             false,
         ))),
     ));
@@ -146,7 +150,7 @@ fn answers_for_an_older_page_are_dropped() {
     a.open_task("152".into());
     let fx = a.update(Msg::Task(
         1,
-        Ok(Some((task("151", &["ASK"], vec![]), false))),
+        Ok(Some((Box::new(task("151", &["ASK"], vec![])), false))),
     ));
     assert!(fx.is_empty());
     a.update(Msg::Stream(1, Update::Status(Status::Open)));
@@ -225,7 +229,7 @@ fn a_task_gone_on_reload_drops_its_page_until_found_again() {
     assert_eq!(told(&a), Some((Level::Error, "no task 151".into())));
     a.update(Msg::Task(
         1,
-        Ok(Some((task("151", &["ASK"], vec![]), false))),
+        Ok(Some((Box::new(task("151", &["ASK"], vec![])), false))),
     ));
     let t = a.task.as_ref().unwrap();
     assert_eq!((t.gone, t.gordon_id()), (false, Some("151")));

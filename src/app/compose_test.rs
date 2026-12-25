@@ -39,7 +39,7 @@ fn open(a: &mut App, id: &str) {
     a.open_task(id.into());
     let g = a.task.as_ref().unwrap().generation;
     let t = task(id, &["ASK", "DO"], vec![entry("7", "comment", "hi", None)]);
-    a.update(Msg::Task(g, Ok(Some((t, false)))));
+    a.update(Msg::Task(g, Ok(Some((Box::new(t), false)))));
 }
 
 /// The key of the send Enter starts.
@@ -264,7 +264,7 @@ fn a_draft_in_a_mode_the_task_no_longer_takes_opens_in_the_default() {
         &["DO", "ASK"],
         vec![entry("7", "comment", "hi", None)],
     );
-    a.update(Msg::Task(g, Ok(Some((t, false)))));
+    a.update(Msg::Task(g, Ok(Some((Box::new(t), false)))));
     press(&mut a, KeyCode::Char('a'));
     assert_eq!(text(&a), "x");
     assert_eq!(a.task.as_ref().unwrap().compose_mode(), Some("ASK"));

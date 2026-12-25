@@ -40,6 +40,10 @@ pub enum Action {
     Keep,
     Back,
     Pane,
+    Details,
+    OpenPr,
+    OpenWeb,
+    CopyLink,
     Reply,
     Links,
     Send,
@@ -314,14 +318,27 @@ pub static TASK: Section = Section {
         ),
         bind(&[plain(KeyCode::PageUp)], Action::PageUp, "page up"),
         bind(&[plain(KeyCode::PageDown)], Action::PageDown, "page down"),
-        bind(&[ch('G'), plain(KeyCode::End)], Action::Last, "tail"),
+        bind(&[ch('G'), plain(KeyCode::End)], Action::Last, "end"),
         hint(&[plain(KeyCode::Tab)], Action::Pane, "pane"),
+        bind(&[ch('d')], Action::Details, "details"),
         hint(&[ch('R')], Action::Runs, "runs"),
         hint(
             &[plain(KeyCode::Esc), plain(KeyCode::Backspace)],
             Action::Back,
             "back",
         ),
+    ],
+};
+
+/// The task page's keys of its details: the selected task or pull
+/// request, the browser and the clipboard.
+pub static TASK_LINKS: Section = Section {
+    title: "Task links",
+    bindings: &[
+        bind(&[plain(KeyCode::Enter)], Action::Open, "open selected"),
+        bind(&[ch('p')], Action::OpenPr, "open the PR"),
+        bind(&[ch('w')], Action::OpenWeb, "open web page"),
+        bind(&[ch('y')], Action::CopyLink, "copy link"),
     ],
 };
 
@@ -460,8 +477,8 @@ pub fn screen_sections(app: &App) -> Vec<&'static Section> {
         Screen::Board => &[&LIST, &BOARD],
         Screen::Chats => &[&CHATS],
         Screen::Notifications => &[&NOTIFICATIONS],
-        Screen::Task if run_focus => &[&RUN, &TASK],
-        Screen::Task => &[&TASK],
+        Screen::Task if run_focus => &[&RUN, &TASK, &TASK_LINKS],
+        Screen::Task => &[&TASK, &TASK_LINKS],
         Screen::Search => &[],
     };
     let mut out = vec![&ALWAYS];

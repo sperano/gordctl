@@ -3,6 +3,7 @@
 
 mod board;
 mod cache;
+mod details;
 mod help;
 mod lists;
 mod overlay;

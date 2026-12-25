@@ -275,3 +275,89 @@ async fn task_of_no_such_id_is_none() {
 fn entry_json(id: &str) -> serde_json::Value {
     json!({"id": id, "at": "2026-12-23T10:00:00Z", "source": "gordon", "kind": "comment", "author": "owner", "detail": "", "ref": "", "body": id, "key": null})
 }
+
+#[tokio::test]
+async fn task_reads_the_details_fields() {
+    let s = MockServer::start().await;
+    let mut t = task_json("151", &["ASK"], &[], None);
+    let sub = json!({"id": "152", "project": "gordon", "title": "Sub", "status": "DONE",
+        "mode": "DO", "agent": null, "updatedAt": "2026-12-23T10:00:00Z"});
+    t["effort"] = json!("high");
+    t["priority"] = json!("URGENT");
+    t["tags"] = json!([{"name": "ui", "color": "#ff0000"}]);
+    t["snoozedUntil"] = json!("2026-12-25T08:00:00Z");
+    t["openBlockers"] = json!(2);
+    t["relations"]["subtasks"] = json!([sub]);
+    t["runs"] = json!([{"name": "r1", "family": "task", "state": "finished", "phase": "Succeeded",
+        "createdAt": "2026-12-23T10:00:00Z",
+        "end": {"phase": "Succeeded", "message": null, "durationSeconds": 75}}]);
+    t["cost"] = json!({"status": "PARTIAL", "costUSD": "1.25", "omittedRuns": 1});
+    Mock::given(body_partial_json(json!({"variables": {"id": "151"}})))
+        .respond_with(data(&json!({"task": t})))
+        .mount(&s)
+        .await;
+    let (task, _) = ops::task(&client(&s.uri()), "151").await.unwrap().unwrap();
+    assert_eq!(task.effort.as_deref(), Some("high"));
+    assert_eq!(task.priority.as_deref(), Some("URGENT"));
+    assert_eq!(task.tags[0].color, "#ff0000");
+    assert_eq!(task.snoozed_until.as_deref(), Some("2026-12-25T08:00:00Z"));
+    assert_eq!(task.open_blockers, 2);
+    assert_eq!(task.relations.subtasks[0].id, "152");
+    assert_eq!(
+        task.runs[0].end.as_ref().unwrap().duration_seconds,
+        Some(75)
+    );
+    assert_eq!(task.cost.cost_usd.as_deref(), Some("1.25"));
+    assert_eq!(task.cost.omitted_runs, 1);
+}
+
+/// The task's flags as read when only key is true in Gordon's answer.
+async fn flags_with(key: &str) -> [bool; 5] {
+    let s = MockServer::start().await;
+    let mut t = task_json("151", &["ASK"], &[], None);
+    for k in [
+        "local",
+        "manualSteps",
+        "fixSuggestions",
+        "autoMerge",
+        "snoozedUntilUnblocked",
+    ] {
+        t[k] = json!(k == key);
+    }
+    Mock::given(path("/api/graphql"))
+        .respond_with(data(&json!({"task": t})))
+        .mount(&s)
+        .await;
+    let (t, _) = ops::task(&client(&s.uri()), "151").await.unwrap().unwrap();
+    [
+        t.local,
+        t.manual_steps,
+        t.fix_suggestions,
+        t.auto_merge,
+        t.snoozed_until_unblocked,
+    ]
+}
+
+#[tokio::test]
+async fn task_reads_each_flag_from_its_own_key() {
+    assert_eq!(
+        flags_with("local").await,
+        [true, false, false, false, false]
+    );
+    assert_eq!(
+        flags_with("manualSteps").await,
+        [false, true, false, false, false]
+    );
+    assert_eq!(
+        flags_with("fixSuggestions").await,
+        [false, false, true, false, false]
+    );
+    assert_eq!(
+        flags_with("autoMerge").await,
+        [false, false, false, true, false]
+    );
+    assert_eq!(
+        flags_with("snoozedUntilUnblocked").await,
+        [false, false, false, false, true]
+    );
+}
