@@ -112,7 +112,10 @@ impl Quick {
             return Some(format!("The line is longer than {MAX_LINE_BYTES} bytes."));
         }
         let Some(p) = self.reading() else {
-            return Some("Wait for Gordon's reading of the line.".into());
+            return Some(match &self.error {
+                Some(e) => format!("Gordon could not read the line: {e}"),
+                None => "Wait for Gordon's reading of the line.".into(),
+            });
         };
         let mut why = p.problems.clone();
         why.extend(

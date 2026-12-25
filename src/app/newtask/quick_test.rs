@@ -38,6 +38,13 @@ fn only_the_last_edit_of_a_line_to_read_is_due() {
     assert_eq!(q.due(3), Some(("fix it".into(), Some("gordctl".into()))));
     q.line.set_text("  ");
     assert_eq!(q.due(3), None, "a blank line");
+    let longest = "x".repeat(MAX_LINE_BYTES);
+    q.line.set_text(&longest);
+    assert_eq!(
+        q.due(3),
+        Some((longest, Some("gordctl".into()))),
+        "the limit"
+    );
     q.line.set_text(&"x".repeat(MAX_LINE_BYTES + 1));
     assert_eq!(q.due(3), None, "a line too long");
 }
@@ -139,6 +146,28 @@ fn a_request_takes_the_tokens_set_and_leaves_the_defaults_out() {
         (plain.fields.agent, plain.fields.effort),
         (None, None),
         "the project's defaults the reading filled in are left to the worker"
+    );
+    assert!(!plain.fields.send, "a plain save sends no first message");
+}
+
+#[test]
+fn a_failed_reading_is_the_problem_until_the_next_edit() {
+    let mut q = Quick::new(Some("gordctl".into()));
+    q.line.set_text("fix it");
+    q.edited(1);
+    assert_eq!(
+        q.problem().as_deref(),
+        Some("Wait for Gordon's reading of the line.")
+    );
+    q.answered(1, Err(ApiError::Transport("down".into())));
+    assert_eq!(
+        q.problem().as_deref(),
+        Some("Gordon could not read the line: cannot reach Gordon: down")
+    );
+    q.edited(2);
+    assert_eq!(
+        q.problem().as_deref(),
+        Some("Wait for Gordon's reading of the line.")
     );
 }
 

@@ -35,8 +35,9 @@ pub enum Field {
     AutoMerge,
 }
 
-/// Every field, in the order drawn; `Form::fields` leaves out those the
-/// project or the agent offers nothing for.
+/// Every field, in the order drawn; `Form::fields` shows the ops target
+/// only for an OPS task, and the efforts, cores, memory and accounts only
+/// when there are some to choose.
 const ORDER: [Field; 13] = [
     Field::Project,
     Field::Title,
@@ -281,9 +282,11 @@ impl Form {
     fn set(&mut self, field: Field, value: String, at: usize) {
         match field {
             Field::Project => {
-                self.project = at;
-                self.settle();
-                self.auto_merge = self.project_options().default_auto_merge;
+                if at != self.project {
+                    self.project = at;
+                    self.settle();
+                    self.auto_merge = self.project_options().default_auto_merge;
+                }
                 return;
             }
             Field::Mode => self.mode = value,
@@ -373,8 +376,9 @@ impl Form {
     }
 
     /// The task to create, send its first message once created; the
-    /// problem when it cannot be saved. A choice left at its default is
-    /// left out, so the worker takes the project's own.
+    /// problem when it cannot be saved. The mode and auto merge are always
+    /// sent; an empty choice (agent, ops target, effort, cores, memory,
+    /// account) is left out, so the worker takes the project's own.
     pub fn request(&self, send: bool) -> Result<NewTask, String> {
         if let Some(p) = self.problem() {
             return Err(p);

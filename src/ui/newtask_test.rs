@@ -104,6 +104,48 @@ fn a_focused_choice_is_marked_and_the_description_keeps_its_rows() {
 }
 
 #[test]
+fn a_long_description_scrolls_to_keep_the_cursor_row_shown() {
+    let mut a = on_form(&["gordon"]);
+    let f = form(&mut a);
+    f.focus = Field::Description;
+    f.description.set_text("one\ntwo\nthree\nfour\nfive");
+    let (rows, cursor) = drawn(&a);
+    let d = row_of(&rows, "Description");
+    assert!(rows[d].contains("│› Description    three"), "{rows:#?}");
+    assert!(rows[d + 1].contains("four"), "{rows:#?}");
+    assert!(rows[d + 2].contains("five"), "{rows:#?}");
+    assert!(!has(&rows, "two"), "{rows:#?}");
+    let x = column(&rows[d + 2], "five") + "five".len();
+    assert_eq!(
+        cursor,
+        Position::new(u16::try_from(x).unwrap(), u16::try_from(d + 2).unwrap())
+    );
+}
+
+#[test]
+fn a_title_one_cell_past_its_row_wraps_inside_the_border() {
+    let mut a = on_form(&["gordon"]);
+    // The form's inner width, less the label and the space after it.
+    let fits = usize::from(super::WIDTH - crate::ui::overlay::BORDERS) - super::LABEL - 1;
+    let f = form(&mut a);
+    f.title.set_text(&("x".repeat(fits) + "z"));
+    f.title.key(crossterm::event::KeyEvent::from(
+        crossterm::event::KeyCode::Left,
+    ));
+    let (rows, cursor) = drawn(&a);
+    let row = row_of(&rows, "› Title");
+    assert!(rows[row].contains("Title          z "), "{rows:#?}");
+    assert_eq!(
+        cursor,
+        Position::new(
+            u16::try_from(column(&rows[row], "z ")).unwrap(),
+            u16::try_from(row).unwrap()
+        ),
+        "the cursor on the z, wrapped to the next row"
+    );
+}
+
+#[test]
 fn the_tallest_form_fits_the_smallest_terminal() {
     let mut p = new_task_project("gordon");
     p.modes.push("OPS".into());

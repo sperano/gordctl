@@ -32,6 +32,9 @@ pub const CREATE_POLL_INTERVAL: Duration = Duration::from_secs(2);
 pub const MAX_CREATE_POLLS: u32 = 60;
 /// The confirm dialog's question before a form with text is dropped.
 pub const DISCARD: &str = "Discard the new task";
+/// Told when the form's options arrive after a dialog or another entry
+/// opened.
+pub const FORM_NOT_OPENED: &str = "the new task form was not opened: press n again";
 
 /// The form or the quick-add line, and where its task is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -202,7 +205,7 @@ impl App {
     }
 
     /// The answer to the form's read n: the form at the board's project,
-    /// unless another entry or dialog opened since.
+    /// unless another entry or dialog opened since, which is told.
     pub(crate) fn new_task_options(
         &mut self,
         n: u64,
@@ -216,6 +219,7 @@ impl App {
             return vec![];
         };
         if self.new_task.is_some() || self.modal.is_some() {
+            self.tell(Level::Info, FORM_NOT_OPENED);
             return vec![];
         }
         match Form::new(options, self.board.project.as_deref()) {

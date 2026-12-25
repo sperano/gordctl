@@ -92,10 +92,10 @@ page comes back to the search. A query that is a task id (`12` or
 chosen with the arrows.
 
 `n` opens the new task form: the project (the board's, else the
-first), a title, a description, and what Gordon's `newTaskOptions`
+first), a title, a description, what Gordon's `newTaskOptions`
 offers the project (mode, ops target, agent, effort, cores, memory,
-account, local, manual steps, auto merge), each at the project's
-default until changed. `N` opens the quick-add line: Gordon reads it
+account, auto merge), each at the project's default until changed, and
+the local and manual steps flags, off until set. `N` opens the quick-add line: Gordon reads it
 (`parseQuickAdd`) once the typing pauses for 150 ms, and its reading
 (project, title, fields, relations, problems) is shown under it; only
 a line whose reading is shown and has no problem is saved. A line
@@ -287,7 +287,8 @@ spent: fix forward with the next one.
 
 ## Not done yet
 
-- Relations, task settings, subtask approvals, creating a task.
+- Relations, task settings, subtask approvals; a new task's
+  attachments, and its relations in the form (quick add sets them).
 - The run pane shows an agent's Markdown as its text.
 - The run pane folds every tool call and result at once, not one by one,
   and searches only the events it holds.

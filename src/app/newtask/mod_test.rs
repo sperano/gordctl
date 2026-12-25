@@ -47,7 +47,7 @@ fn an_older_read_a_failed_one_or_no_project_opens_no_form() {
 }
 
 #[test]
-fn the_form_waits_for_a_dialog_opened_meanwhile() {
+fn the_form_is_not_opened_over_a_dialog_opened_meanwhile_and_says_so() {
     let mut a = app();
     let n = options_read(&mut a);
     crate::fixtures::confirming(&mut a);
@@ -56,6 +56,7 @@ fn the_form_waits_for_a_dialog_opened_meanwhile() {
         Msg::NewTaskOptions(n, Ok(vec![new_task_project("g")])),
     );
     assert_eq!(a.new_task, None);
+    assert_eq!(told(&a), Some((Level::Info, FORM_NOT_OPENED.into())));
 }
 
 #[test]

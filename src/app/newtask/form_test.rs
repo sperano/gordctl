@@ -151,6 +151,16 @@ fn another_project_settles_the_choices_and_takes_its_auto_merge_default() {
 }
 
 #[test]
+fn cycling_onto_the_same_project_keeps_the_auto_merge_chosen() {
+    let mut f = form(&[new_task_project("gordon")], None);
+    f.auto_merge = false;
+    f.focus = Field::Project;
+    f.cycle(1);
+    assert_eq!(f.value(Field::Project), "gordon");
+    assert!(!f.auto_merge);
+}
+
+#[test]
 fn an_ops_task_takes_the_projects_first_target_and_another_mode_none() {
     let mut p = new_task_project("gordon");
     p.modes.push("OPS".into());
@@ -175,12 +185,16 @@ fn a_draft_that_cannot_be_saved_says_why() {
     assert_eq!(f.problem().as_deref(), Some("Give the task a title."));
     f.title.set_text("   ");
     assert_eq!(f.problem().as_deref(), Some("Give the task a title."));
+    f.title.set_text(&"t".repeat(MAX_TITLE_BYTES));
+    assert_eq!(f.problem(), None, "a title at the limit");
     f.title.set_text(&"t".repeat(MAX_TITLE_BYTES + 1));
     assert_eq!(
         f.problem().as_deref(),
         Some("The title is longer than 250 bytes.")
     );
     f.title.set_text("Fix it");
+    f.description.set_text(&"d".repeat(MAX_DESCRIPTION_BYTES));
+    assert_eq!(f.problem(), None, "a description at the limit");
     f.description
         .set_text(&"d".repeat(MAX_DESCRIPTION_BYTES + 1));
     assert_eq!(
@@ -236,6 +250,33 @@ fn a_request_sends_the_choices_made_and_leaves_the_defaults_out() {
             account: Some("spare".into()),
             local: true,
             manual_steps: true,
+            ..Fields::default()
+        }
+    );
+}
+
+#[test]
+fn a_request_sends_the_memory_and_the_ops_target_chosen() {
+    let mut p = new_task_project("gordon");
+    p.modes.push(OPS.into());
+    p.ops_targets = vec!["CLUSTER".into(), "AWS".into()];
+    p.memory = vec![crate::api::newtask::Choice {
+        name: "8G".into(),
+        default: false,
+    }];
+    let mut f = form(&[p], None);
+    f.title.set_text("Fix it");
+    f.mode = OPS.into();
+    f.ops_target = "AWS".into();
+    f.memory = "8G".into();
+    let fields = f.request(false).unwrap().fields;
+    assert_eq!(
+        fields,
+        Fields {
+            mode: Some(OPS.into()),
+            ops_target: Some("AWS".into()),
+            memory: Some("8G".into()),
+            auto_merge: true,
             ..Fields::default()
         }
     );

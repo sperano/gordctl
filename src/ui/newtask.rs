@@ -111,7 +111,9 @@ fn form_lines(
             } else {
                 DESCRIPTION_ROWS
             };
-            let (shown, at) = text_rows(input, value_width, rows);
+            // A text row starts with a space after its label.
+            let text_width = value_width.saturating_sub(1).max(1);
+            let (shown, at) = text_rows(input, text_width, rows);
             if focused && editing {
                 cursor = Some((LABEL + 1 + at.1, lines.len() + at.0));
             }
