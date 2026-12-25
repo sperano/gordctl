@@ -169,7 +169,13 @@ impl App {
         match self.screen {
             Screen::Inbox => Some((&mut self.inbox_filter, &mut self.inbox)),
             Screen::Board => Some((&mut self.board.filter, &mut self.board.rows)),
-            _ => None,
+            Screen::Chats
+            | Screen::Notifications
+            | Screen::Task
+            | Screen::Search
+            | Screen::Builds
+            | Screen::Pods
+            | Screen::Limits => None,
         }
     }
 
@@ -178,7 +184,13 @@ impl App {
         match self.screen {
             Screen::Inbox => Some(&self.inbox_filter),
             Screen::Board => Some(&self.board.filter),
-            _ => None,
+            Screen::Chats
+            | Screen::Notifications
+            | Screen::Task
+            | Screen::Search
+            | Screen::Builds
+            | Screen::Pods
+            | Screen::Limits => None,
         }
     }
 

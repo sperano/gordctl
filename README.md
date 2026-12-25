@@ -2,8 +2,8 @@
 
 `gordctl`, a terminal client of Gordon's web API on its token
 listener (see sperano/gordon's DEPLOYMENT.md, "API tokens (native
-clients)"): the inbox, the board, the chats and the task
-pages are read over GraphQL (`/api/graphql`); a task page follows the
+clients)"): the inbox, the board, the chats, the notifications and
+the task pages are read over GraphQL (`/api/graphql`); a task page follows the
 task's event stream (`/api/tasks/{id}/events`, server-sent events read
 with `reqwest` and `eventsource-stream`) for its new entries, its live
 run and the asks' replies as they stream; the reply box sends to the
@@ -60,11 +60,19 @@ setting to fix. `gordctl --version` prints its version.
 
 ### Keys
 
+The tab bar shows the host, then a tab per screen. When the tabs do
+not fit the terminal's width they take short names (`Chat`, `Bell`
+notifications, `Find` search, `Imgs` image builds, `Lims` limits),
+and the host is clipped, or left out once it has no room; an unread
+count past 99 shows as `99+`.
+
 | Where | Keys |
 | --- | --- |
 | everywhere | `Ctrl+C` quit |
-| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `5` image builds, `6` pods, `7` limits, `/` search, `r` reload, `?` the screen's keys, `q` quit |
-| lists | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `x` the selected task's commands, `f` filter, `F` clear the filter |
+| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4`/`n` notifications, `5` image builds, `6` pods, `7` limits, `/` search, `r` reload, `?` the screen's keys, `q` quit |
+| inbox and board | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `x` the selected task's commands, `f` filter, `F` clear the filter |
+| notifications | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `m` mark every notification listed read (no filter) |
+| chats | `j`/`k` or arrows move, `Enter` open |
 | filter line | type to narrow the list, `Enter` keep, `Esc` put back the filter the edit started from |
 | search | type the query, arrows or `Ctrl+N`/`Ctrl+P` move, `PgUp`/`PgDn`, `Enter` open, `Esc` back to the list |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
@@ -127,8 +135,9 @@ between runs in `$XDG_STATE_HOME/gordctl/project`
 (`~/.local/state/gordctl/project`).
 
 The inbox and the board are read again every 30 s while shown (they
-have no stream); the selection stays on the same task, or at its place
-in its column when the task is gone. A task page reads up to five transcript pages, then
+have no stream), the notifications every 30 s on every screen; the
+selection stays on the same task, or at its place in its column when
+the task is gone. A task page reads up to five transcript pages, then
 follows the stream after the last entry; it reconnects as the web app
 does (3 s, doubling to 30 s, a 429's `Retry-After` honoured) and stops
 on a refused token, a task gone or an event it cannot read (`r` reads
@@ -161,6 +170,31 @@ back to. A tool call or result shows one line, with the lines it hides; `o` show
 event's text up to 8192 characters). `/` searches the events held, not
 the pages dropped or not read yet; the title shows the match and the
 count. A run's start or end in the thread reads the runs again.
+### Notifications
+
+The tab bar counts the unread notifications on every screen (a task
+entering waiting on you or ready to merge; at most one unread per
+task). The notifications screen lists the newest 50, newest first;
+`Enter` opens the task. Opening a task's page marks its listed
+notifications read, as does a new one arriving for the page shown; `m`
+marks every one listed read (and the older ones past the list's end).
+
+A new notification can alert, as the config file
+`$XDG_CONFIG_HOME/gordctl/config.toml` (`~/.config/gordctl/config.toml`)
+says; it is off without one:
+
+```toml
+[notifications]
+# off (the default), bell, osc9 or osc777
+alert = "osc9"
+```
+
+`bell` rings the terminal's bell; `osc9` (iTerm2, kitty, WezTerm,
+Ghostty) and `osc777` (rxvt-unicode, foot, WezTerm, Ghostty) ask the terminal for a desktop notification naming the task
+(or how many arrived). What was already unread when the client started
+never alerts, nor does one read before the next poll. tmux passes the
+bell on but not the OSC sequences. A value or key the file does not
+know stops the client before it starts, naming the file.
 
 ### Operations screens
 

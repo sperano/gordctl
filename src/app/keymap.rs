@@ -15,6 +15,8 @@ pub enum Action {
     Inbox,
     Board,
     Chats,
+    Notifications,
+    MarkAllRead,
     Builds,
     Pods,
     Limits,
@@ -187,10 +189,11 @@ pub static ALWAYS: Section = Section {
 };
 
 /// The keys of every screen while no box or dialog is open.
-const SCREEN_KEYS: [Binding; 10] = [
+const SCREEN_KEYS: [Binding; 11] = [
     bind(&[ch('1'), ch('i')], Action::Inbox, "inbox"),
     bind(&[ch('2'), ch('b')], Action::Board, "board"),
     bind(&[ch('3'), ch('c')], Action::Chats, "chats"),
+    bind(&[ch('4'), ch('n')], Action::Notifications, "notifications"),
     bind(&[ch('5')], Action::Builds, "image builds"),
     bind(&[ch('6')], Action::Pods, "pods"),
     bind(&[ch('7')], Action::Limits, "limits"),
@@ -207,7 +210,7 @@ pub static SCREENS: Section = Section {
 };
 
 /// The keys of every screen while Gordon lists no pods: the pods' key
-/// (`SCREEN_KEYS[4]`) left out.
+/// (`SCREEN_KEYS[5]`) left out.
 pub static SCREENS_NO_PODS: Section = Section {
     title: "Screens",
     bindings: &[
@@ -215,11 +218,12 @@ pub static SCREENS_NO_PODS: Section = Section {
         SCREEN_KEYS[1],
         SCREEN_KEYS[2],
         SCREEN_KEYS[3],
-        SCREEN_KEYS[5],
+        SCREEN_KEYS[4],
         SCREEN_KEYS[6],
         SCREEN_KEYS[7],
         SCREEN_KEYS[8],
         SCREEN_KEYS[9],
+        SCREEN_KEYS[10],
     ],
 };
 
@@ -351,6 +355,22 @@ pub static BOARD: Section = Section {
         hint(&[ch('p')], Action::PickProject, "project"),
         bind(&[ch('[')], Action::PrevProject, "previous project"),
         bind(&[ch(']')], Action::NextProject, "next project"),
+    ],
+};
+
+/// The notifications screen's keys: the list's moves, without its
+/// filter (it lists notifications, not tasks).
+pub static NOTIFICATIONS: Section = Section {
+    title: "Notifications",
+    bindings: &[
+        bind(&[ch('j'), plain(KeyCode::Down)], Action::Down, "next"),
+        bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "previous"),
+        bind(&[plain(KeyCode::PageDown)], Action::PageDown, "page down"),
+        bind(&[plain(KeyCode::PageUp)], Action::PageUp, "page up"),
+        bind(&[ch('g'), plain(KeyCode::Home)], Action::First, "first"),
+        bind(&[ch('G'), plain(KeyCode::End)], Action::Last, "last"),
+        hint(&[plain(KeyCode::Enter)], Action::Open, "open"),
+        hint(&[ch('m')], Action::MarkAllRead, "mark all read"),
     ],
 };
 
@@ -531,6 +551,7 @@ pub fn screen_sections(app: &App) -> Vec<&'static Section> {
         Screen::Board if app.board.columns.get() => &[&LIST, &COLUMNS, &BOARD],
         Screen::Board => &[&LIST, &BOARD],
         Screen::Chats => &[&CHATS],
+        Screen::Notifications => &[&NOTIFICATIONS],
         Screen::Task if run_focus => &[&RUN, &TASK],
         Screen::Task => &[&TASK],
         Screen::Search => &[],

@@ -115,7 +115,12 @@ impl App {
             Screen::Pods => vec![self.load_pods()],
             Screen::Limits => vec![self.load_limits()],
             Screen::Builds => self.output_read().into_iter().collect(),
-            Screen::Inbox | Screen::Board | Screen::Chats | Screen::Task | Screen::Search => {
+            Screen::Inbox
+            | Screen::Board
+            | Screen::Chats
+            | Screen::Notifications
+            | Screen::Task
+            | Screen::Search => {
                 vec![]
             }
         }

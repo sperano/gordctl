@@ -44,7 +44,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
 }
 
 /// The help's lines: its sections in columns of at most height rows
-/// when they fit in width, else in one column (which then scrolls).
+/// when they fit in width (filled in order, else split however fits
+/// narrowest), else in one column (which then scrolls).
 pub fn lines(sections: &[&Section], width: usize, height: usize) -> Vec<Line<'static>> {
     let blocks: Vec<Vec<Row>> = sections
         .iter()
@@ -55,6 +56,10 @@ pub fn lines(sections: &[&Section], width: usize, height: usize) -> Vec<Line<'st
     let total = widths.iter().sum::<usize>() + GAP * widths.len().saturating_sub(1);
     if total <= width {
         return join(&cols, &widths);
+    }
+    if let Some(cols) = narrowest_split(&blocks, width, height) {
+        let w: Vec<usize> = cols.iter().map(|c| col_width(c)).collect();
+        return join(&cols, &w);
     }
     let one = columns(&blocks, usize::MAX);
     let w = one.iter().map(|c| col_width(c)).collect::<Vec<_>>();
@@ -97,6 +102,48 @@ fn columns(blocks: &[Vec<Row>], height: usize) -> Vec<Vec<Row>> {
             col.extend(b.iter().cloned());
         } else {
             cols.push(b.clone());
+        }
+    }
+    cols
+}
+
+/// The most blocks `narrowest_split` splits: it tries every split, 2
+/// to the power of one less.
+const MOST_SPLIT: usize = 12;
+
+/// The blocks in the narrowest columns of at most height rows that fit
+/// in width, trying every split into runs of blocks in order (the
+/// greedy `columns` fills the first columns and can leave the last too
+/// wide); None when no split fits.
+fn narrowest_split(blocks: &[Vec<Row>], width: usize, height: usize) -> Option<Vec<Vec<Row>>> {
+    if blocks.is_empty() || blocks.len() > MOST_SPLIT {
+        return None;
+    }
+    let cuts = blocks.len() - 1;
+    (0..1usize << cuts)
+        .map(|mask| split(blocks, mask))
+        .filter(|cols| cols.iter().all(|c| c.len() <= height))
+        .map(|cols| {
+            let w = cols.iter().map(|c| col_width(c)).sum::<usize>() + GAP * (cols.len() - 1);
+            (w, cols)
+        })
+        .filter(|(w, _)| *w <= width)
+        .min_by_key(|(w, _)| *w)
+        .map(|(_, cols)| cols)
+}
+
+/// The blocks in columns, a new column after block i where bit i of
+/// mask is set, a blank row between two blocks of a column.
+fn split(blocks: &[Vec<Row>], mask: usize) -> Vec<Vec<Row>> {
+    let mut cols: Vec<Vec<Row>> = vec![Vec::new()];
+    for (i, b) in blocks.iter().enumerate() {
+        let col = cols.last_mut().expect("never empty");
+        if !col.is_empty() {
+            col.push((String::new(), false));
+        }
+        col.extend(b.iter().cloned());
+        if mask & (1 << i) != 0 {
+            cols.push(Vec::new());
         }
     }
     cols

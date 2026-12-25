@@ -1,17 +1,23 @@
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::style::{Color, Modifier};
 use serde_json::json;
 
 use super::*;
 use crate::api::ApiError;
+use crate::api::model::Notifications;
 use crate::api::model::{Draft, Inbox, PullRequest, RunEventData};
 use crate::app::notice::Level;
 use crate::app::{Msg, Screen};
-use crate::fixtures::{app, entry, notice_timer, on_task, summary};
+use crate::fixtures::{
+    app, drawn, entry, notice_timer, notification, notifications, on_task, summary,
+};
 use crate::stream::{Event, Status, Update};
 
 const WIDTH: u16 = 100;
 const HEIGHT: u16 = 24;
+/// Wide enough for the full tabs and the host.
+const WIDE: u16 = 120;
 
 /// The screen app draws, one string per row, trailing blanks trimmed.
 fn screen(app: &App) -> Vec<String> {
@@ -48,13 +54,11 @@ fn inbox_lists_its_sections_and_the_tab_bar_names_the_host() {
             review: vec![b],
         }),
     ));
-    let rows = screen(&a);
-    assert!(
-        rows[0]
-            == " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [/] Search [5] Builds [6] Pods [7] Limits",
-        "{}",
-        rows[0]
+    assert_eq!(
+        drawn(&a, WIDE, HEIGHT)[0],
+        " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [4] Notifications [/] Search [5] Builds [6] Pods [7] Limits"
     );
+    let rows = screen(&a);
     assert!(has(&rows, "Waiting on you (1)"), "{rows:#?}");
     assert!(
         has(
@@ -247,6 +251,158 @@ fn stream_states_read_as_words() {
     assert_eq!(
         stream_label(Some(&Status::Stopped("the task is gone".into()))),
         "stopped: the task is gone"
+    );
+}
+
+#[test]
+fn the_tab_bar_counts_the_unread_once_read_and_keeps_it_beside_a_long_host() {
+    let mut a = app();
+    assert!(
+        screen(&a)[0].ends_with("[4] Notifications [/] Search [5] Builds [6] Pods [7] Limits"),
+        "not read yet"
+    );
+    let list = Notifications {
+        unread: 73,
+        items: vec![notification("40", "151")],
+    };
+    a.update(Msg::Notifications(1, Ok(list)));
+    assert_eq!(unread_tab_style(&a), (Color::Yellow, true), "some unread");
+    assert_eq!(
+        screen(&a)[0],
+        " [1] Inbox [2] Board [3] Chats [4] Notifications (73) [/] Search [5] Builds [6] Pods [7] Limits",
+        "no room for the host"
+    );
+    a.host = "h".repeat(usize::from(WIDE));
+    let top = &drawn(&a, WIDE, HEIGHT)[0];
+    assert!(
+        top.ends_with("[3] Chats [4] Notifications (73) [/] Search [5] Builds [6] Pods [7] Limits"),
+        "{top}"
+    );
+    assert_eq!(top.chars().count(), usize::from(WIDE), "{top}");
+    assert!(top.starts_with(" Gordon · hhh"), "{top}");
+    assert!(top.contains("h… "), "{top}");
+    a.screen = Screen::Task;
+    assert!(
+        screen(&a)[0].ends_with("[4] Notifications (73) [/] Search [5] Builds [6] Pods [7] Limits"),
+        "every screen"
+    );
+}
+
+#[test]
+fn the_tabs_take_their_short_names_and_cap_the_count_when_the_full_ones_do_not_fit() {
+    let mut a = app();
+    a.update(Msg::Notifications(
+        1,
+        Ok(Notifications {
+            unread: 1000,
+            items: vec![],
+        }),
+    ));
+    let top = &drawn(&a, MIN_WIDTH, MIN_HEIGHT)[0];
+    assert_eq!(
+        top,
+        " [1] Inbox [2] Board [3] Chat [4] Bell (99+) [/] Find [5] Imgs [6] Pods [7] Lims"
+    );
+    assert_eq!(top.chars().count(), usize::from(MIN_WIDTH));
+}
+
+#[test]
+fn the_host_shows_once_one_of_its_characters_fits() {
+    let a = app();
+    // The full tabs take 90 columns and the host's frame 11.
+    assert_eq!(
+        drawn(&a, 101, HEIGHT)[0],
+        " [1] Inbox [2] Board [3] Chats [4] Notifications [/] Search [5] Builds [6] Pods [7] Limits"
+    );
+    assert_eq!(
+        drawn(&a, 102, HEIGHT)[0],
+        " Gordon · …  [1] Inbox [2] Board [3] Chats [4] Notifications [/] Search [5] Builds [6] Pods [7] Limits"
+    );
+}
+
+#[test]
+fn the_unread_count_is_spelled_out_up_to_99() {
+    assert_eq!(unread_label(99), "99");
+    assert_eq!(unread_label(100), "99+");
+}
+
+/// The foreground of the notifications tab's first cell and whether it
+/// is bold.
+fn unread_tab_style(app: &App) -> (Color, bool) {
+    let mut t = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
+    t.draw(|f| draw(f, app, true, &mut Cache::default()))
+        .unwrap();
+    let row = screen(app).remove(0);
+    let at = row.find("[4]").expect("the notifications tab");
+    let x = u16::try_from(row[..at].chars().count()).unwrap();
+    let cell = &t.backend().buffer()[(x, 0)];
+    (cell.fg, cell.modifier.contains(Modifier::BOLD))
+}
+
+#[test]
+fn the_tab_is_plain_with_nothing_unread() {
+    let mut a = app();
+    a.update(Msg::Notifications(1, Ok(notifications(vec![]))));
+    assert!(
+        screen(&a)[0].ends_with("[4] Notifications (0) [/] Search [5] Builds [6] Pods [7] Limits")
+    );
+    assert_eq!(unread_tab_style(&a), (Color::Reset, false));
+}
+
+#[test]
+fn a_failed_read_is_told_on_an_empty_notifications_screen() {
+    let mut a = app();
+    a.screen = Screen::Notifications;
+    a.update(Msg::Notifications(
+        1,
+        Err(ApiError::Unavailable("busy".into())),
+    ));
+    let rows = screen(&a);
+    assert!(
+        has(
+            &rows,
+            "Could not read the notifications; read again at the next refresh."
+        ),
+        "{rows:#?}"
+    );
+    assert!(!has(&rows, "Reading…"));
+}
+
+#[test]
+fn the_notifications_screen_lists_them_in_the_order_read() {
+    let mut a = app();
+    a.screen = Screen::Notifications;
+    assert!(has(&screen(&a), "Reading…"));
+    a.update(Msg::Notifications(1, Ok(notifications(vec![]))));
+    let rows = screen(&a);
+    assert!(has(&rows, "Notifications · 0 unread"), "{rows:#?}");
+    assert!(has(&rows, "Nothing unread."));
+    let mut ready = notification("41", "12");
+    ready.kind = "READY_TO_MERGE".into();
+    a.update(Msg::Refresh);
+    a.update(Msg::Notifications(
+        2,
+        Ok(notifications(vec![ready, notification("40", "11")])),
+    ));
+    let rows = screen(&a);
+    assert!(has(&rows, "Notifications · 2 unread"), "{rows:#?}");
+    assert!(
+        has(
+            &rows,
+            "#12    gordon         ready to merge Task 12  2026-12-23 10:00"
+        ),
+        "{rows:#?}"
+    );
+    let row_of = |want: &str| rows.iter().position(|r| r.contains(want)).unwrap();
+    assert!(
+        row_of("#12 ") < row_of("#11 "),
+        "Gordon's newest first: {rows:#?}"
+    );
+    assert!(has(&rows, "#11    gordon         waiting on you Task 11"));
+    assert!(
+        rows[HEIGHT as usize - 1].starts_with("Enter open · m mark all read · / search · ? help"),
+        "{}",
+        rows[HEIGHT as usize - 1]
     );
 }
 

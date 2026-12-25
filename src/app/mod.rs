@@ -12,6 +12,7 @@ pub mod keymap;
 pub mod keys;
 pub mod links;
 pub mod notice;
+pub mod notifications;
 pub mod ops;
 pub mod outbox;
 pub mod output;
@@ -29,8 +30,8 @@ use crate::api::commands::Command;
 use crate::api::infra::OutputRead;
 use crate::api::infra::model::{AccountLimit, CancelBuildReceipt, GitHubRateLimit, Pods};
 use crate::api::model::{
-    Board, CommandOutcome, CommandReceipt, CommandTask, Inbox, ProjectEntry, ProjectMark,
-    RunEventPage, Task, TaskRuns, TaskSummary,
+    Board, CommandOutcome, CommandReceipt, CommandTask, Inbox, Notifications, ProjectEntry,
+    ProjectMark, RunEventPage, Task, TaskRuns, TaskSummary,
 };
 use crate::stream::builds::BuildsUpdate;
 use crate::stream::{Event, Update};
@@ -41,6 +42,7 @@ pub const RUN_EVENT_ENTRY: &str = "run_event";
 pub use dialog::{Confirm, Confirmed, Help, Modal};
 use filter::ListFilter;
 use notice::{Level, Notice, Notices};
+use notifications::NotificationsView;
 use ops::Ops;
 use outbox::Sent;
 use rows::Rows;
@@ -53,6 +55,7 @@ pub enum Screen {
     Inbox,
     Board,
     Chats,
+    Notifications,
     Task,
     Search,
     Builds,
@@ -94,6 +97,11 @@ pub enum Msg {
     Task(u64, Result<Option<(Task, bool)>, ApiError>),
     Stream(u64, Update),
     Sent(u64, Result<CommandReceipt, ApiError>),
+    /// The answer to the notifications read of that number.
+    Notifications(u64, Result<Notifications, ApiError>),
+    /// The answer to a read mark of task's notifications (None: all),
+    /// how many it marked.
+    NotificationsMarked(Option<String>, Result<i64, ApiError>),
     /// The runs of page generation's task, read again, for the read
     /// request of that number.
     Runs(u64, u64, Result<Option<TaskRuns>, ApiError>),
@@ -200,6 +208,15 @@ pub enum Effect {
         mode: String,
         text: String,
     },
+    /// Read the notifications, answering with the read's number.
+    LoadNotifications(u64),
+    /// Mark read the notifications up to that id, only task's when given.
+    MarkRead {
+        up_to: String,
+        task: Option<String>,
+    },
+    /// Alert the terminal of a new notification, as the config file says.
+    Alert(String),
     /// Open an `http` or `https` URL in the browser, answering
     /// `Msg::Opened`.
     OpenUrl(String),
@@ -285,6 +302,7 @@ pub struct App {
     pub inbox_filter: ListFilter,
     pub board: BoardView,
     pub chats: Chats,
+    pub notifications: NotificationsView,
     pub task: Option<TaskView>,
     pub search: SearchView,
     /// The builds, pods and limits screens.
@@ -305,6 +323,7 @@ pub struct App {
     requests: u64,
     inbox_read: u64,
     board_read: u64,
+    notifications_read: u64,
     /// The number of the newest projects read, also moved on by each mark
     /// sent: a read sent before a mark answers with the marks it had.
     project_list_read: u64,
@@ -329,6 +348,7 @@ impl App {
             inbox_filter: ListFilter::default(),
             board: BoardView::default(),
             chats: Chats::default(),
+            notifications: NotificationsView::default(),
             task: None,
             search: SearchView::default(),
             ops: Ops::default(),
@@ -341,13 +361,18 @@ impl App {
             requests: 0,
             inbox_read: 0,
             board_read: 0,
+            notifications_read: 0,
             project_list_read: 0,
             chat_open: None,
             menu_read: None,
             outbox: Vec::new(),
             new_key,
         };
-        let fx = vec![app.load_inbox(), Effect::LoadPodsStatus];
+        let fx = vec![
+            app.load_inbox(),
+            Effect::LoadPodsStatus,
+            app.load_notifications(),
+        ];
         (app, fx)
     }
 
@@ -465,6 +490,8 @@ impl App {
                 self.sent(g, &r);
                 vec![]
             }
+            Msg::Notifications(n, r) => self.notifications_answered(n, r),
+            Msg::NotificationsMarked(task, r) => self.notifications_marked(task.as_deref(), r),
             Msg::Runs(g, request, r) => self.runs_read(g, request, r),
             Msg::RunEvents {
                 generation,
@@ -545,6 +572,7 @@ impl App {
             Screen::Inbox => vec![self.load_inbox()],
             Screen::Board => vec![self.load_projects(), self.load_board()],
             Screen::Chats => vec![Effect::LoadChatProjects],
+            Screen::Notifications => vec![self.load_notifications()],
             Screen::Task => self
                 .task
                 .as_ref()
@@ -566,17 +594,22 @@ impl App {
         }
     }
 
+    /// The reads of the refresh clock: the list shown, and the
+    /// notifications on every screen (the tab bar counts them).
     fn refresh(&mut self) -> Vec<Effect> {
-        match self.screen {
+        let mut fx = match self.screen {
             Screen::Inbox | Screen::Board => self.reads(self.screen),
             // The operations screens poll on their own clock.
             Screen::Chats
+            | Screen::Notifications
             | Screen::Task
             | Screen::Search
             | Screen::Builds
             | Screen::Pods
             | Screen::Limits => vec![],
-        }
+        };
+        fx.push(self.load_notifications());
+        fx
     }
 
     /// Opens task id's page; the screen it was opened from is where Esc
@@ -589,13 +622,15 @@ impl App {
         self.menu_read = None;
         self.task = Some(TaskView::new(id.clone(), self.generation));
         self.screen = Screen::Task;
-        vec![
+        let mut fx = vec![
             Effect::StopFollow,
             Effect::LoadTask {
                 id,
                 generation: self.generation,
             },
-        ]
+        ];
+        fx.extend(self.mark_open_task());
+        fx
     }
 
     /// The open page of generation g.

@@ -245,11 +245,16 @@ fn the_limits_scroll_within_what_the_view_drew() {
 }
 
 #[test]
-fn the_refresh_clock_leaves_the_operations_screens_to_their_poll() {
+fn the_refresh_clock_reads_only_the_notifications_on_the_operations_screens() {
     for c in ['5', '6', '7'] {
         let mut a = app();
         press(&mut a, c);
-        assert_eq!(a.update(Msg::Refresh), vec![], "screen {c}");
+        // The startup's read was 1: the screen's own reads go to its poll.
+        assert_eq!(
+            a.update(Msg::Refresh),
+            vec![Effect::LoadNotifications(2)],
+            "screen {c}"
+        );
     }
 }
 
