@@ -294,7 +294,7 @@ fn newest(found: &[TaskSummary], project: &str, title: &str) -> Option<String> {
     found
         .iter()
         .filter(|t| t.project == project && t.title.trim() == title)
-        .max_by_key(|t| (t.id.len(), t.id.clone()))
+        .max_by_key(|t| (t.id.len(), t.id.as_str()))
         .map(|t| t.id.clone())
 }
 
