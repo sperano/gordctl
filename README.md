@@ -75,7 +75,7 @@ setting to fix. `gordctl --version` prints its version.
 | task details | `j`/`k` (or `PgUp`/`PgDn`, `G`) select a pull request or related task, `Enter` open it, `p` open the pull request (the selected one, else the newest), `w` open the task's web page, `y` copy its link |
 | run pane | `o` fold or unfold every tool call and result, `f` full screen, `/` search, `n`/`N` next/previous match, `g`/`Home` its start |
 | search box | type the text, `Enter` search, `Esc` close |
-| reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter`, `Shift+Enter` or `Ctrl+J` new line, `Ctrl+G` edit in `$VISUAL` (else `$EDITOR`, else `vi`), `Esc` close (the text is kept) |
+| reply box | `Enter` or `Ctrl+Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter`, `Shift+Enter` or `Ctrl+J` new line, `Ctrl+G` edit in `$VISUAL` (else `$EDITOR`, else `vi`), `Esc` close (the text is kept) |
 | editing | arrows, `Ctrl+B`/`F`/`P`/`N` move; `Ctrl`/`Alt`+arrows or `Alt+B`/`F` by word; `Home`/`End` or `Ctrl+A`/`E` the line; `Ctrl+Home`/`End` the text; `Backspace`/`Delete`, `Ctrl+W`/`Alt+D` a word, `Ctrl+U`/`K` to the line's start/end |
 | confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
 | picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
