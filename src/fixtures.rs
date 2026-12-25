@@ -316,3 +316,93 @@ pub fn confirming(a: &mut App) {
         Confirmed::Command(target, Command::Cancel),
     );
 }
+
+/// What a new task may take in project: DO (the default) and ASK; the
+/// agents claude-opus (the default, efforts low and high, accounts
+/// primary, the default, and spare) and codex (no effort, no account);
+/// the cores choices small (the default) and large; no memory choice;
+/// auto merge on by default.
+pub fn new_task_project(project: &str) -> crate::api::newtask::NewTaskProject {
+    use crate::api::newtask::{Choice, NewTaskAgent, NewTaskProject};
+    let choice = |name: &str, default: bool| Choice {
+        name: name.into(),
+        default,
+    };
+    NewTaskProject {
+        project: project.into(),
+        default_agent: Some("claude-opus".into()),
+        default_mode: "DO".into(),
+        default_effort: Some("high".into()),
+        modes: vec!["DO".into(), "ASK".into()],
+        default_auto_merge: true,
+        ops_targets: vec![],
+        agents: vec![
+            NewTaskAgent {
+                name: "claude-opus".into(),
+                efforts: vec!["low".into(), "high".into()],
+                accounts: vec![choice("primary", true), choice("spare", false)],
+            },
+            NewTaskAgent {
+                name: "codex".into(),
+                efforts: vec![],
+                accounts: vec![],
+            },
+        ],
+        cores: vec![choice("small", true), choice("large", false)],
+        memory: vec![],
+    }
+}
+
+thread_local! {
+    /// The keys `counted_key` made on this thread.
+    static KEYS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// A new key on each call: key-1, key-2, ... per test thread.
+pub fn counted_key() -> String {
+    KEYS.with(|k| {
+        k.set(k.get() + 1);
+        format!("key-{}", k.get())
+    })
+}
+
+/// app (with `counted_key` keys) on the inbox, the new task form open
+/// on projects, the first one chosen.
+pub fn on_form(projects: &[&str]) -> App {
+    let mut a = App::new("gordon.example".into(), counted_key).0;
+    let fx = a.key(crossterm::event::KeyEvent::from(
+        crossterm::event::KeyCode::Char('n'),
+    ));
+    let Some(Effect::NewTask(crate::app::newtask::NewTaskEffect::LoadOptions(n))) =
+        fx.into_iter().find(|e| matches!(e, Effect::NewTask(_)))
+    else {
+        panic!("n reads the options");
+    };
+    let options = projects.iter().map(|p| new_task_project(p)).collect();
+    a.update(Msg::NewTaskOptions(n, Ok(options)));
+    assert!(a.new_task.is_some(), "the form is open");
+    a.notices = crate::app::notice::Notices::default();
+    a
+}
+
+/// Gordon's reading of line: title, project gordctl, the agent
+/// claude-opus by default, DO.
+pub fn quick_reading(line: &str, title: &str) -> crate::api::newtask::QuickAdd {
+    crate::api::newtask::QuickAdd {
+        line: line.into(),
+        title: title.into(),
+        project: Some("gordctl".into()),
+        agent: Some("claude-opus".into()),
+        mode: Some("DO".into()),
+        effort: Some("high".into()),
+        cores: None,
+        memory: None,
+        local: false,
+        manual_steps: false,
+        auto_merge: true,
+        relations: vec![],
+        chips: vec![],
+        problems: vec![],
+        ok: true,
+    }
+}

@@ -63,8 +63,8 @@ setting to fix. `gordctl --version` prints its version.
 | Where | Keys |
 | --- | --- |
 | everywhere | `Ctrl+C` quit |
-| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4`/`n` notifications, `/` search, `r` reload, `?` the screen's keys, `q` quit |
-| inbox and board | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `x` the selected task's commands, `f` filter, `F` clear the filter |
+| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4` notifications, `/` search, `r` reload, `?` the screen's keys, `q` quit |
+| inbox and board | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `x` the selected task's commands, `f` filter, `F` clear the filter, `n` new task form, `N` quick add |
 | notifications | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `m` mark every notification listed read (no filter) |
 | chats | `j`/`k` or arrows move, `Enter` open |
 | filter line | type to narrow the list, `Enter` keep, `Esc` put back the filter the edit started from |
@@ -77,6 +77,8 @@ setting to fix. `gordctl --version` prints its version.
 | search box | type the text, `Enter` search, `Esc` close |
 | reply box | `Enter` or `Ctrl+Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter`, `Shift+Enter` or `Ctrl+J` new line, `Ctrl+G` edit in `$VISUAL` (else `$EDITOR`, else `vi`), `Esc` close (the text is kept) |
 | editing | arrows, `Ctrl+B`/`F`/`P`/`N` move; `Ctrl`/`Alt`+arrows or `Alt+B`/`F` by word; `Home`/`End` or `Ctrl+A`/`E` the line; `Ctrl+Home`/`End` the text; `Backspace`/`Delete`, `Ctrl+W`/`Alt+D` a word, `Ctrl+U`/`K` to the line's start/end |
+| new task form | `Tab`/`Shift+Tab` next/previous field, `←`/`→` or `Space` change a choice, `Enter` save, `Ctrl+S` save and start (or ask), `Alt+Enter` or `Ctrl+J` new line in the description, `Esc` close (asks first when text was typed) |
+| quick add | type the line, `Enter` save, `Ctrl+S` save and start (or ask), `Esc` close (asks first when text was typed) |
 | confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
 | picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
 | project picker | `Ctrl+F` add to or remove from the favourites, `Ctrl+A` archive or bring back |
@@ -88,6 +90,23 @@ tasks found are shown. `Enter` opens the task chosen, and `Esc` on its
 page comes back to the search. A query that is a task id (`12` or
 `#12`) opens that task directly on `Enter`, unless a task found was
 chosen with the arrows.
+
+`n` opens the new task form: the project (the board's, else the
+first), a title, a description, and what Gordon's `newTaskOptions`
+offers the project (mode, ops target, agent, effort, cores, memory,
+account, local, manual steps, auto merge), each at the project's
+default until changed. `N` opens the quick-add line: Gordon reads it
+(`parseQuickAdd`) once the typing pauses for 150 ms, and its reading
+(project, title, fields, relations, problems) is shown under it; only
+a line whose reading is shown and has no problem is saved. A line
+naming no `+project` goes to the board's. A saved task is only
+stored: the form follows `createTaskOutcome` until Gordon created it,
+then opens it (found by its title in its project, as `createTask`
+answers no id), or stays with the reason Gordon gave. The task keeps
+one idempotency key until Gordon decides it, so a save after a lost
+answer resends that key and never creates two tasks; after a lost
+answer, a save in another project asks first. `Esc` once saved closes
+the form and leaves the task to Gordon. Attachments are not sent.
 
 `f` filters the inbox or the board by the tasks already read, as
 typed: a word must be in the title (or be the task's id), `+project`,

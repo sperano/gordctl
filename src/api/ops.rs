@@ -393,6 +393,7 @@ pub fn documents() -> Vec<String> {
         MARK_NOTIFICATIONS_READ.to_string(),
     ];
     out.extend(super::commands::documents());
+    out.extend(super::newtask::documents());
     out
 }
 

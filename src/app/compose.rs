@@ -2,7 +2,7 @@
 //! paste, the external editor's answer.
 
 use super::notice::Level;
-use super::{App, Screen};
+use super::{App, Effect, Screen};
 
 impl App {
     /// Opens the page's reply box, with the draft kept for its task.
@@ -14,9 +14,15 @@ impl App {
         }
     }
 
-    /// Inserts pasted text into the open reply box: its newlines are
-    /// text, never a send.
-    pub fn paste(&mut self, text: &str) {
+    /// Inserts pasted text into the new task's entry or the open reply
+    /// box: its newlines are text, never a send.
+    pub fn paste(&mut self, text: &str) -> Vec<Effect> {
+        if self.modal.is_some() {
+            return vec![];
+        }
+        if self.new_task.is_some() {
+            return self.paste_new_task(text);
+        }
         let open = self.screen == Screen::Task;
         if let Some(c) = self
             .task
@@ -26,6 +32,7 @@ impl App {
         {
             c.input.insert(text);
         }
+        vec![]
     }
 
     /// The editor's answer: its text replaces the box's, or the box keeps

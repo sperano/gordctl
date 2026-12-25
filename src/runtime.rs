@@ -16,7 +16,8 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::alert::Alerter;
-use crate::api::{Client, commands, ops};
+use crate::api::{Client, commands, newtask, ops};
+use crate::app::newtask::NewTaskEffect;
 use crate::app::{App, Chat, Effect, Msg};
 use crate::browser;
 use crate::config::WebUrl;
@@ -91,10 +92,7 @@ async fn event_loop(
         let mut fx = tokio::select! {
             ev = keys.next() => match ev {
                 Some(Ok(Event::Key(k))) if k.kind == KeyEventKind::Press => app.key(k),
-                Some(Ok(Event::Paste(text))) => {
-                    app.paste(&text);
-                    vec![]
-                }
+                Some(Ok(Event::Paste(text))) => app.paste(&text),
                 Some(Ok(_)) => vec![],
                 Some(Err(e)) => return Err(e),
                 None => return Ok(()),
@@ -287,6 +285,49 @@ impl Executor {
             Effect::Search { query, edit } => {
                 self.answer(async move { Msg::Search(edit, ops::search_tasks(&c, &query).await) });
             }
+            Effect::NewTask(e) => self.start_new_task(c, e),
+        }
+    }
+
+    /// Starts an effect of task creation.
+    fn start_new_task(&self, c: Client, e: NewTaskEffect) {
+        match e {
+            NewTaskEffect::LoadOptions(n) => {
+                self.answer(async move { Msg::NewTaskOptions(n, newtask::options(&c).await) });
+            }
+            NewTaskEffect::QuickAddTimer { edit, after } => self.answer(async move {
+                tokio::time::sleep(after).await;
+                Msg::QuickAddTimer(edit)
+            }),
+            NewTaskEffect::Parse {
+                line,
+                project,
+                edit,
+            } => self.answer(async move {
+                let r = newtask::parse_quick_add(&c, &line, project.as_deref()).await;
+                Msg::QuickAdd(edit, r)
+            }),
+            NewTaskEffect::Create { key, task } => self.answer(async move {
+                let r = newtask::create_task(&c, &task, &key).await;
+                Msg::CreateSent(key, r)
+            }),
+            NewTaskEffect::PollOutcome {
+                project,
+                key,
+                after,
+            } => self.answer(async move {
+                tokio::time::sleep(after).await;
+                let r = newtask::create_outcome(&c, &project, &key).await;
+                Msg::CreateOutcome(key, r)
+            }),
+            NewTaskEffect::Find {
+                key,
+                project,
+                title,
+            } => self.answer(async move {
+                let r = newtask::find_created(&c, &project, &title).await;
+                Msg::CreatedFound(key, r)
+            }),
         }
     }
 

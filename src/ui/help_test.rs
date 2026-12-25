@@ -52,17 +52,17 @@ fn sections_that_fit_stack_in_one_column_with_aligned_keys() {
     let got = texts(&lines(&[&SCREENS, &LIST], 100, 100));
     assert_eq!(got[0], "Screens");
     assert_eq!(got[1], "  1/i     inbox");
-    assert_eq!(got[4], "  4/n     notifications");
+    assert_eq!(got[4], "  4       notifications");
     assert_eq!(got[9], "");
     assert_eq!(got[10], "List");
     assert_eq!(got[11], "  j/↓     next");
-    assert_eq!(got.len(), 1 + 8 + 1 + 1 + 10);
+    assert_eq!(got.len(), 1 + 8 + 1 + 1 + 12);
 }
 
 #[test]
 fn sections_too_tall_go_side_by_side_unsplit() {
     let got = texts(&lines(&[&SCREENS, &LIST], 100, 12));
-    assert_eq!(got.len(), 11, "the taller section's rows");
+    assert_eq!(got.len(), 13, "the taller section's rows");
     assert!(got[0].starts_with("Screens"), "{got:#?}");
     assert!(got[0].ends_with("   List"), "{got:#?}");
     assert_eq!(got[0].find("List"), got[1].find("  j/↓"), "aligned");
@@ -78,6 +78,8 @@ fn sections_too_tall_go_side_by_side_unsplit() {
     );
     assert_eq!(got[9].trim_start(), "f       filter", "{got:#?}");
     assert_eq!(got[10].trim_start(), "F       clear the filter", "{got:#?}");
+    assert_eq!(got[11].trim_start(), "n       new task", "{got:#?}");
+    assert_eq!(got[12].trim_start(), "N       quick add", "{got:#?}");
 }
 
 #[test]

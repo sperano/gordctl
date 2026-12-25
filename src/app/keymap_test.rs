@@ -38,6 +38,15 @@ fn layers() -> Vec<(&'static str, App)> {
     search.open_search();
     let mut filter = app();
     filter.edit_filter();
+    let mut form = crate::fixtures::on_form(&["gordon"]);
+    if let Some(crate::app::newtask::Entry::Form(f)) =
+        form.new_task.as_mut().map(|nt| &mut nt.entry)
+    {
+        // A choice: Space and → both change it.
+        f.focus = crate::app::newtask::Field::Mode;
+    }
+    let mut quick = app();
+    quick.open_quick_add();
     vec![
         ("inbox", app()),
         ("board", board),
@@ -51,6 +60,8 @@ fn layers() -> Vec<(&'static str, App)> {
         ("help", help),
         ("search", search),
         ("filter", filter),
+        ("form", form),
+        ("quick add", quick),
     ]
 }
 
@@ -77,7 +88,7 @@ fn every_key_named_resolves_to_its_bindings_action() {
 fn the_layers_take_their_own_keys() {
     let titles = |a: &App| active(a).iter().map(|s| s.title).collect::<Vec<_>>();
     let l = layers();
-    let want: [&[&str]; 12] = [
+    let want: [&[&str]; 14] = [
         &["Everywhere", "List", "Screens"],
         &["Everywhere", "List", "Board", "Screens"],
         &["Everywhere", "List", "Columns", "Board", "Screens"],
@@ -92,6 +103,11 @@ fn the_layers_take_their_own_keys() {
         &[
             "Everywhere",
             "Filter (words +project @agent #tag status:review)",
+        ],
+        &["Everywhere", "New task"],
+        &[
+            "Everywhere",
+            "Quick add (+project @agent *mode *flag !effort #12 cores: mem:)",
         ],
     ];
     for ((name, a), want) in l.iter().zip(want) {
@@ -134,6 +150,12 @@ fn keys_are_named_as_on_the_keyboard() {
         plain(KeyCode::End),
         plain(KeyCode::Backspace),
         ch(' '),
+        plain(KeyCode::Left),
+        plain(KeyCode::Right),
+        Key {
+            code: KeyCode::BackTab,
+            mods: KeyModifiers::NONE,
+        },
         plain(KeyCode::F(1)),
     ]
     .iter()
@@ -152,6 +174,9 @@ fn keys_are_named_as_on_the_keyboard() {
             "End",
             "Backspace",
             "Space",
+            "←",
+            "→",
+            "Shift+Tab",
             "F(1)"
         ]
     );
@@ -166,6 +191,10 @@ fn the_hints_name_the_first_key_of_each_hinted_binding() {
         "Ctrl+C is not hinted"
     );
     assert_eq!(hints(&[&CONFIRM]), "y yes · n no");
+    assert_eq!(
+        hints(&active(&crate::fixtures::on_form(&["gordon"]))),
+        "Enter save · Ctrl+s save and start · Tab next field · Esc close"
+    );
 }
 
 /// A key's outcome: the effects of pressing it on the app and the app
