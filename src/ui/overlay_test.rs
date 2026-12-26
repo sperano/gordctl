@@ -203,3 +203,45 @@ fn no_color_set_to_anything_but_empty_turns_colours_off() {
     assert!(!color_enabled(Some(OsStr::new("1"))));
     assert!(!color_enabled(Some(OsStr::new("0"))));
 }
+
+/// Task 151's page with the date prompt holding text and error.
+fn with_prompt(text: &str, error: Option<&str>) -> App {
+    let mut a = on_task(&["ASK"]);
+    let mut input = crate::app::input::TextInput::default();
+    input.set_text(text);
+    a.modal = Some(Modal::Prompt(crate::app::settings::Prompt {
+        task: crate::app::outbox::Target {
+            id: "151".into(),
+            label: "#151 Rust TUI".into(),
+        },
+        input,
+        error: error.map(str::to_owned),
+    }));
+    a
+}
+
+#[test]
+fn the_date_prompt_shows_the_task_what_it_takes_its_line_and_keys() {
+    let shown = smallest(&with_prompt("2027-01", None));
+    assert!(has(&shown, " Snooze until "), "{shown:#?}");
+    assert!(has(&shown, "│#151 Rust TUI"), "{shown:#?}");
+    assert!(has(&shown, crate::app::settings::DATE_HINT), "{shown:#?}");
+    assert!(has(&shown, "│> 2027-01"), "{shown:#?}");
+    assert!(has(&shown, "│Enter snooze · Esc cancel"), "{shown:#?}");
+    assert!(shown[usize::from(MIN_HEIGHT) - 1].starts_with("Enter snooze · Esc cancel"));
+    let shown = smallest(&with_prompt("soon", Some("bad date")));
+    assert!(has(&shown, "│bad date"), "{shown:#?}");
+}
+
+#[test]
+fn the_date_prompt_puts_the_cursor_after_the_text() {
+    let a = with_prompt("2027", None);
+    let mut t = Terminal::new(TestBackend::new(MIN_WIDTH, MIN_HEIGHT)).unwrap();
+    t.draw(|f| draw(f, &a, true, &mut crate::ui::Cache::default()))
+        .unwrap();
+    let buf = t.backend().buffer().clone();
+    let pos = t.get_cursor_position().unwrap();
+    let row = rows(&buf)[usize::from(pos.y)].clone();
+    let before: String = row.chars().take(usize::from(pos.x)).collect();
+    assert!(before.ends_with("│> 2027"), "{row:?} at {pos:?}");
+}

@@ -82,3 +82,13 @@ fn several_choices_are_the_marked_items_even_filtered_out() {
     p.push('z');
     assert_eq!(p.chosen(), vec![3]);
 }
+
+#[test]
+fn several_choices_are_none_once_every_mark_is_taken_off() {
+    let mut p = picker(true);
+    p.step(2);
+    p.toggle();
+    p.toggle();
+    assert!(p.marked.is_empty());
+    assert_eq!(p.chosen(), Vec::<usize>::new(), "not the highlighted one");
+}

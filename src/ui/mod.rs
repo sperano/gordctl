@@ -89,6 +89,7 @@ fn draw_app(frame: &mut Frame, app: &App, cache: &mut Cache) {
     match &app.modal {
         Some(Modal::Confirm(c)) => overlay::confirm(frame, main, c),
         Some(Modal::Picker(p)) => overlay::picker(frame, main, p),
+        Some(Modal::Prompt(p)) => overlay::prompt(frame, main, p),
         None => {}
     }
     help::draw(frame, main, app);

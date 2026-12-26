@@ -9,6 +9,7 @@ use super::keymap::Action;
 use super::keys::types_text;
 use super::outbox::Target;
 use super::picker::{Pick, Picker};
+use super::settings::Prompt;
 use super::{App, Effect};
 use crate::api::commands::Command;
 use crate::api::model::ProjectMark;
@@ -18,6 +19,8 @@ use crate::api::model::ProjectMark;
 pub enum Modal {
     Confirm(Confirm),
     Picker(Picker),
+    /// The snooze's date prompt.
+    Prompt(Prompt),
 }
 
 /// What a confirmed dialog does.
@@ -108,6 +111,15 @@ impl App {
                 }
                 _ => {}
             },
+            Some(Modal::Prompt(p)) => match action {
+                Some(Action::Choose) => return self.prompt_entered(),
+                Some(Action::Close) => self.modal = None,
+                _ => {
+                    if p.input.key(k) {
+                        p.error = None;
+                    }
+                }
+            },
             None => {}
         }
         vec![]
@@ -130,6 +142,13 @@ impl App {
             return vec![];
         };
         let chosen = p.chosen();
+        if let Pick::Tags { task } = &p.pick
+            && (p.toggled || !chosen.is_empty())
+        {
+            let (task, items) = (task.clone(), p.items.clone());
+            self.modal = None;
+            return self.tags_chosen(task, &items, &chosen);
+        }
         let Some(&first) = chosen.first() else {
             return vec![];
         };
@@ -152,6 +171,17 @@ impl App {
                 let agent = (first > 0).then_some(item);
                 self.ask_or_send(task, Command::Start { agent })
             }
+            Pick::Settings {
+                task,
+                settings,
+                read,
+            } => self.setting_chosen(task, settings[first], &read),
+            Pick::Choice { task, mut choices } => {
+                let choice = choices.swap_remove(first);
+                self.setting_choice(task, choice)
+            }
+            // Taken above: it reads every item chosen.
+            Pick::Tags { .. } => vec![],
         }
     }
 }

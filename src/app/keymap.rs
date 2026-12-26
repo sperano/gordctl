@@ -36,6 +36,7 @@ pub enum Action {
     Favorite,
     Archive,
     Commands,
+    Settings,
     Filter,
     ClearFilter,
     Keep,
@@ -326,8 +327,8 @@ pub static TASK: Section = Section {
     title: "Task page",
     bindings: &[
         hint(&[ch('a'), ch('m')], Action::Reply, "reply"),
-        bind(&[ch('o')], Action::Links, "links"),
         hint(&[ch('x')], Action::Commands, "commands"),
+        bind(&[ch('s')], Action::Settings, "settings"),
         bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "scroll up"),
         bind(
             &[ch('j'), plain(KeyCode::Down)],
@@ -348,11 +349,12 @@ pub static TASK: Section = Section {
     ],
 };
 
-/// The task page's keys of its details: the selected task or pull
-/// request, the browser and the clipboard.
+/// The task page's keys of its links: the page's links, the details'
+/// selected task or pull request, the browser and the clipboard.
 pub static TASK_LINKS: Section = Section {
     title: "Task links",
     bindings: &[
+        bind(&[ch('o')], Action::Links, "links"),
         bind(&[plain(KeyCode::Enter)], Action::Open, "open selected"),
         bind(&[ch('p')], Action::OpenPr, "open the PR"),
         bind(&[ch('w')], Action::OpenWeb, "open web page"),
@@ -483,6 +485,15 @@ pub static PICKER: Section = Section {
     ],
 };
 
+/// The date prompt's keys; any other key edits its line.
+pub static PROMPT: Section = Section {
+    title: "Snooze until",
+    bindings: &[
+        hint(&[plain(KeyCode::Enter)], Action::Choose, "snooze"),
+        hint(&[plain(KeyCode::Esc)], Action::Close, "cancel"),
+    ],
+};
+
 /// The keys of a picker of several choices.
 pub static PICKER_MULTI: Section = Section {
     title: "Several choices",
@@ -564,6 +575,7 @@ pub fn active(app: &App) -> Vec<&'static Section> {
     }
     match &app.modal {
         Some(Modal::Confirm(_)) => vec![&ALWAYS, &CONFIRM],
+        Some(Modal::Prompt(_)) => vec![&ALWAYS, &PROMPT],
         Some(Modal::Picker(p)) => {
             let mut out = vec![&ALWAYS];
             out.extend(picker_sections(p));

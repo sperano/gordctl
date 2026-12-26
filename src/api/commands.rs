@@ -39,11 +39,25 @@ pub enum Command {
     RunSteps,
     /// Turns the task's fix-suggestions flag on (true) or off.
     SetFixSuggestions(bool),
+    /// The agent the task's next runs take.
+    SetAgent(String),
+    /// The task's mode: OPS with its target, or DO (target None).
+    SetMode {
+        mode: String,
+        ops_target: Option<String>,
+    },
+    /// The task's account choice ("": the runner's default).
+    SetAccount(String),
+    /// The task's cores and memory choices, set together ("": the default).
+    SetResources {
+        cores: String,
+        memory: String,
+    },
 }
 
 /// Every command, with placeholder arguments: what the schema test sends.
 #[cfg(test)]
-pub const ALL: [Command; 10] = [
+pub const ALL: [Command; 14] = [
     Command::Start { agent: None },
     Command::Cancel,
     Command::Restart,
@@ -54,6 +68,16 @@ pub const ALL: [Command; 10] = [
     Command::CancelMergeWhenGreen,
     Command::RunSteps,
     Command::SetFixSuggestions(true),
+    Command::SetAgent(String::new()),
+    Command::SetMode {
+        mode: String::new(),
+        ops_target: None,
+    },
+    Command::SetAccount(String::new()),
+    Command::SetResources {
+        cores: String::new(),
+        memory: String::new(),
+    },
 ];
 
 impl Command {
@@ -70,6 +94,10 @@ impl Command {
             Self::CancelMergeWhenGreen => "cancelMergeWhenGreen",
             Self::RunSteps => "runSteps",
             Self::SetFixSuggestions(_) => "setFixSuggestions",
+            Self::SetAgent(_) => "setAgent",
+            Self::SetMode { .. } => "setMode",
+            Self::SetAccount(_) => "setAccount",
+            Self::SetResources { .. } => "setResources",
         }
     }
 
@@ -79,6 +107,16 @@ impl Command {
         let (params, args) = match self {
             Self::Start { .. } => (", $agent: String", ", agent: $agent"),
             Self::SetFixSuggestions(_) => (", $on: Boolean!", ", on: $on"),
+            Self::SetAgent(_) => (", $agent: String!", ", agent: $agent"),
+            Self::SetMode { .. } => (
+                ", $mode: TaskMode!, $opsTarget: OpsTarget",
+                ", mode: $mode, opsTarget: $opsTarget",
+            ),
+            Self::SetAccount(_) => (", $account: String!", ", account: $account"),
+            Self::SetResources { .. } => (
+                ", $cores: String!, $memory: String!",
+                ", cores: $cores, memory: $memory",
+            ),
             _ => ("", ""),
         };
         format!(
@@ -93,6 +131,16 @@ impl Command {
         match self {
             Self::Start { agent } => v["agent"] = json!(agent),
             Self::SetFixSuggestions(on) => v["on"] = json!(on),
+            Self::SetAgent(agent) => v["agent"] = json!(agent),
+            Self::SetMode { mode, ops_target } => {
+                v["mode"] = json!(mode);
+                v["opsTarget"] = json!(ops_target);
+            }
+            Self::SetAccount(account) => v["account"] = json!(account),
+            Self::SetResources { cores, memory } => {
+                v["cores"] = json!(cores);
+                v["memory"] = json!(memory);
+            }
             _ => {}
         }
         v
