@@ -22,6 +22,9 @@ clients)"). `README.md` has its usage and keys.
 - Tests use an in-process fake server (`wiremock`), never a live Gordon,
   no real clock, sleep or randomness in an assertion: the stream loop
   takes an injected wait (`stream::follow_with`).
+- The smallest terminal laid out for is `ui::MIN_WIDTH` by
+  `ui::MIN_HEIGHT` (120x30): the owner's terminals are larger than
+  80x24, so no short names or layout fallbacks to fit 80x24.
 - No I/O in `src/app`: keys and answers go to `App`, which returns the
   `Effect`s `runtime::Executor` runs.
 

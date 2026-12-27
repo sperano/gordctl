@@ -5,7 +5,7 @@ use crate::app::{App, Msg};
 use crate::fixtures::{app, drawn, pods};
 
 const WIDTH: u16 = 140;
-const HEIGHT: u16 = 24;
+const HEIGHT: u16 = crate::ui::MIN_HEIGHT;
 
 fn has(rows: &[String], want: &str) -> bool {
     rows.iter().any(|r| r.contains(want))

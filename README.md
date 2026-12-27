@@ -60,11 +60,8 @@ setting to fix. `gordctl --version` prints its version.
 
 ### Keys
 
-The tab bar shows the host, then a tab per screen. When the tabs do
-not fit the terminal's width they take short names (`Chat`, `Bell`
-notifications, `Find` search, `Imgs` image builds, `Lims` limits),
-and the host is clipped, or left out once it has no room; an unread
-count past 99 shows as `99+`.
+The tab bar shows the host, clipped to the room the tabs leave, then a
+tab per screen; an unread count past 99 shows as `99+`.
 
 | Where | Keys |
 | --- | --- |
@@ -123,7 +120,7 @@ The status line names the keys taken now; `?` lists them all, from the
 same key map the keys are handled by. Its notices are marked `•` info,
 `✓` success or `✗` error, shown at least 2 s before a newer one replaces
 them, then 6 s in all (15 s for an error). The screens need at least
-80x24; a smaller terminal shows a message instead. `NO_COLOR` set to
+120x30; a smaller terminal shows a message instead. `NO_COLOR` set to
 anything but empty draws without colours.
 
 The board shows its status columns side by side when each gets at

@@ -14,10 +14,8 @@ use crate::fixtures::{
 };
 use crate::stream::{Event, Status, Update};
 
-const WIDTH: u16 = 100;
-const HEIGHT: u16 = 24;
-/// Wide enough for the full tabs and the host.
-const WIDE: u16 = 120;
+const WIDTH: u16 = MIN_WIDTH;
+const HEIGHT: u16 = MIN_HEIGHT;
 
 /// The screen app draws, one string per row, trailing blanks trimmed.
 fn screen(app: &App) -> Vec<String> {
@@ -55,7 +53,7 @@ fn inbox_lists_its_sections_and_the_tab_bar_names_the_host() {
         }),
     ));
     assert_eq!(
-        drawn(&a, WIDE, HEIGHT)[0],
+        drawn(&a, WIDTH, HEIGHT)[0],
         " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [4] Notifications [/] Search [5] Builds [6] Pods [7] Limits"
     );
     let rows = screen(&a);
@@ -269,54 +267,21 @@ fn the_tab_bar_counts_the_unread_once_read_and_keeps_it_beside_a_long_host() {
     assert_eq!(unread_tab_style(&a), (Color::Yellow, true), "some unread");
     assert_eq!(
         screen(&a)[0],
-        " [1] Inbox [2] Board [3] Chats [4] Notifications (73) [/] Search [5] Builds [6] Pods [7] Limits",
-        "no room for the host"
+        " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [4] Notifications (73) [/] Search [5] Builds [6] Pods [7] Limits"
     );
-    a.host = "h".repeat(usize::from(WIDE));
-    let top = &drawn(&a, WIDE, HEIGHT)[0];
+    a.host = "h".repeat(usize::from(WIDTH));
+    let top = &drawn(&a, WIDTH, HEIGHT)[0];
     assert!(
         top.ends_with("[3] Chats [4] Notifications (73) [/] Search [5] Builds [6] Pods [7] Limits"),
         "{top}"
     );
-    assert_eq!(top.chars().count(), usize::from(WIDE), "{top}");
+    assert_eq!(top.chars().count(), usize::from(WIDTH), "{top}");
     assert!(top.starts_with(" Gordon · hhh"), "{top}");
     assert!(top.contains("h… "), "{top}");
     a.screen = Screen::Task;
     assert!(
         screen(&a)[0].ends_with("[4] Notifications (73) [/] Search [5] Builds [6] Pods [7] Limits"),
         "every screen"
-    );
-}
-
-#[test]
-fn the_tabs_take_their_short_names_and_cap_the_count_when_the_full_ones_do_not_fit() {
-    let mut a = app();
-    a.update(Msg::Notifications(
-        1,
-        Ok(Notifications {
-            unread: 1000,
-            items: vec![],
-        }),
-    ));
-    let top = &drawn(&a, MIN_WIDTH, MIN_HEIGHT)[0];
-    assert_eq!(
-        top,
-        " [1] Inbox [2] Board [3] Chat [4] Bell (99+) [/] Find [5] Imgs [6] Pods [7] Lims"
-    );
-    assert_eq!(top.chars().count(), usize::from(MIN_WIDTH));
-}
-
-#[test]
-fn the_host_shows_once_one_of_its_characters_fits() {
-    let a = app();
-    // The full tabs take 90 columns and the host's frame 11.
-    assert_eq!(
-        drawn(&a, 101, HEIGHT)[0],
-        " [1] Inbox [2] Board [3] Chats [4] Notifications [/] Search [5] Builds [6] Pods [7] Limits"
-    );
-    assert_eq!(
-        drawn(&a, 102, HEIGHT)[0],
-        " Gordon · …  [1] Inbox [2] Board [3] Chats [4] Notifications [/] Search [5] Builds [6] Pods [7] Limits"
     );
 }
 

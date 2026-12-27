@@ -10,7 +10,7 @@ use crate::stream::Status;
 use crate::stream::builds::BuildsUpdate;
 
 const WIDTH: u16 = 120;
-const HEIGHT: u16 = 24;
+const HEIGHT: u16 = crate::ui::MIN_HEIGHT;
 
 fn has(rows: &[String], want: &str) -> bool {
     rows.iter().any(|r| r.contains(want))
@@ -175,9 +175,10 @@ fn the_output_replaces_the_list_with_its_lines_and_state() {
 #[test]
 fn a_scrolled_output_draws_the_window_above_the_tail() {
     const SCROLL: usize = 5;
+    const EVENTS: usize = 40;
     let mut a = on_builds(Some(builds()));
     a.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    let events = (0..30)
+    let events = (0..EVENTS)
         .map(|i| raw(&i.to_string(), &format!("step {i}")))
         .collect();
     let read = OutputRead {
@@ -186,7 +187,7 @@ fn a_scrolled_output_draws_the_window_above_the_tail() {
             dropped: 0,
             task_uid: "u1".into(),
             run_name: "build-3".into(),
-            events: 30,
+            events: u64::try_from(EVENTS).unwrap(),
             ended: "run_finished".into(),
         },
         events,
@@ -195,12 +196,16 @@ fn a_scrolled_output_draws_the_window_above_the_tail() {
     a.update(Msg::BuildOutput(2, Ok(Some(read))));
     a.ops.builds.output.as_mut().unwrap().scroll = SCROLL;
     let rows = drawn(&a, WIDTH, HEIGHT);
-    // 20 rows end 5 lines above the tail: steps 5 to 24.
-    assert!(has(&rows, "│step 5 "), "{rows:#?}");
-    assert!(has(&rows, "│step 24 "), "{rows:#?}");
-    assert!(!has(&rows, "│step 4 "), "{rows:#?}");
-    assert!(!has(&rows, "│step 25 "), "{rows:#?}");
-    assert!(!has(&rows, "│step 29 "), "{rows:#?}");
+    // The window's rows (all but the tab bar, the borders and the status
+    // line) end SCROLL lines above the tail: steps 9 to 34.
+    let window = usize::from(HEIGHT - 4);
+    let last = EVENTS - 1 - SCROLL;
+    let first = last + 1 - window;
+    assert_eq!((first, last), (9, 34));
+    assert!(has(&rows, &format!("│step {first} ")), "{rows:#?}");
+    assert!(has(&rows, &format!("│step {last} ")), "{rows:#?}");
+    assert!(!has(&rows, &format!("│step {} ", first - 1)), "{rows:#?}");
+    assert!(!has(&rows, &format!("│step {} ", last + 1)), "{rows:#?}");
 }
 
 #[test]

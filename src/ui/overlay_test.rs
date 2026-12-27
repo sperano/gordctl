@@ -138,7 +138,7 @@ fn every_screen_fits_the_smallest_terminal() {
         let shown = smallest(&a);
         assert_eq!(
             shown[0],
-            " [1] Inbox [2] Board [3] Chat [4] Bell [/] Find [5] Imgs [6] Pods [7] Lims"
+            " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [4] Notifications [/] Search [5] Builds [6] Pods [7] Limits"
         );
         let hints = keymap::hints(&keymap::active(&a));
         assert_eq!(shown[usize::from(MIN_HEIGHT) - 1], hints);
@@ -153,7 +153,7 @@ fn a_smaller_terminal_gets_a_message_instead_of_the_screens() {
         let text = shown.join(" ");
         assert!(
             text.contains(&format!(
-                "gordctl needs a terminal of at least 80x24; this one is {w}x{h}."
+                "gordctl needs a terminal of at least 120x30; this one is {w}x{h}."
             )),
             "{shown:#?}"
         );

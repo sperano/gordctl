@@ -28,8 +28,8 @@ use crate::app::{App, Modal, Screen, keymap};
 pub use cache::Cache;
 
 /// The smallest terminal the screens are laid out for.
-pub const MIN_WIDTH: u16 = 80;
-pub const MIN_HEIGHT: u16 = 24;
+pub const MIN_WIDTH: u16 = 120;
+pub const MIN_HEIGHT: u16 = 30;
 
 /// Whether colours are used, given the value of `NO_COLOR`: any
 /// non-empty value turns them off (no-color.org).
@@ -99,31 +99,24 @@ fn draw_app(frame: &mut Frame, app: &App, cache: &mut Cache) {
 struct Tab {
     key: &'static str,
     name: &'static str,
-    /// The name when the full names do not fit.
-    short: &'static str,
     screen: Screen,
 }
 
-const fn tab(key: &'static str, name: &'static str, short: &'static str, screen: Screen) -> Tab {
-    Tab {
-        key,
-        name,
-        short,
-        screen,
-    }
+const fn tab(key: &'static str, name: &'static str, screen: Screen) -> Tab {
+    Tab { key, name, screen }
 }
 
-/// The tab bar's tabs. The short names fit `MIN_WIDTH` with every tab
-/// and the widest unread count (`UNREAD_SHOWN_MAX`).
+/// The tab bar's tabs. They fit `MIN_WIDTH` with the widest unread
+/// count (`UNREAD_SHOWN_MAX`) and room for the host.
 const TABS: [Tab; 8] = [
-    tab("1", "Inbox", "Inbox", Screen::Inbox),
-    tab("2", "Board", "Board", Screen::Board),
-    tab("3", "Chats", "Chat", Screen::Chats),
-    tab("4", "Notifications", "Bell", Screen::Notifications),
-    tab("/", "Search", "Find", Screen::Search),
-    tab("5", "Builds", "Imgs", Screen::Builds),
-    tab("6", "Pods", "Pods", Screen::Pods),
-    tab("7", "Limits", "Lims", Screen::Limits),
+    tab("1", "Inbox", Screen::Inbox),
+    tab("2", "Board", Screen::Board),
+    tab("3", "Chats", Screen::Chats),
+    tab("4", "Notifications", Screen::Notifications),
+    tab("/", "Search", Screen::Search),
+    tab("5", "Builds", Screen::Builds),
+    tab("6", "Pods", Screen::Pods),
+    tab("7", "Limits", Screen::Limits),
 ];
 
 /// The largest unread count the tab bar spells out; more shows as
@@ -131,29 +124,18 @@ const TABS: [Tab; 8] = [
 const UNREAD_SHOWN_MAX: u32 = 99;
 
 /// The tab bar, width wide: the host, clipped to leave the tabs room,
-/// then the tabs (the pods' only while offered). The tabs take their
-/// short names when the full ones do not fit, and the host is left
-/// out when not even one of its characters fits.
+/// then the tabs (the pods' only while offered).
 fn tabs(app: &App, width: usize) -> Line<'static> {
-    let mut spans = tab_spans(app, false);
-    if spans_width(&spans) > width {
-        spans = tab_spans(app, true);
-    }
-    let frame = HOST_FRAME.chars().count();
-    let room = width.saturating_sub(spans_width(&spans));
-    if room > frame {
-        let host = crate::text::clip_to(&app.host, room - frame);
-        spans.insert(0, Span::from(format!(" Gordon · {host} ")).bold());
-    }
+    let mut spans = tab_spans(app);
+    let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+    let room = width.saturating_sub(used + HOST_FRAME.chars().count());
+    let host = crate::text::clip_to(&app.host, room);
+    spans.insert(0, Span::from(format!(" Gordon · {host} ")).bold());
     Line::from(spans)
 }
 
-fn spans_width(spans: &[Span]) -> usize {
-    spans.iter().map(|s| s.content.chars().count()).sum()
-}
-
-/// The tabs' spans, each after a space, with their short names or not.
-fn tab_spans(app: &App, short: bool) -> Vec<Span<'static>> {
+/// The tabs' spans, each after a space.
+fn tab_spans(app: &App) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     for t in &TABS {
         if t.screen == Screen::Pods && !app.pods_offered() {
@@ -165,8 +147,7 @@ fn tab_spans(app: &App, short: bool) -> Vec<Span<'static>> {
         } else {
             Style::new()
         };
-        let name = if short { t.short } else { t.name };
-        let mut label = format!("[{}] {name}", t.key);
+        let mut label = format!("[{}] {}", t.key, t.name);
         if let (Screen::Notifications, Some(n)) = (t.screen, app.notifications.unread) {
             label = format!("{label} ({})", unread_label(n));
             if n > 0 {

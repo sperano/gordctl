@@ -3,7 +3,7 @@ use ratatui::backend::TestBackend;
 use ratatui::text::Line;
 
 use super::*;
-use crate::app::keymap::{ALWAYS, BOARD, LIST, SCREENS, TASK};
+use crate::app::keymap::{LIST, SCREENS, TASK};
 use crate::app::{Help, Screen};
 use crate::fixtures::{app, on_task};
 use crate::ui::{MIN_HEIGHT, MIN_WIDTH};
@@ -82,20 +82,6 @@ fn sections_too_tall_go_side_by_side_unsplit() {
         )
     );
     assert_eq!(got[11], "  q       quit");
-}
-
-#[test]
-fn sections_the_in_order_fill_leaves_too_wide_take_the_narrowest_split_that_fits() {
-    // In order, Everywhere and List fill the first column, leaving Board
-    // and Screens a column each: 81 columns.
-    let got = texts(&lines(&[&ALWAYS, &LIST, &BOARD, &SCREENS], 74, 16));
-    assert_eq!(got.len(), 16, "List and Board: {got:#?}");
-    let words: Vec<&str> = got[0].split_whitespace().collect();
-    assert_eq!(words, ["Everywhere", "List", "Screens"], "{got:#?}");
-    assert_eq!(got[12].trim_start(), "Board", "{got:#?}");
-    assert_eq!(got[12].find("Board"), got[0].find("List"), "{got:#?}");
-    assert!(got[11].ends_with("  q       quit"), "{got:#?}");
-    assert!(got.iter().all(|r| r.chars().count() <= 74), "{got:#?}");
 }
 
 #[test]
