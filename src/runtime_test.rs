@@ -347,11 +347,16 @@ async fn an_opened_link_answers_what_its_opener_did() {
     let mut e = Executor::new(client("http://127.0.0.1:9"), tx, no_alerts(), None);
     e.opener = "true";
     e.run(vec![Effect::OpenUrl("https://x.y".into())]);
-    assert!(matches!(rx.recv().await, Some(Msg::Opened(Ok(())))));
+    assert!(matches!(rx.recv().await, Some(Msg::Opened(u, Ok(()))) if u == "https://x.y"));
     e.opener = "false";
     e.run(vec![Effect::OpenUrl("https://x.y".into())]);
     match rx.recv().await {
-        Some(Msg::Opened(Err(why))) => assert_eq!(why, "false failed (exit status: 1)"),
+        Some(Msg::Opened(u, Err(why))) => {
+            assert_eq!(
+                (u.as_str(), why.as_str()),
+                ("https://x.y", "false failed (exit status: 1)")
+            );
+        }
         other => panic!("unexpected answer {other:?}"),
     }
 }
@@ -751,5 +756,107 @@ async fn the_builds_subscription_tags_its_updates_and_a_new_one_or_a_stop_aborts
     assert!(
         matches!(closed, Ok(None)),
         "the replaced subscription was not aborted"
+    );
+}
+
+#[tokio::test]
+async fn task_creation_effects_answer_their_number_edit_or_key() {
+    use crate::api::newtask::NewTask;
+    use crate::app::newtask::NewTaskEffect;
+    let s = MockServer::start().await;
+    let parsed = json!({"parseQuickAdd": {"line": "fix", "title": "fix", "project": "g",
+        "agent": null, "mode": "DO", "effort": null, "cores": null, "memory": null,
+        "local": false, "manualSteps": false, "autoMerge": false, "ok": true, "problems": [],
+        "relations": [], "chips": []}});
+    for (matcher, answer) in [
+        (
+            json!({"variables": {"line": "fix", "project": "g"}}),
+            parsed,
+        ),
+        (
+            json!({"variables": {"key": "k1", "title": "fix"}}),
+            json!({"createTask": {"project": "g", "command": "create-task", "duplicate": false}}),
+        ),
+        (
+            json!({"variables": {"project": "g", "key": "k2"}}),
+            json!({"createTaskOutcome": {"state": "RECORDED", "unchanged": false, "reason": null}}),
+        ),
+        (
+            json!({"variables": {"query": "fix"}}),
+            json!({"searchTasks": [{"id": "77", "project": "g", "title": "fix", "status": "BACKLOG",
+                "mode": "DO", "agent": null, "updatedAt": "2026-12-23T10:00:00Z", "tags": []}]}),
+        ),
+    ] {
+        Mock::given(body_partial_json(matcher))
+            .respond_with(data(&answer))
+            .mount(&s)
+            .await;
+    }
+    Mock::given(body_string_contains("newTaskOptions"))
+        .respond_with(data(&json!({"newTaskOptions": []})))
+        .mount(&s)
+        .await;
+    let (mut e, mut rx) = exec(&s);
+    let run = |e: &mut Executor, fx: NewTaskEffect| e.run(vec![Effect::NewTask(fx)]);
+    run(&mut e, NewTaskEffect::LoadOptions(5));
+    assert!(matches!(rx.recv().await, Some(Msg::NewTaskOptions(5, Ok(o))) if o.is_empty()));
+    run(
+        &mut e,
+        NewTaskEffect::QuickAddTimer {
+            edit: 6,
+            after: Duration::ZERO,
+        },
+    );
+    assert!(matches!(rx.recv().await, Some(Msg::QuickAddTimer(6))));
+    let (line, project) = ("fix".into(), Some("g".into()));
+    run(
+        &mut e,
+        NewTaskEffect::Parse {
+            line,
+            project,
+            edit: 7,
+        },
+    );
+    assert!(matches!(rx.recv().await, Some(Msg::QuickAdd(7, Ok(q))) if q.title == "fix"));
+    let task = NewTask {
+        project: "g".into(),
+        title: "fix".into(),
+        description: String::new(),
+        fields: crate::api::newtask::Fields::default(),
+    };
+    let key = "k1".to_string();
+    run(
+        &mut e,
+        NewTaskEffect::Create {
+            key,
+            task: Box::new(task),
+        },
+    );
+    assert!(
+        matches!(rx.recv().await, Some(Msg::CreateSent(k, Ok(r))) if k == "k1" && !r.duplicate)
+    );
+    let (project, key) = ("g".to_string(), "k2".to_string());
+    run(
+        &mut e,
+        NewTaskEffect::PollOutcome {
+            project,
+            key,
+            after: Duration::ZERO,
+        },
+    );
+    assert!(
+        matches!(rx.recv().await, Some(Msg::CreateOutcome(k, Ok(o))) if k == "k2" && o.state == "RECORDED")
+    );
+    let (key, project, title) = ("k3".to_string(), "g".to_string(), "fix".to_string());
+    run(
+        &mut e,
+        NewTaskEffect::Find {
+            key,
+            project,
+            title,
+        },
+    );
+    assert!(
+        matches!(rx.recv().await, Some(Msg::CreatedFound(k, Ok(Some(id)))) if k == "k3" && id == "77")
     );
 }

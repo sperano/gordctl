@@ -5,6 +5,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
 
+use super::input::TextInput;
 use super::output::Output;
 use super::runs::RunList;
 use crate::api::model::{Draft, RunEventData, Task, TaskSummary, TranscriptEntry};
@@ -18,12 +19,15 @@ pub const DEFAULT_MODE: &str = "ASK";
 pub enum Focus {
     Thread,
     Run,
+    /// The details pane: its keys move the selection.
+    Details,
 }
 
 /// The reply box.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Compose {
-    pub text: String,
+    /// The text and its cursor.
+    pub input: TextInput,
     /// The index of the mode in the task's message modes.
     pub mode: usize,
     /// The idempotency key of the box's next new send, or of its last.
@@ -129,6 +133,8 @@ pub struct TaskView {
     /// read before.
     pub gone: bool,
     pub focus: Focus,
+    /// The details pane's selected item (`TaskView::detail_links`).
+    pub details_selected: usize,
     pub compose: Option<Compose>,
 }
 
@@ -156,6 +162,7 @@ impl TaskView {
             thread_max: Cell::new(0),
             gone: false,
             focus: Focus::Thread,
+            details_selected: 0,
             compose: None,
         }
     }
@@ -176,6 +183,7 @@ impl TaskView {
         );
         self.task = Some(task);
         self.sync_output();
+        self.step_details(0);
     }
 
     /// The task stream is (re)opened from a transcript entry: it sends
@@ -253,7 +261,9 @@ impl TaskView {
 
     fn close_run_pane_if_empty(&mut self) {
         if !self.has_runs() {
-            self.focus = Focus::Thread;
+            if self.focus == Focus::Run {
+                self.focus = Focus::Thread;
+            }
             self.expanded = false;
             self.search = None;
         }
@@ -330,6 +340,7 @@ impl TaskView {
                     .saturating_add_signed(lines)
                     .min(self.thread_max.get());
             }
+            (Focus::Details, _) => self.step_details(-lines),
         }
     }
 
@@ -342,6 +353,7 @@ impl TaskView {
             }
             (Focus::Run, None) => {}
             (Focus::Thread, _) => self.thread_scroll = 0,
+            (Focus::Details, _) => self.last_detail(),
         }
     }
 
@@ -352,9 +364,10 @@ impl TaskView {
             .map_or(&[], |t| t.message_modes.as_slice())
     }
 
-    /// Opens the reply box in the ask mode when the task takes it, else
-    /// its first mode; false when it takes no message.
-    pub fn open_compose(&mut self, key: String) -> bool {
+    /// Opens the reply box: the draft kept for the task when there is
+    /// one, else an empty box in the ask mode when the task takes it,
+    /// else in its first mode. False when the task takes no message.
+    pub fn open_compose(&mut self, key: String, draft: Option<Compose>) -> bool {
         if self.compose.is_some() {
             return true;
         }
@@ -362,15 +375,30 @@ impl TaskView {
         if modes.is_empty() {
             return false;
         }
-        let mode = modes.iter().position(|m| m == DEFAULT_MODE).unwrap_or(0);
-        self.compose = Some(Compose {
-            text: String::new(),
-            mode,
+        let default = modes.iter().position(|m| m == DEFAULT_MODE).unwrap_or(0);
+        let mut c = draft.unwrap_or_else(|| Compose {
+            input: TextInput::default(),
+            mode: default,
             key,
             sent: Vec::new(),
             sending: false,
         });
+        // The task's modes changed since the draft was kept.
+        if c.mode >= modes.len() {
+            c.mode = default;
+        }
+        self.compose = Some(c);
         true
+    }
+
+    /// Closes the reply box, answering what is worth keeping of it: its
+    /// text, mode and keys unless it is empty, and no send in flight (the
+    /// answer to this page's send will not reach it; a retry reuses the
+    /// key, so Gordon still decides the text once).
+    pub fn take_draft(&mut self) -> Option<Compose> {
+        let mut c = self.compose.take()?;
+        c.sending = false;
+        (!c.input.text().trim().is_empty()).then_some(c)
     }
 
     /// The reply box's mode.

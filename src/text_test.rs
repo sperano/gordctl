@@ -52,3 +52,14 @@ fn local_time_shows_a_time_in_the_zone_given_and_anything_else_as_it_is() {
     );
     assert_eq!(local_time("soon", &la), "soon");
 }
+
+#[test]
+fn clip_cols_counts_display_columns() {
+    assert_eq!(clip_cols("abc", 3), "abc", "fits");
+    assert_eq!(clip_cols("abcd", 3), "ab…");
+    assert_eq!(clip_cols("日本語", 6), "日本語", "two columns each");
+    assert_eq!(clip_cols("日本語", 5), "日本…");
+    assert_eq!(clip_cols("日本語", 4), "日…", "a glyph never split");
+    assert_eq!(clip_cols("abcd", 1), "…");
+    assert_eq!(clip_cols("abcd", 0), "");
+}

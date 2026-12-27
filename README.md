@@ -66,8 +66,8 @@ tab per screen; an unread count past 99 shows as `99+`.
 | Where | Keys |
 | --- | --- |
 | everywhere | `Ctrl+C` quit |
-| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4`/`n` notifications, `5` image builds, `6` pods, `7` limits, `/` search, `r` reload, `?` the screen's keys, `q` quit |
-| inbox and board | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `x` the selected task's commands, `f` filter, `F` clear the filter |
+| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4` notifications, `5` image builds, `6` pods, `7` limits, `/` search, `r` reload, `?` the screen's keys, `q` quit |
+| inbox and board | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `x` the selected task's commands, `f` filter, `F` clear the filter, `n` new task form, `N` quick add |
 | notifications | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `m` mark every notification listed read (no filter) |
 | chats | `j`/`k` or arrows move, `Enter` open |
 | filter line | type to narrow the list, `Enter` keep, `Esc` put back the filter the edit started from |
@@ -78,11 +78,16 @@ tab per screen; an unread count past 99 shows as `99+`.
 | build output | `j`/`k` scroll, `PgUp`/`PgDn`, `g` top, `G` tail, `x` cancel the build, `Esc` back to the builds |
 | pods | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` the pod's task |
 | limits | `j`/`k` scroll, `PgUp`/`PgDn`, `g`/`G` top/bottom |
-| task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `x` the task's commands, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` thread or run pane, `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
+| task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `x` the task's commands, `s` its settings, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` next pane (thread, run, details), `d` details pane (or back to the thread), `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
+| task details | `j`/`k` (or `PgUp`/`PgDn`, `G`) select a pull request or related task, `Enter` open it, `p` open the pull request (the selected one, else the newest), `w` open the task's web page, `y` copy its link |
 | run pane | `o` fold or unfold every tool call and result, `f` full screen, `/` search, `n`/`N` next/previous match, `g`/`Home` its start |
 | search box | type the text, `Enter` search, `Esc` close |
-| reply box | `Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter` or `Ctrl+J` new line, `Esc` close (asks first when text is typed) |
+| reply box | `Enter` or `Ctrl+Enter` send, `Tab` next mode (the task's `messageModes`, ask first when it takes one), `Alt+Enter`, `Shift+Enter` or `Ctrl+J` new line, `Ctrl+G` edit in `$VISUAL` (else `$EDITOR`, else `vi`), `Esc` close (the text is kept) |
+| editing | arrows, `Ctrl+B`/`F`/`P`/`N` move; `Ctrl`/`Alt`+arrows or `Alt+B`/`F` by word; `Home`/`End` or `Ctrl+A`/`E` the line; `Ctrl+Home`/`End` the text; `Backspace`/`Delete`, `Ctrl+W`/`Alt+D` a word, `Ctrl+U`/`K` to the line's start/end |
+| new task form | `Tab`/`Shift+Tab` next/previous field, `←`/`→` or `Space` change a choice, `Enter` save, `Ctrl+S` save and start (or ask), `Alt+Enter` or `Ctrl+J` new line in the description, `Esc` close (asks first when text was typed) |
+| quick add | type the line, `Enter` save, `Ctrl+S` save and start (or ask), `Esc` close (asks first when text was typed) |
 | confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
+| snooze date | type a date (`YYYY-MM-DD`) or a number of days, `Enter` snooze, `Esc` cancel |
 | picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
 | project picker | `Ctrl+F` add to or remove from the favourites, `Ctrl+A` archive or bring back |
 
@@ -93,6 +98,23 @@ tasks found are shown. `Enter` opens the task chosen, and `Esc` on its
 page comes back to the search. A query that is a task id (`12` or
 `#12`) opens that task directly on `Enter`, unless a task found was
 chosen with the arrows.
+
+`n` opens the new task form: the project (the board's, else the
+first), a title, a description, what Gordon's `newTaskOptions`
+offers the project (mode, ops target, agent, effort, cores, memory,
+account, auto merge), each at the project's default until changed, and
+the local and manual steps flags, off until set. `N` opens the quick-add line: Gordon reads it
+(`parseQuickAdd`) once the typing pauses for 150 ms, and its reading
+(project, title, fields, relations, problems) is shown under it; only
+a line whose reading is shown and has no problem is saved. A line
+naming no `+project` goes to the board's. A saved task is only
+stored: the form follows `createTaskOutcome` until Gordon created it,
+then opens it (found by its title in its project, as `createTask`
+answers no id), or stays with the reason Gordon gave. The task keeps
+one idempotency key until Gordon decides it, so a save after a lost
+answer resends that key and never creates two tasks; after a lost
+answer, a save in another project asks first. `Esc` once saved closes
+the form and leaves the task to Gordon. Attachments are not sent.
 
 `f` filters the inbox or the board by the tasks already read, as
 typed: a word must be in the title (or be the task's id), `+project`,
@@ -108,13 +130,31 @@ own filter across its reads and the board's projects.
 `x` on a task page, or on a selected inbox or board row, reads the task
 and lists the commands its state takes: start (with a choice of agent
 when the task has none), cancel, restart a failed run, re-review the
-pull request, merge when green (or stop it), run the post-merge steps,
-turn fixing review suggestions on or off, close as done or as won't do.
-Cancelling, closing, merging and post-merge steps ask first. Gordon
+pull request, merge it now (a task ready to merge whose auto merge is
+off, at the head Gordon found ready), merge when green (or stop it),
+run the post-merge steps, turn fixing review suggestions on or off,
+close as done or as won't do. Cancelling, closing, merging and
+post-merge steps ask first. Gordon
 queues each command and decides it later: the status line says it is
 stored, then whether it was done, changed nothing or was refused, with
 Gordon's reason. A command whose answer was lost is sent again under the
 same idempotency key when chosen again, so it is decided once.
+
+The details pane shows the task's status, mode, agent, effort,
+priority, tags, flags, snooze, open blockers and cost, its pull
+requests, its related tasks by kind (parents, subtasks, blocked by,
+blocking, related) and its runs with how they ended. A terminal at
+least 120 columns wide shows it beside the thread; a narrower one
+shows it in place of the thread while it has the focus. `Enter` on a
+related task opens its page; `Esc` goes back through the tasks visited
+that way, then to the list the first was opened from.
+
+The browser is opened with `open` on macOS, `xdg-open` elsewhere. The
+task's web page and its link are under the web app's URL, which is not
+the token listener's: pass `--web-url` (or set `GORDON_WEB_URL`), e.g.
+`--web-url https://gordon.example`; without it `o` and `y` say so. A
+link is copied with an OSC 52 escape sequence, which works over ssh
+but needs a terminal that accepts it (tmux: `set -g set-clipboard on`).
 
 The status line names the keys taken now; `?` lists them all, from the
 same key map the keys are handled by. Its notices are marked `•` info,
@@ -138,7 +178,14 @@ the task is gone. A task page reads up to five transcript pages, then
 follows the stream after the last entry; it reconnects as the web app
 does (3 s, doubling to 30 s, a 429's `Retry-After` honoured) and stops
 on a refused token, a task gone or an event it cannot read (`r` reads
-the page again). A send that fails without an answer keeps its text and
+the page again). The reply box moves and deletes by grapheme, so an accented letter,
+a flag or a wide character is one step and lines up in its cell. A
+paste is taken as text (bracketed paste): its newlines never send. The
+text left unsent when the box closes or the page is left is kept per
+task while `gordctl` runs; `a` brings it back. `Ctrl+G` hands the text
+to the editor, the terminal given back when it exits; an editor that
+fails or exits non-zero leaves the box's text as it was.
+A send that fails without an answer keeps its text and
 its idempotency key, so `Enter` retries it and Gordon decides it once;
 editing the text or changing the mode before the retry takes a new key.
 
@@ -151,6 +198,30 @@ A link shows its text; `o` (the run pane not focused) lists the page's
 links, bare URLs included, and opens the chosen one with `open` (macOS)
 or `xdg-open`: only `http` and `https` links are opened. Each entry is
 rendered once per width.
+
+### Task settings
+
+`s` on a task page reads the task and lists the settings it takes, each
+with its value now: its agent, mode (do, or ops with a target), account,
+cores and memory, priority, tags and snooze, and ending the snooze when
+it has one. Only the choices Gordon gives for the task are offered
+(`agents`, `opsTargets`, `accountChoices`, `coreChoices`,
+`memoryChoices`, the tags that exist), and a setting with none is left
+out. A closed task takes only its priority, its tags and the end of its
+snooze, an archived or deleted one only the end of its snooze, and a
+live agent run keeps its
+agent and mode. The account, cores and memory offer `default` (none
+chosen: Gordon's default); cores and memory are chosen one after the
+other and sent together. Tags are a picker of several choices: the
+task's are marked, `Tab` marks or unmarks one, and `no tags` clears
+them. A snooze lasts 1, 3, 7, 14 or 30 days, until no open task blocks
+it (when one does), or until a date typed: the start of that day in the
+local time zone, or a number of days from 1 to 365.
+
+The agent, mode, account, cores and memory are queued commands and
+followed as the task commands are (stored, then done, unchanged or
+refused). The priority, tags and snooze are written at once: the
+details pane shows the task Gordon answers.
 
 ### The run pane
 
@@ -278,7 +349,10 @@ spent: fix forward with the next one.
 
 ## Not done yet
 
-- Relations, task settings, subtask approvals, creating a task.
+- Relations, subtask approvals, new tags (the tag picker offers the tags
+  that exist); a new task's attachments, and its relations in the form (quick add sets them).
 - The run pane shows an agent's Markdown as its text.
 - The run pane folds every tool call and result at once, not one by one,
   and searches only the events it holds.
+- The details pane follows the stream for the status, mode and agent
+  only; the rest is as last read (`r` reads it again).

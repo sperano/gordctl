@@ -96,6 +96,31 @@ pub struct PullRequest {
     pub url: String,
 }
 
+/// The tasks related to a task, by kind (`Relations`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Relations {
+    pub parents: Vec<TaskSummary>,
+    pub subtasks: Vec<TaskSummary>,
+    pub blocked_by: Vec<TaskSummary>,
+    pub blocking: Vec<TaskSummary>,
+    pub related: Vec<TaskSummary>,
+}
+
+/// What a task's runs cost, as their runners reported it (`TaskCost`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskCost {
+    /// COMPLETE, PARTIAL or UNKNOWN.
+    pub status: String,
+    /// A decimal string of USD; None when no cost is known.
+    #[serde(default, rename = "costUSD")]
+    pub cost_usd: Option<String>,
+    /// Older run streams left out of the sum.
+    #[serde(default)]
+    pub omitted_runs: u32,
+}
+
 /// A transcript entry (`TranscriptEntry`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct TranscriptEntry {
@@ -123,6 +148,8 @@ pub struct TranscriptPage {
 }
 
 /// The task page (`Task`), with the first page of its transcript.
+// The flags are the schema's own, each independent of the others.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
@@ -133,6 +160,22 @@ pub struct Task {
     pub mode: String,
     #[serde(default)]
     pub agent: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+    pub local: bool,
+    pub manual_steps: bool,
+    pub fix_suggestions: bool,
+    /// The trusted merge-when-green label.
+    pub auto_merge: bool,
+    /// When the owner's timed snooze ends; None without one.
+    #[serde(default)]
+    pub snoozed_until: Option<String>,
+    pub snoozed_until_unblocked: bool,
+    /// The open tasks blocking it.
+    pub open_blockers: u32,
+    #[serde(default)]
+    pub priority: Option<String>,
+    pub tags: Vec<TaskTag>,
     pub kind: String,
     pub message_modes: Vec<String>,
     #[serde(default)]
@@ -141,12 +184,14 @@ pub struct Task {
     pub description_format: String,
     #[serde(default)]
     pub pull_requests: Vec<PullRequest>,
+    pub relations: Relations,
     /// The task's runs, most recently created first.
     #[serde(default)]
     pub runs: Vec<Run>,
     /// The stored output of the task's runs, oldest first.
     #[serde(default)]
     pub run_streams: Vec<RunStream>,
+    pub cost: TaskCost,
     pub transcript: TranscriptPage,
 }
 

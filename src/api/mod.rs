@@ -6,7 +6,9 @@ pub mod commands;
 pub mod error;
 pub mod infra;
 pub mod model;
+pub mod newtask;
 pub mod ops;
+pub mod settings;
 
 use std::time::Duration;
 

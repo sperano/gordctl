@@ -187,7 +187,7 @@ fn a_mark_answered_reads_the_list_again() {
 fn the_list_moves_opens_the_task_and_marks_all_read() {
     let mut a = app();
     a.update(Msg::Refresh);
-    work(a.key(press('n')));
+    work(a.key(press('4')));
     assert_eq!(a.screen, Screen::Notifications);
     answer(
         &mut a,
@@ -315,12 +315,10 @@ fn the_list_keys_move_the_selection_as_named() {
 }
 
 #[test]
-fn four_and_n_open_the_notifications_and_read_them() {
-    for key in ['4', 'n'] {
-        let mut a = app();
-        assert_eq!(a.screen, Screen::Inbox);
-        let fx = work(a.key(press(key)));
-        assert_eq!(a.screen, Screen::Notifications, "key {key}");
-        assert_eq!(fx, vec![Effect::LoadNotifications(2)], "key {key}");
-    }
+fn four_opens_the_notifications_and_reads_them() {
+    let mut a = app();
+    assert_eq!(a.screen, Screen::Inbox);
+    let fx = work(a.key(press('4')));
+    assert_eq!(a.screen, Screen::Notifications);
+    assert_eq!(fx, vec![Effect::LoadNotifications(2)]);
 }

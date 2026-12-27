@@ -14,7 +14,7 @@ fn on(read: Task) -> App {
     let mut a = app();
     a.open_task(read.id.clone());
     let g = a.task.as_ref().unwrap().generation;
-    a.update(Msg::Task(g, Ok(Some((read, false)))));
+    a.update(Msg::Task(g, Ok(Some((Box::new(read), false)))));
     a
 }
 
@@ -131,15 +131,18 @@ fn a_page_without_links_says_so() {
 #[test]
 fn a_browser_failure_is_told() {
     let mut a = app();
-    a.update(Msg::Opened(Err("xdg-open failed (exit status: 3)".into())));
+    a.update(Msg::Opened(
+        "https://x.y/".into(),
+        Err("xdg-open failed (exit status: 3)".into()),
+    ));
     assert_eq!(
         told(&a),
         Some((
             Level::Error,
-            "not opened: xdg-open failed (exit status: 3)".into()
+            "cannot open https://x.y/: xdg-open failed (exit status: 3)".into()
         ))
     );
     let mut b = app();
-    b.update(Msg::Opened(Ok(())));
+    b.update(Msg::Opened("https://x.y/".into(), Ok(())));
     assert_eq!(told(&b), None);
 }

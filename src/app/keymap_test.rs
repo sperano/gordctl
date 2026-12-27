@@ -2,8 +2,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
 use crate::app::Effect;
+use crate::app::Help;
 use crate::app::picker::{Pick, Picker};
-use crate::app::{Confirmed, Help};
 use crate::fixtures::{app, on_task};
 
 fn press(k: &Key) -> KeyEvent {
@@ -22,9 +22,13 @@ fn layers() -> Vec<(&'static str, App)> {
     let mut notifications = app();
     notifications.screen = Screen::Notifications;
     let mut compose = on_task(&["ASK"]);
-    compose.task.as_mut().unwrap().open_compose("k".into());
+    compose
+        .task
+        .as_mut()
+        .unwrap()
+        .open_compose("k".into(), None);
     let mut confirm = on_task(&["ASK"]);
-    confirm.confirm("Discard the reply", Confirmed::DiscardReply(1));
+    crate::fixtures::confirming(&mut confirm);
     let mut multi = app();
     let p = Picker::new("P".into(), vec!["a".into()], true, 0, Pick::Project);
     multi.modal = Some(Modal::Picker(p));
@@ -43,6 +47,15 @@ fn layers() -> Vec<(&'static str, App)> {
     output.ops.builds.output = Some(crate::app::buildoutput::OutputView::default());
     let mut no_pods = app();
     no_pods.ops.pods_on = Some(false);
+    let mut form = crate::fixtures::on_form(&["gordon"]);
+    if let Some(crate::app::newtask::Entry::Form(f)) =
+        form.new_task.as_mut().map(|nt| &mut nt.entry)
+    {
+        // A choice: Space and → both change it.
+        f.focus = crate::app::newtask::Field::Mode;
+    }
+    let mut quick = app();
+    quick.open_quick_add();
     vec![
         ("inbox", app()),
         ("board", board),
@@ -61,6 +74,8 @@ fn layers() -> Vec<(&'static str, App)> {
         ("pods", on(Screen::Pods)),
         ("limits", on(Screen::Limits)),
         ("no pods", no_pods),
+        ("form", form),
+        ("quick add", quick),
     ]
 }
 
@@ -87,13 +102,13 @@ fn every_key_named_resolves_to_its_bindings_action() {
 fn the_layers_take_their_own_keys() {
     let titles = |a: &App| active(a).iter().map(|s| s.title).collect::<Vec<_>>();
     let l = layers();
-    let want: [&[&str]; 17] = [
+    let want: [&[&str]; 19] = [
         &["Everywhere", "List", "Screens"],
         &["Everywhere", "List", "Board", "Screens"],
         &["Everywhere", "List", "Columns", "Board", "Screens"],
         &["Everywhere", "Chats", "Screens"],
         &["Everywhere", "Notifications", "Screens"],
-        &["Everywhere", "Task page", "Screens"],
+        &["Everywhere", "Task page", "Task links", "Screens"],
         &["Everywhere", "Reply box"],
         &["Everywhere", "Confirm"],
         &["Everywhere", "Picker", "Several choices", "Project"],
@@ -108,6 +123,11 @@ fn the_layers_take_their_own_keys() {
         &["Everywhere", "Pods", "Screens"],
         &["Everywhere", "Limits", "Screens"],
         &["Everywhere", "List", "Screens"],
+        &["Everywhere", "New task"],
+        &[
+            "Everywhere",
+            "Quick add (+project @agent *mode *flag !effort #12 cores: mem:)",
+        ],
     ];
     for ((name, a), want) in l.iter().zip(want) {
         assert_eq!(titles(a), want, "{name}");
@@ -149,6 +169,12 @@ fn keys_are_named_as_on_the_keyboard() {
         plain(KeyCode::End),
         plain(KeyCode::Backspace),
         ch(' '),
+        plain(KeyCode::Left),
+        plain(KeyCode::Right),
+        Key {
+            code: KeyCode::BackTab,
+            mods: KeyModifiers::NONE,
+        },
         plain(KeyCode::F(1)),
     ]
     .iter()
@@ -167,6 +193,9 @@ fn keys_are_named_as_on_the_keyboard() {
             "End",
             "Backspace",
             "Space",
+            "←",
+            "→",
+            "Shift+Tab",
             "F(1)"
         ]
     );
@@ -181,6 +210,10 @@ fn the_hints_name_the_first_key_of_each_hinted_binding() {
         "Ctrl+C is not hinted"
     );
     assert_eq!(hints(&[&CONFIRM]), "y yes · n no");
+    assert_eq!(
+        hints(&active(&crate::fixtures::on_form(&["gordon"]))),
+        "Enter save · Ctrl+s save and start · Tab next field · Esc close"
+    );
 }
 
 /// A key's outcome: the effects of pressing it on the app and the app

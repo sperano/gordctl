@@ -9,6 +9,7 @@ use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph};
 use crate::app::Confirm;
 use crate::app::keymap::{self, Section};
 use crate::app::picker::Picker;
+use crate::app::settings::{DATE_HINT, Prompt};
 use crate::text::clip_to;
 
 /// The widest a dialog grows.
@@ -19,6 +20,10 @@ pub(super) const MARGIN: u16 = 2;
 pub(super) const BORDERS: u16 = 2;
 /// The picker's rows besides its items: the filter and a blank.
 const PICKER_HEAD: u16 = 2;
+/// What the date prompt's line starts with.
+const PROMPT_MARK: &str = "> ";
+/// The date prompt's row of its line, under the task and the hint.
+const PROMPT_LINE: u16 = 2;
 
 /// A width by height box centred in area, shrunk to fit inside its
 /// margins.
@@ -116,6 +121,35 @@ pub fn picker(frame: &mut Frame, area: Rect, p: &Picker) {
         List::new(items).highlight_style(Style::new().add_modifier(Modifier::REVERSED));
     let mut state = ListState::default().with_selected(Some(p.cursor));
     frame.render_stateful_widget(list_widget, list, &mut state);
+}
+
+/// The date prompt: the task, what it takes, its line (the row of its
+/// cursor, which is drawn there), why the last Enter sent nothing, and
+/// its keys.
+pub fn prompt(frame: &mut Frame, area: Rect, p: &Prompt) {
+    let inner = usize::from(DIALOG_WIDTH - BORDERS);
+    let w = p.input.wrap(inner.saturating_sub(PROMPT_MARK.len()));
+    let (row, col) = w.cursor;
+    let line = w.rows.get(row).cloned().unwrap_or_default();
+    let mut lines = vec![
+        Line::from(clip_to(&p.task.label, inner)),
+        Line::from(clip_to(DATE_HINT, inner)).dim(),
+        Line::from(format!("{PROMPT_MARK}{line}")),
+    ];
+    if let Some(e) = &p.error {
+        lines.push(Line::from(clip_to(e, inner)).red());
+    }
+    lines.push(Line::from(full_hints(&[&keymap::PROMPT])).dim());
+    let rect = centred(area, DIALOG_WIDTH, to_u16(lines.len()) + BORDERS);
+    let block = Block::bordered()
+        .title(format!(" {} ", keymap::PROMPT.title))
+        .border_style(Style::new().cyan());
+    frame.render_widget(Clear, rect);
+    frame.render_widget(Paragraph::new(lines).block(block), rect);
+    let x = to_u16(PROMPT_MARK.len() + col);
+    if rect.height > PROMPT_LINE + BORDERS {
+        frame.set_cursor_position((rect.x + 1 + x, rect.y + 1 + PROMPT_LINE));
+    }
 }
 
 #[cfg(test)]

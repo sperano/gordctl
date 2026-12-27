@@ -7,7 +7,7 @@ use ratatui::style::{Color, Modifier};
 
 use crate::app::notice::Level;
 use crate::app::picker::{Pick, Picker};
-use crate::app::{App, Confirmed, Modal, Screen, keymap};
+use crate::app::{App, Modal, Screen, keymap};
 use crate::fixtures::{app, on_task};
 use crate::ui::{MIN_HEIGHT, MIN_WIDTH, color_enabled, draw};
 
@@ -45,10 +45,10 @@ fn has(rows: &[String], want: &str) -> bool {
 #[test]
 fn the_confirm_dialog_names_the_action_the_task_and_its_keys() {
     let mut a = on_task(&["ASK"]);
-    a.confirm("Discard the reply", Confirmed::DiscardReply(1));
+    crate::fixtures::confirming(&mut a);
     let shown = smallest(&a);
     assert!(has(&shown, " Confirm "), "{shown:#?}");
-    assert!(has(&shown, "│Discard the reply?"), "{shown:#?}");
+    assert!(has(&shown, "│Cancel the task's run?"), "{shown:#?}");
     assert!(has(&shown, "│#151 Rust TUI"));
     assert!(has(&shown, "│y/Enter yes · n/Esc no"));
     assert!(shown[usize::from(MIN_HEIGHT) - 1].starts_with("y yes · n no"));
@@ -195,11 +195,11 @@ fn colored(buf: &Buffer) -> bool {
 fn no_color_draws_without_colours_but_keeps_the_rest() {
     let mut a = on_task(&["ASK"]);
     a.tell(Level::Error, "refused");
-    a.confirm("Discard the reply", Confirmed::DiscardReply(1));
+    crate::fixtures::confirming(&mut a);
     assert!(colored(&buffer(&a, MIN_WIDTH, MIN_HEIGHT, true)));
     let plain = buffer(&a, MIN_WIDTH, MIN_HEIGHT, false);
     assert!(!colored(&plain));
-    assert!(has(&rows(&plain), "Discard the reply?"));
+    assert!(has(&rows(&plain), "Cancel the task's run?"));
     let bold = plain
         .content
         .iter()
@@ -213,4 +213,46 @@ fn no_color_set_to_anything_but_empty_turns_colours_off() {
     assert!(color_enabled(Some(OsStr::new(""))));
     assert!(!color_enabled(Some(OsStr::new("1"))));
     assert!(!color_enabled(Some(OsStr::new("0"))));
+}
+
+/// Task 151's page with the date prompt holding text and error.
+fn with_prompt(text: &str, error: Option<&str>) -> App {
+    let mut a = on_task(&["ASK"]);
+    let mut input = crate::app::input::TextInput::default();
+    input.set_text(text);
+    a.modal = Some(Modal::Prompt(crate::app::settings::Prompt {
+        task: crate::app::outbox::Target {
+            id: "151".into(),
+            label: "#151 Rust TUI".into(),
+        },
+        input,
+        error: error.map(str::to_owned),
+    }));
+    a
+}
+
+#[test]
+fn the_date_prompt_shows_the_task_what_it_takes_its_line_and_keys() {
+    let shown = smallest(&with_prompt("2027-01", None));
+    assert!(has(&shown, " Snooze until "), "{shown:#?}");
+    assert!(has(&shown, "│#151 Rust TUI"), "{shown:#?}");
+    assert!(has(&shown, crate::app::settings::DATE_HINT), "{shown:#?}");
+    assert!(has(&shown, "│> 2027-01"), "{shown:#?}");
+    assert!(has(&shown, "│Enter snooze · Esc cancel"), "{shown:#?}");
+    assert!(shown[usize::from(MIN_HEIGHT) - 1].starts_with("Enter snooze · Esc cancel"));
+    let shown = smallest(&with_prompt("soon", Some("bad date")));
+    assert!(has(&shown, "│bad date"), "{shown:#?}");
+}
+
+#[test]
+fn the_date_prompt_puts_the_cursor_after_the_text() {
+    let a = with_prompt("2027", None);
+    let mut t = Terminal::new(TestBackend::new(MIN_WIDTH, MIN_HEIGHT)).unwrap();
+    t.draw(|f| draw(f, &a, true, &mut crate::ui::Cache::default()))
+        .unwrap();
+    let buf = t.backend().buffer().clone();
+    let pos = t.get_cursor_position().unwrap();
+    let row = rows(&buf)[usize::from(pos.y)].clone();
+    let before: String = row.chars().take(usize::from(pos.x)).collect();
+    assert!(before.ends_with("│> 2027"), "{row:?} at {pos:?}");
 }

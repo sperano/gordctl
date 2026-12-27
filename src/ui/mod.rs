@@ -4,9 +4,11 @@
 mod board;
 mod builds;
 mod cache;
+mod details;
 mod help;
 mod limits;
 mod lists;
+mod newtask;
 mod overlay;
 mod pods;
 mod run;
@@ -87,9 +89,13 @@ fn draw_app(frame: &mut Frame, app: &App, cache: &mut Cache) {
         Screen::Limits => limits::draw(frame, main, &app.ops.limits, &app.zone),
     }
     frame.render_widget(status(app, bottom), bottom);
+    if let Some(nt) = &app.new_task {
+        newtask::draw(frame, main, nt);
+    }
     match &app.modal {
         Some(Modal::Confirm(c)) => overlay::confirm(frame, main, c),
         Some(Modal::Picker(p)) => overlay::picker(frame, main, p),
+        Some(Modal::Prompt(p)) => overlay::prompt(frame, main, p),
         None => {}
     }
     help::draw(frame, main, app);

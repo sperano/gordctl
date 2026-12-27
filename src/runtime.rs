@@ -6,19 +6,28 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use crossterm::event::{Event, EventStream, KeyEventKind};
+use crossterm::event::{
+    DisableBracketedPaste, EnableBracketedPaste, Event, EventStream, KeyEventKind,
+};
+use crossterm::execute;
+use crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen};
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::alert::Alerter;
 use crate::api::commands::Command;
-use crate::api::{Client, commands, infra, ops};
+use crate::api::settings::TaskEdit;
+use crate::api::{Client, commands, infra, newtask, ops, settings};
+use crate::app::newtask::NewTaskEffect;
+use crate::app::outbox::Target;
 use crate::app::{App, Chat, Effect, Msg};
 use crate::browser;
+use crate::config::WebUrl;
+use crate::editor::{self, Suspend};
 use crate::settings::Settings;
 use crate::ui;
-use crate::{state, stream};
+use crate::{desktop, state, stream};
 
 /// How often the inbox and the board are read again while shown, and
 /// the notifications on every screen: they have no stream (the web
@@ -30,24 +39,42 @@ pub const MSG_QUEUE: usize = 1024;
 /// The stream events waiting for the forwarder at most.
 const UPDATE_QUEUE: usize = 256;
 
-/// Runs the client until the user quits, as settings say; project_file
+/// Runs the client until the user quits, as settings say; web is the
+/// web app's URL for the task pages opened and copied, project_file
 /// remembers the board's project between runs (None: nothing is
 /// remembered).
 pub async fn run(
     client: Client,
+    web: Option<WebUrl>,
     settings: &Settings,
     project_file: Option<PathBuf>,
 ) -> io::Result<()> {
     let alerter = Alerter::new(settings.notifications.alert, Box::new(io::stdout()));
     let mut terminal = ratatui::init();
-    let result = event_loop(&mut terminal, client, alerter, project_file).await;
+    restore_paste_on_panic();
+    let result = match execute!(io::stdout(), EnableBracketedPaste) {
+        Ok(()) => event_loop(&mut terminal, client, web, alerter, project_file).await,
+        Err(e) => Err(e),
+    };
+    let _ = execute!(io::stdout(), DisableBracketedPaste);
     ratatui::restore();
     result
+}
+
+/// Ends bracketed paste before the panic hook ratatui installed restores
+/// the rest of the terminal.
+fn restore_paste_on_panic() {
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = execute!(io::stdout(), DisableBracketedPaste);
+        hook(info);
+    }));
 }
 
 async fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
     client: Client,
+    web: Option<WebUrl>,
     alerter: Alerter,
     project_file: Option<PathBuf>,
 ) -> io::Result<()> {
@@ -57,6 +84,7 @@ async fn event_loop(
     let mut exec = Executor::new(client, tx, alerter, project_file);
     let (mut app, mut fx) = App::new(host, ops::new_key);
     app.zone = jiff::tz::TimeZone::system();
+    app.web = web;
     fx.extend(app.restore_project(remembered));
     exec.run(fx);
     let color = ui::color_enabled(std::env::var_os("NO_COLOR").as_deref());
@@ -65,9 +93,10 @@ async fn event_loop(
     let mut cache = ui::Cache::default();
     while !app.quit {
         terminal.draw(|f| ui::draw(f, &app, color, &mut cache))?;
-        let fx = tokio::select! {
+        let mut fx = tokio::select! {
             ev = keys.next() => match ev {
                 Some(Ok(Event::Key(k))) if k.kind == KeyEventKind::Press => app.key(k),
+                Some(Ok(Event::Paste(text))) => app.paste(&text),
                 Some(Ok(_)) => vec![],
                 Some(Err(e)) => return Err(e),
                 None => return Ok(()),
@@ -75,11 +104,41 @@ async fn event_loop(
             Some(msg) = rx.recv() => app.update(msg),
             _ = refresh.tick() => app.update(Msg::Refresh),
         };
+        while let Some(i) = fx.iter().position(|e| matches!(e, Effect::Edit { .. })) {
+            let Effect::Edit { generation, text } = fx.remove(i) else {
+                unreachable!("matched above");
+            };
+            // The key reader would take the editor's keys: it ends while
+            // the editor runs, and a new one starts after.
+            drop(keys);
+            let edited = editor::suspended(&mut Screen(terminal), || {
+                editor::edit(&editor::from_env(), &text)
+            });
+            keys = EventStream::new();
+            fx.extend(app.update(Msg::Edited(generation, edited?)));
+        }
         exec.run(fx);
     }
     exec.stop_follow();
     exec.stop_builds();
     Ok(())
+}
+
+/// The app's terminal, handed to the editor and taken back.
+struct Screen<'a>(&'a mut ratatui::DefaultTerminal);
+
+impl Suspend for Screen<'_> {
+    fn suspend(&mut self) -> io::Result<()> {
+        execute!(io::stdout(), DisableBracketedPaste, LeaveAlternateScreen)?;
+        crossterm::terminal::disable_raw_mode()?;
+        self.0.show_cursor()
+    }
+
+    fn resume(&mut self) -> io::Result<()> {
+        crossterm::terminal::enable_raw_mode()?;
+        execute!(io::stdout(), EnterAlternateScreen, EnableBracketedPaste)?;
+        self.0.clear()
+    }
 }
 
 /// The refresh clock: its first tick one interval from now, and the ticks
@@ -151,20 +210,13 @@ impl Executor {
         let c = self.client.clone();
         match e {
             Effect::StopFollow => self.stop_follow(),
+            // The event loop runs it: it holds the terminal.
+            Effect::Edit { .. } => {}
             Effect::Follow {
                 id,
                 cursor,
                 generation,
-            } => {
-                self.stop_follow();
-                self.follow = Some(tokio::spawn(follow(
-                    c,
-                    id,
-                    cursor,
-                    generation,
-                    self.tx.clone(),
-                )));
-            }
+            } => self.start_follow(c, id, cursor, generation),
             Effect::LoadInbox(n) => self.answer(async move { Msg::Inbox(n, ops::inbox(&c).await) }),
             Effect::LoadBoard(p, n) => {
                 self.answer(async move { Msg::Board(n, ops::board(&c, p.as_deref()).await) });
@@ -182,9 +234,7 @@ impl Executor {
             Effect::OpenChat(chat, n) => {
                 self.answer(async move { Msg::ChatOpened(n, open_chat(&c, &chat).await) });
             }
-            Effect::LoadTask { id, generation } => {
-                self.answer(async move { Msg::Task(generation, ops::task(&c, &id).await) });
-            }
+            Effect::LoadTask { id, generation } => self.load_task(c, id, generation),
             Effect::LoadRuns {
                 id,
                 generation,
@@ -202,7 +252,7 @@ impl Executor {
                 key,
                 mode,
                 text,
-            } => self.answer(send(c, generation, id, key, mode, text)),
+            } => self.send_message(c, generation, id, key, mode, text),
             Effect::LoadNotifications(n) => self.load_notifications(c, n),
             Effect::MarkRead { up_to, task } => self.mark_read(c, up_to, task),
             Effect::Alert(text) => self.alerter.alert(&text),
@@ -211,11 +261,18 @@ impl Executor {
                 Msg::CommandTask(request, commands::command_task(&c, &id).await)
             }),
             Effect::Command { id, key, command } => self.answer(send_command(c, id, key, command)),
+            Effect::LoadSettings { id, request } => self.answer(load_settings(c, id, request)),
+            Effect::EditTask {
+                task,
+                edit,
+                request,
+            } => self.answer(edit_task(c, task, edit, request)),
             Effect::PollOutcome { id, key, after } => self.answer(outcome(c, id, key, after)),
             Effect::NoticeTimer { id, after } => self.answer(async move {
                 tokio::time::sleep(after).await;
                 Msg::NoticeTimer(id)
             }),
+            Effect::Copy(text) => self.copy(&text),
             Effect::SearchTimer { edit, after } => self.answer(async move {
                 tokio::time::sleep(after).await;
                 Msg::SearchTimer(edit)
@@ -245,6 +302,7 @@ impl Executor {
                 Msg::CancelBuildSent(key, r)
             }),
             Effect::PollCancelBuild { key, after } => self.answer(poll_cancel_build(c, key, after)),
+            Effect::NewTask(e) => self.start_new_task(c, e),
         }
     }
 
@@ -255,10 +313,108 @@ impl Executor {
         }
     }
 
-    /// Opens url with the opener, answering what it did.
+    /// Starts an effect of task creation.
+    fn start_new_task(&self, c: Client, e: NewTaskEffect) {
+        match e {
+            NewTaskEffect::LoadOptions(n) => {
+                self.answer(async move { Msg::NewTaskOptions(n, newtask::options(&c).await) });
+            }
+            NewTaskEffect::QuickAddTimer { edit, after } => self.answer(async move {
+                tokio::time::sleep(after).await;
+                Msg::QuickAddTimer(edit)
+            }),
+            NewTaskEffect::Parse {
+                line,
+                project,
+                edit,
+            } => self.answer(async move {
+                let r = newtask::parse_quick_add(&c, &line, project.as_deref()).await;
+                Msg::QuickAdd(edit, r)
+            }),
+            NewTaskEffect::Create { key, task } => self.answer(async move {
+                let r = newtask::create_task(&c, &task, &key).await;
+                Msg::CreateSent(key, r)
+            }),
+            NewTaskEffect::PollOutcome {
+                project,
+                key,
+                after,
+            } => self.answer(async move {
+                tokio::time::sleep(after).await;
+                let r = newtask::create_outcome(&c, &project, &key).await;
+                Msg::CreateOutcome(key, r)
+            }),
+            NewTaskEffect::Find {
+                key,
+                project,
+                title,
+            } => self.answer(async move {
+                let r = newtask::find_created(&c, &project, &title).await;
+                Msg::CreatedFound(key, r)
+            }),
+        }
+    }
+
+    /// Sends text in mode on task id under key, answering page
+    /// generation's `Msg::Sent`.
+    fn send_message(
+        &self,
+        c: Client,
+        generation: u64,
+        id: String,
+        key: String,
+        mode: String,
+        text: String,
+    ) {
+        self.answer(async move {
+            Msg::Sent(
+                generation,
+                ops::send_message(&c, &id, &key, &mode, &text).await,
+            )
+        });
+    }
+
+    /// Follows task id's stream after cursor, the one followed before
+    /// stopped.
+    fn start_follow(&mut self, c: Client, id: String, cursor: Option<String>, generation: u64) {
+        self.stop_follow();
+        self.follow = Some(tokio::spawn(follow(
+            c,
+            id,
+            cursor,
+            generation,
+            self.tx.clone(),
+        )));
+    }
+
+    /// Reads task id for the page of generation, its answer boxed.
+    fn load_task(&mut self, c: Client, id: String, generation: u64) {
+        self.answer(async move {
+            let r = ops::task(&c, &id).await;
+            Msg::Task(
+                generation,
+                r.map(|t| t.map(|(t, more)| (Box::new(t), more))),
+            )
+        });
+    }
+
+    /// Opens url in the browser off the event loop, answering how the
+    /// opener did.
     fn open_url(&self, url: String) {
         let opener = self.opener;
-        self.answer(async move { Msg::Opened(browser::open(opener, &url).await) });
+        self.answer(async move {
+            let r = browser::open(opener, &url).await;
+            Msg::Opened(url, r)
+        });
+    }
+
+    /// Puts text on the terminal's clipboard, answering only a failure.
+    /// The terminal is ours: nothing else writes to it meanwhile.
+    fn copy(&mut self, text: &str) {
+        if let Err(e) = desktop::copy(&mut io::stdout(), text) {
+            let e = e.to_string();
+            self.answer(async move { Msg::CopyFailed(e) });
+        }
     }
 
     /// Reads the notifications, answering with read n's number.
@@ -351,25 +507,22 @@ async fn run_events(c: Client, generation: u64, uid: String, after: u64, request
     }
 }
 
-/// Sends text to task id in mode under key, tagged with generation.
-async fn send(
-    c: Client,
-    generation: u64,
-    id: String,
-    key: String,
-    mode: String,
-    text: String,
-) -> Msg {
-    Msg::Sent(
-        generation,
-        ops::send_message(&c, &id, &key, &mode, &text).await,
-    )
-}
-
 /// Sends command on task id under key.
 async fn send_command(c: Client, id: String, key: String, command: Command) -> Msg {
     let r = commands::send(&c, &id, &key, &command).await;
     Msg::CommandSent(key, r)
+}
+
+/// Task id's settings, answering request.
+async fn load_settings(c: Client, id: String, request: u64) -> Msg {
+    let r = settings::settings(&c, &id).await;
+    Msg::Settings(request, r.map(|s| s.map(Box::new)))
+}
+
+/// Sends edit on task, answering request.
+async fn edit_task(c: Client, task: Target, edit: TaskEdit, request: u64) -> Msg {
+    let r = settings::edit(&c, &task.id, &edit).await;
+    Msg::TaskEdited(request, task, edit, r)
 }
 
 /// What became of the command sent on task id under key, read once

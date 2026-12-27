@@ -220,25 +220,39 @@ fn a_menu_read_does_not_replace_a_dialog_opened_meanwhile() {
 
 #[test]
 fn a_command_hard_to_undo_asks_first_naming_the_task() {
-    for (label, question, command) in [
+    let mut ready = command_task("READY_TO_MERGE");
+    ready.pull_requests = vec![crate::api::model::MergedPullRequest {
+        number: 4,
+        merge_sha: None,
+    }];
+    for (label, question, command, task) in [
         (
             "Close as won't do",
             "Close as won't do, its runs cancelled",
             Command::Close,
+            command_task("BACKLOG"),
         ),
         (
             "Close as done",
             "Close as done, its runs cancelled",
             Command::Complete,
+            command_task("BACKLOG"),
         ),
         (
             "Merge when green",
             "Merge the pull request once it is green",
             Command::MergeWhenGreen,
+            command_task("BACKLOG"),
+        ),
+        (
+            "Merge the pull request now",
+            "Merge the pull request now",
+            Command::MergePullRequest,
+            ready,
         ),
     ] {
         let mut a = on_inbox();
-        menu(&mut a, command_task("BACKLOG"));
+        menu(&mut a, task.clone());
         assert_eq!(choose(&mut a, label), []);
         let Some(Modal::Confirm(c)) = &a.modal else {
             panic!("{:?}", a.modal)
@@ -253,7 +267,7 @@ fn a_command_hard_to_undo_asks_first_naming_the_task() {
             (true, 0),
             "no sends nothing"
         );
-        menu(&mut a, command_task("BACKLOG"));
+        menu(&mut a, task);
         choose(&mut a, label);
         let fx = press(&mut a, KeyCode::Char('y'));
         assert_eq!(fx, [sent("151", "key-1", command)]);

@@ -8,7 +8,7 @@ use crate::api::commands::Command;
 use crate::api::model::{CommandTask, RunSummary};
 
 /// The statuses of an open task: neither done nor won't do.
-const OPEN: [&str; 6] = [
+pub(crate) const OPEN: [&str; 6] = [
     "BACKLOG",
     "QUEUED",
     "RUNNING",
@@ -20,6 +20,9 @@ const OPEN: [&str; 6] = [
 const STARTABLE: [&str; 2] = ["BACKLOG", "QUEUED"];
 /// The statuses a cancel fits: a run under way, or a start waiting.
 const CANCELLABLE: [&str; 2] = ["RUNNING", "QUEUED"];
+/// The status a merge now fits: the readiness gate found the pull
+/// request's head ready to merge.
+const MERGEABLE: &str = "READY_TO_MERGE";
 /// The status of a task whose merged pull request bound post-merge
 /// steps: it waits on the owner's go.
 const STEPS_WAITING: &str = "WAITING_ON_YOU";
@@ -31,7 +34,7 @@ const RUN_FINISHED: &str = "finished";
 const PHASE_FAILED: &str = "Failed";
 
 /// Whether an agent run of the task is live.
-fn live(runs: &[RunSummary]) -> bool {
+pub(crate) fn live(runs: &[RunSummary]) -> bool {
     runs.iter()
         .any(|r| r.family == AGENT_FAMILY && r.state != RUN_FINISHED)
 }
@@ -59,6 +62,10 @@ pub fn offered(t: &CommandTask) -> Vec<Command> {
     }
     if writable && !t.pull_requests.is_empty() {
         out.push(Command::Rereview);
+    }
+    // A merge now: the task's auto merge, when on, merges it instead.
+    if writable && !t.auto_merge && status == MERGEABLE && !t.pull_requests.is_empty() {
+        out.push(Command::MergePullRequest);
     }
     if writable {
         out.push(if t.auto_merge {
@@ -93,9 +100,14 @@ pub fn label(command: &Command) -> &'static str {
         Command::Rereview => "Re-review the pull request",
         Command::MergeWhenGreen => "Merge when green",
         Command::CancelMergeWhenGreen => "Stop merging when green",
+        Command::MergePullRequest => "Merge the pull request now",
         Command::RunSteps => "Run the post-merge steps",
         Command::SetFixSuggestions(true) => "Fix review suggestions: turn on",
         Command::SetFixSuggestions(false) => "Fix review suggestions: turn off",
+        Command::SetAgent(_) => "Agent",
+        Command::SetMode { .. } => "Mode",
+        Command::SetAccount(_) => "Account",
+        Command::SetResources { .. } => "Cores and memory",
     }
 }
 
@@ -110,9 +122,14 @@ pub fn name(command: &Command) -> &'static str {
         Command::Rereview => "re-review",
         Command::MergeWhenGreen => "merge when green",
         Command::CancelMergeWhenGreen => "stop merging when green",
+        Command::MergePullRequest => "merge",
         Command::RunSteps => "post-merge steps",
         Command::SetFixSuggestions(true) => "fix suggestions on",
         Command::SetFixSuggestions(false) => "fix suggestions off",
+        Command::SetAgent(_) => "agent change",
+        Command::SetMode { .. } => "mode change",
+        Command::SetAccount(_) => "account change",
+        Command::SetResources { .. } => "cores and memory change",
     }
 }
 
@@ -124,12 +141,17 @@ pub fn confirm(command: &Command) -> Option<&'static str> {
         Command::Complete => Some("Close as done, its runs cancelled"),
         Command::Close => Some("Close as won't do, its runs cancelled"),
         Command::MergeWhenGreen => Some("Merge the pull request once it is green"),
+        Command::MergePullRequest => Some("Merge the pull request now"),
         Command::RunSteps => Some("Run the next post-merge step"),
         Command::Start { .. }
         | Command::Restart
         | Command::Rereview
         | Command::CancelMergeWhenGreen
-        | Command::SetFixSuggestions(_) => None,
+        | Command::SetFixSuggestions(_)
+        | Command::SetAgent(_)
+        | Command::SetMode { .. }
+        | Command::SetAccount(_)
+        | Command::SetResources { .. } => None,
     }
 }
 

@@ -133,7 +133,11 @@ fn opening_a_task_reads_it_then_follows_its_stream_after_the_last_entry() {
     let fx = a.update(Msg::Task(
         1,
         Ok(Some((
-            task("151", &["ASK"], vec![entry("7", "comment", "hi", None)]),
+            Box::new(task(
+                "151",
+                &["ASK"],
+                vec![entry("7", "comment", "hi", None)],
+            )),
             false,
         ))),
     ));
@@ -153,7 +157,7 @@ fn answers_for_an_older_page_are_dropped() {
     a.open_task("152".into());
     let fx = a.update(Msg::Task(
         1,
-        Ok(Some((task("151", &["ASK"], vec![]), false))),
+        Ok(Some((Box::new(task("151", &["ASK"], vec![])), false))),
     ));
     assert!(fx.is_empty());
     a.update(Msg::Stream(1, Update::Status(Status::Open)));
@@ -222,7 +226,7 @@ fn a_notice_told_asks_for_its_timer() {
 #[test]
 fn a_task_gone_on_reload_drops_its_page_until_found_again() {
     let mut a = on_task(&["ASK"]);
-    a.task.as_mut().unwrap().open_compose("key-1".into());
+    a.task.as_mut().unwrap().open_compose("key-1".into(), None);
     assert!(work(a.update(Msg::Task(1, Ok(None)))).is_empty());
     let t = a.task.as_ref().unwrap();
     assert_eq!(
@@ -232,7 +236,7 @@ fn a_task_gone_on_reload_drops_its_page_until_found_again() {
     assert_eq!(told(&a), Some((Level::Error, "no task 151".into())));
     a.update(Msg::Task(
         1,
-        Ok(Some((task("151", &["ASK"], vec![]), false))),
+        Ok(Some((Box::new(task("151", &["ASK"], vec![])), false))),
     ));
     let t = a.task.as_ref().unwrap();
     assert_eq!((t.gone, t.gordon_id()), (false, Some("151")));
@@ -340,9 +344,9 @@ fn refresh_reads_only_the_lists_shown_and_the_notifications() {
 
 fn sending(a: &mut App) {
     let t = a.task.as_mut().unwrap();
-    t.open_compose("key-1".into());
+    t.open_compose("key-1".into(), None);
     let c = t.compose.as_mut().unwrap();
-    c.text = "why?".into();
+    c.input.set_text("why?");
     c.sending = true;
 }
 
@@ -377,7 +381,7 @@ fn a_transient_failure_keeps_the_text_and_the_key_for_the_retry() {
     a.update(Msg::Sent(1, Err(ApiError::Transport("reset".into()))));
     let c = a.task.as_ref().unwrap().compose.clone().unwrap();
     assert_eq!(
-        (c.text.as_str(), c.key.as_str(), c.sending),
+        (c.input.text(), c.key.as_str(), c.sending),
         ("why?", "key-1", false)
     );
     assert_eq!(
@@ -490,7 +494,7 @@ fn a_refusal_keeps_the_text_and_resends_it_with_a_fresh_key() {
         Err(ApiError::GraphQL(vec!["bad command: empty text".into()])),
     ));
     let c = a.task.as_ref().unwrap().compose.clone().unwrap();
-    assert_eq!((c.text.as_str(), c.key.as_str()), ("why?", "key-2"));
+    assert_eq!((c.input.text(), c.key.as_str()), ("why?", "key-2"));
     assert_eq!(c.sent, vec![]);
     assert_eq!(
         told(&a),

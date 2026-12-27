@@ -39,6 +39,9 @@ pub enum ApiError {
     /// An answer larger than this client reads.
     #[error("answer from Gordon larger than {0} bytes")]
     TooLarge(usize),
+    /// A request this client cannot write (a day the time zone skips).
+    #[error("cannot send the request: {0}")]
+    Request(String),
 }
 
 impl ApiError {

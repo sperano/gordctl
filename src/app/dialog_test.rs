@@ -2,7 +2,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
 use crate::app::{Effect, Screen};
-use crate::fixtures::{app, on_task, work};
+use crate::fixtures::app;
 
 fn press(a: &mut App, code: KeyCode) -> Vec<Effect> {
     a.key(KeyEvent::new(code, KeyModifiers::NONE))
@@ -12,10 +12,6 @@ fn typed(a: &mut App, s: &str) {
     for c in s.chars() {
         press(a, KeyCode::Char(c));
     }
-}
-
-fn text(a: &App) -> Option<String> {
-    a.task.as_ref()?.compose.as_ref().map(|c| c.text.clone())
 }
 
 #[test]
@@ -51,76 +47,6 @@ fn ctrl_c_quits_from_the_help_and_from_a_dialog() {
     press(&mut a, KeyCode::Char('p'));
     a.key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
     assert!(a.quit);
-}
-
-#[test]
-fn esc_on_a_reply_asks_before_dropping_it_naming_the_task() {
-    let mut a = on_task(&["ASK"]);
-    press(&mut a, KeyCode::Char('a'));
-    typed(&mut a, "why");
-    press(&mut a, KeyCode::Esc);
-    let Some(Modal::Confirm(c)) = &a.modal else {
-        panic!("{:?}", a.modal)
-    };
-    assert_eq!(
-        (c.action.as_str(), c.task.as_str(), c.then.clone()),
-        (
-            "Discard the reply",
-            "#151 Rust TUI",
-            Confirmed::DiscardReply(1)
-        )
-    );
-    typed(&mut a, "q");
-    assert!(!a.quit && a.modal.is_some(), "the dialog takes the keys");
-    for no in [KeyCode::Char('n'), KeyCode::Esc] {
-        press(&mut a, no);
-        assert_eq!((a.modal.is_none(), text(&a)), (true, Some("why".into())));
-        press(&mut a, KeyCode::Esc);
-    }
-    press(&mut a, KeyCode::Char('y'));
-    assert_eq!((a.modal.is_none(), text(&a)), (true, None));
-    assert_eq!(a.screen, Screen::Task);
-}
-
-#[test]
-fn enter_confirms_and_a_blank_reply_closes_without_asking() {
-    let mut a = on_task(&["ASK"]);
-    press(&mut a, KeyCode::Char('a'));
-    typed(&mut a, "x");
-    press(&mut a, KeyCode::Esc);
-    assert!(
-        work(press(&mut a, KeyCode::Enter)).is_empty(),
-        "nothing is sent"
-    );
-    assert_eq!(text(&a), None);
-    press(&mut a, KeyCode::Char('a'));
-    typed(&mut a, "  ");
-    press(&mut a, KeyCode::Esc);
-    assert_eq!((a.modal.is_none(), text(&a)), (true, None));
-}
-
-#[test]
-fn a_reload_finding_no_task_closes_the_question_about_its_reply() {
-    let mut a = on_task(&["ASK"]);
-    press(&mut a, KeyCode::Char('a'));
-    typed(&mut a, "x");
-    press(&mut a, KeyCode::Esc);
-    a.update(crate::app::Msg::Task(1, Ok(None)));
-    assert_eq!(a.modal, None);
-    let mut a = on_task(&["ASK"]);
-    a.confirm("Discard the reply", Confirmed::DiscardReply(7));
-    a.update(crate::app::Msg::Task(1, Ok(None)));
-    assert!(a.modal.is_some(), "another page's question stays");
-}
-
-#[test]
-fn a_question_answered_for_another_page_leaves_this_ones_reply() {
-    let mut a = on_task(&["ASK"]);
-    press(&mut a, KeyCode::Char('a'));
-    typed(&mut a, "x");
-    a.confirm("Discard the reply", Confirmed::DiscardReply(7));
-    press(&mut a, KeyCode::Char('y'));
-    assert_eq!(text(&a), Some("x".into()));
 }
 
 fn on_board(projects: &[&str], shown: Option<&str>) -> App {

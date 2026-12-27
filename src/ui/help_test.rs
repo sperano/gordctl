@@ -52,24 +52,24 @@ fn sections_that_fit_stack_in_one_column_with_aligned_keys() {
     let got = texts(&lines(&[&SCREENS, &LIST], 100, 100));
     assert_eq!(got[0], "Screens");
     assert_eq!(got[1], "  1/i     inbox");
-    assert_eq!(got[4], "  4/n     notifications");
+    assert_eq!(got[4], "  4       notifications");
     assert_eq!(got[5], "  5       image builds");
     assert_eq!(got[12], "");
     assert_eq!(got[13], "List");
     assert_eq!(got[14], "  j/↓     next");
-    assert_eq!(got.len(), 1 + 11 + 1 + 1 + 10);
+    assert_eq!(got.len(), 1 + 11 + 1 + 1 + 12);
 }
 
 #[test]
 fn sections_too_tall_go_side_by_side_unsplit() {
     let got = texts(&lines(&[&SCREENS, &LIST], 100, 12));
-    assert_eq!(got.len(), 12, "the taller section's rows");
+    assert_eq!(got.len(), 13, "the taller section's rows");
     assert!(got[0].starts_with("Screens"), "{got:#?}");
     assert!(got[0].ends_with("   List"), "{got:#?}");
     assert_eq!(got[0].find("List"), got[1].find("  j/↓"), "aligned");
     assert!(got[1].starts_with("  1/i     inbox"));
     assert!(got[1].ends_with("  j/↓     next"));
-    let first = "  4/n     notifications".len();
+    let first = "  4       notifications".len();
     assert_eq!(
         got[7],
         format!("{:<first$}   {}", "  7       limits", "  Enter   open")
@@ -81,7 +81,11 @@ fn sections_too_tall_go_side_by_side_unsplit() {
             "  ?       help", "  F       clear the filter"
         )
     );
-    assert_eq!(got[11], "  q       quit");
+    assert_eq!(
+        got[11],
+        format!("{:<first$}   {}", "  q       quit", "  n       new task")
+    );
+    assert_eq!(got[12].trim_start(), "N       quick add", "{got:#?}");
 }
 
 #[test]

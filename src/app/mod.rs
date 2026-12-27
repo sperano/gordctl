@@ -6,11 +6,15 @@ pub mod board;
 pub mod buildoutput;
 pub mod builds;
 pub mod commands;
+mod compose;
+pub mod details;
 pub mod dialog;
 pub mod filter;
+pub mod input;
 pub mod keymap;
 pub mod keys;
 pub mod links;
+pub mod newtask;
 pub mod notice;
 pub mod notifications;
 pub mod ops;
@@ -21,8 +25,10 @@ pub mod rows;
 pub mod runpane;
 pub mod runs;
 pub mod search;
+pub mod settings;
 pub mod thread;
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::api::ApiError;
@@ -33,6 +39,9 @@ use crate::api::model::{
     Board, CommandOutcome, CommandReceipt, CommandTask, Inbox, Notifications, ProjectEntry,
     ProjectMark, RunEventPage, Task, TaskRuns, TaskSummary,
 };
+use crate::api::newtask::{CreateReceipt, NewTaskProject, QuickAdd};
+use crate::api::settings::{EditedTask, Settings, TaskEdit};
+use crate::config::WebUrl;
 use crate::stream::builds::BuildsUpdate;
 use crate::stream::{Event, Update};
 pub use board::BoardView;
@@ -47,7 +56,10 @@ use ops::Ops;
 use outbox::Sent;
 use rows::Rows;
 use search::SearchView;
-use thread::TaskView;
+use thread::{Compose, TaskView};
+
+/// The notice on a task page whose task has a draft kept.
+pub const DRAFT_KEPT: &str = "a draft is kept: a opens it";
 
 /// The screens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,7 +106,9 @@ pub enum Msg {
     ChatProjects(Result<Vec<String>, ApiError>),
     /// A chat's task id, to open, for the chat request of that number.
     ChatOpened(u64, Result<String, ApiError>),
-    Task(u64, Result<Option<(Task, bool)>, ApiError>),
+    /// The task read for the page of that generation, boxed: it is far
+    /// larger than the other answers.
+    Task(u64, Result<Option<(Box<Task>, bool)>, ApiError>),
     Stream(u64, Update),
     Sent(u64, Result<CommandReceipt, ApiError>),
     /// The answer to the notifications read of that number.
@@ -118,12 +132,22 @@ pub enum Msg {
     CommandSent(String, Result<CommandReceipt, ApiError>),
     /// What became of the command sent under that key.
     Outcome(String, Result<CommandOutcome, ApiError>),
+    /// The answer to the settings menu's read of that number, boxed: it
+    /// is far larger than the other answers.
+    Settings(u64, Result<Option<Box<Settings>>, ApiError>),
+    /// The answer to the edit of that number written on the task.
+    TaskEdited(u64, outbox::Target, TaskEdit, Result<EditedTask, ApiError>),
     /// The refresh clock: the inbox and the board have no stream.
     Refresh,
+    /// The text the external editor left for page g's reply box, or why
+    /// it failed.
+    Edited(u64, Result<String, String>),
     /// The timer of the notice of that id fired.
     NoticeTimer(u64),
-    /// The browser opened a link, or why it did not.
-    Opened(Result<(), String>),
+    /// The browser opening that URL answered.
+    Opened(String, Result<(), String>),
+    /// The clipboard write failed.
+    CopyFailed(String),
     /// The typing of the search's edit of that number paused.
     SearchTimer(u64),
     /// The tasks found for the search's edit of that number, and whether
@@ -150,6 +174,18 @@ pub enum Msg {
     CancelBuildSent(String, Result<CancelBuildReceipt, ApiError>),
     /// What became of the build cancel sent under that key.
     CancelBuildOutcome(String, Result<CommandOutcome, ApiError>),
+    /// The answer to the new task form's read of that number.
+    NewTaskOptions(u64, Result<Vec<NewTaskProject>, ApiError>),
+    /// The typing of the quick-add line's edit of that number paused.
+    QuickAddTimer(u64),
+    /// Gordon's reading of the quick-add line of that edit.
+    QuickAdd(u64, Result<QuickAdd, ApiError>),
+    /// The answer to the task saved under that key.
+    CreateSent(String, Result<CreateReceipt, ApiError>),
+    /// What became of the task saved under that key.
+    CreateOutcome(String, Result<CommandOutcome, ApiError>),
+    /// The id of the task created under that key, found by its title.
+    CreatedFound(String, Result<Option<String>, ApiError>),
 }
 
 /// Work for the runtime.
@@ -208,6 +244,12 @@ pub enum Effect {
         mode: String,
         text: String,
     },
+    /// Open page g's reply box text in `$VISUAL` or `$EDITOR`, answering
+    /// `Msg::Edited`. The event loop runs it, as it holds the terminal.
+    Edit {
+        generation: u64,
+        text: String,
+    },
     /// Read the notifications, answering with the read's number.
     LoadNotifications(u64),
     /// Mark read the notifications up to that id, only task's when given.
@@ -232,6 +274,19 @@ pub enum Effect {
         key: String,
         command: Command,
     },
+    /// Read what the settings menu needs of task id, answering with the
+    /// request's number.
+    LoadSettings {
+        id: String,
+        request: u64,
+    },
+    /// Write edit on task, answering `Msg::TaskEdited` with the
+    /// request's number.
+    EditTask {
+        task: outbox::Target,
+        edit: TaskEdit,
+        request: u64,
+    },
     /// Read what became of the command sent on task id under key, once
     /// after has passed.
     PollOutcome {
@@ -244,6 +299,8 @@ pub enum Effect {
         id: u64,
         after: Duration,
     },
+    /// Put the text on the terminal's clipboard.
+    Copy(String),
     /// Answer `Msg::SearchTimer(edit)` once after has passed.
     SearchTimer {
         edit: u64,
@@ -289,6 +346,8 @@ pub enum Effect {
         key: String,
         after: Duration,
     },
+    /// An effect of task creation.
+    NewTask(newtask::NewTaskEffect),
 }
 
 /// The client's state.
@@ -304,6 +363,11 @@ pub struct App {
     pub chats: Chats,
     pub notifications: NotificationsView,
     pub task: Option<TaskView>,
+    /// The tasks visited before the one shown, oldest first: Esc goes
+    /// back through them, then to the back screen.
+    pub visited: Vec<String>,
+    /// The web app's URL, for the task pages opened and copied.
+    pub web: Option<WebUrl>,
     pub search: SearchView,
     /// The builds, pods and limits screens.
     pub ops: Ops,
@@ -329,10 +393,21 @@ pub struct App {
     project_list_read: u64,
     /// The chat request the chats screen waits for, None once it is left.
     chat_open: Option<u64>,
+    /// The reply boxes closed unsent, by Gordon task id, while the app
+    /// runs: opening a task's box again brings its draft back.
+    drafts: HashMap<String, Compose>,
     /// The command menu's read the screen waits for, None once it is left.
     menu_read: Option<u64>,
+    /// The newest edit whose answer a task's page shows, by Gordon task
+    /// id: an older edit of that task answering later does not take its
+    /// place.
+    edit_shown: HashMap<String, u64>,
     /// The commands sent and not decided yet.
     pub outbox: Vec<Sent>,
+    /// The new task form or quick-add line, over the screen.
+    pub new_task: Option<newtask::NewTask>,
+    /// The form's read of the options it waits for.
+    new_task_read: Option<u64>,
     new_key: fn() -> String,
 }
 
@@ -350,6 +425,8 @@ impl App {
             chats: Chats::default(),
             notifications: NotificationsView::default(),
             task: None,
+            visited: Vec::new(),
+            web: None,
             search: SearchView::default(),
             ops: Ops::default(),
             zone: jiff::tz::TimeZone::UTC,
@@ -364,8 +441,12 @@ impl App {
             notifications_read: 0,
             project_list_read: 0,
             chat_open: None,
+            drafts: HashMap::new(),
             menu_read: None,
+            edit_shown: HashMap::new(),
             outbox: Vec::new(),
+            new_task: None,
+            new_task_read: None,
             new_key,
         };
         let fx = vec![
@@ -470,19 +551,8 @@ impl App {
                 vec![]
             }
             Msg::Marked(mark, r) => self.marked(mark, r),
-            Msg::ProjectSaved(r) => {
-                if let Err(e) = r {
-                    self.tell(Level::Error, format!("cannot remember the project: {e}"));
-                }
-                vec![]
-            }
-            Msg::ChatProjects(r) => {
-                if let Some(p) = self.ok(r) {
-                    self.chats.projects = p;
-                    self.chats.selected = self.chats.selected.min(self.chats.projects.len());
-                }
-                vec![]
-            }
+            Msg::ProjectSaved(r) => self.project_saved(r),
+            Msg::ChatProjects(r) => self.chat_projects_read(r),
             Msg::ChatOpened(n, r) => self.chat_opened(n, r),
             Msg::Task(g, r) => self.task_read(g, r),
             Msg::Stream(g, u) => self.stream_update(g, u),
@@ -505,15 +575,26 @@ impl App {
             Msg::CommandTask(n, r) => self.command_task_read(n, r),
             Msg::CommandSent(key, r) => self.command_sent(&key, r),
             Msg::Outcome(key, r) => self.outcome_read(&key, r),
+            Msg::Settings(n, r) => self.settings_read(n, r.map(|s| s.map(|b| *b))),
+            Msg::TaskEdited(n, task, edit, r) => {
+                self.task_edited(n, &task, &edit, r);
+                vec![]
+            }
             Msg::Refresh => self.refresh(),
+            Msg::Edited(g, r) => {
+                self.editor_answered(g, r);
+                vec![]
+            }
             Msg::NoticeTimer(id) => {
                 self.notices.timer(id);
                 vec![]
             }
-            Msg::Opened(r) => {
-                if let Err(e) = r {
-                    self.tell(Level::Error, format!("not opened: {e}"));
-                }
+            Msg::Opened(url, r) => {
+                self.opened(&url, r);
+                vec![]
+            }
+            Msg::CopyFailed(e) => {
+                self.tell(Level::Error, format!("cannot copy the link: {e}"));
                 vec![]
             }
             Msg::SearchTimer(edit) => self.search_timer(edit),
@@ -529,7 +610,33 @@ impl App {
             Msg::BuildOutput(n, r) => self.output_answer(n, r),
             Msg::CancelBuildSent(key, r) => self.cancel_sent(&key, r),
             Msg::CancelBuildOutcome(key, r) => self.cancel_outcome(&key, r),
+            Msg::NewTaskOptions(n, r) => self.new_task_options(n, r),
+            Msg::QuickAddTimer(edit) => self.quick_add_timer(edit),
+            Msg::QuickAdd(edit, r) => {
+                self.quick_add_read(edit, r);
+                vec![]
+            }
+            Msg::CreateSent(key, r) => self.create_sent(&key, r),
+            Msg::CreateOutcome(key, r) => self.create_outcome_read(&key, r),
+            Msg::CreatedFound(key, r) => self.created_found(&key, r),
         }
+    }
+
+    /// Tells when the project shown could not be remembered.
+    fn project_saved(&mut self, r: Result<(), String>) -> Vec<Effect> {
+        if let Err(e) = r {
+            self.tell(Level::Error, format!("cannot remember the project: {e}"));
+        }
+        vec![]
+    }
+
+    /// Lists the chats' projects read, the selection kept within them.
+    fn chat_projects_read(&mut self, r: Result<Vec<String>, ApiError>) -> Vec<Effect> {
+        if let Some(p) = self.ok(r) {
+            self.chats.projects = p;
+            self.chats.selected = self.chats.selected.min(self.chats.projects.len());
+        }
+        vec![]
     }
 
     /// Opens the chat of request n's answer, unless the chats screen no
@@ -551,7 +658,9 @@ impl App {
     pub fn show(&mut self, screen: Screen) -> Vec<Effect> {
         let mut fx = Vec::new();
         if self.screen == Screen::Task && screen != Screen::Task {
+            self.stash_draft();
             self.task = None;
+            self.visited.clear();
             fx.push(Effect::StopFollow);
         }
         if self.screen == Screen::Builds && screen != Screen::Builds {
@@ -612,12 +721,19 @@ impl App {
         fx
     }
 
-    /// Opens task id's page; the screen it was opened from is where Esc
-    /// goes back to.
+    /// Opens task id's page from a screen, which is where Esc goes back
+    /// to.
     pub fn open_task(&mut self, id: String) -> Vec<Effect> {
         if self.screen != Screen::Task {
             self.back = self.screen;
+            self.visited.clear();
         }
+        self.open_page(id)
+    }
+
+    /// Shows task id's page, read afresh, in place of the page shown.
+    pub(crate) fn open_page(&mut self, id: String) -> Vec<Effect> {
+        self.stash_draft();
         self.generation += 1;
         self.menu_read = None;
         self.task = Some(TaskView::new(id.clone(), self.generation));
@@ -638,7 +754,7 @@ impl App {
         self.task.as_mut().filter(|t| t.generation == g)
     }
 
-    fn task_read(&mut self, g: u64, r: Result<Option<(Task, bool)>, ApiError>) -> Vec<Effect> {
+    fn task_read(&mut self, g: u64, r: Result<Option<(Box<Task>, bool)>, ApiError>) -> Vec<Effect> {
         let r = match r {
             Ok(r) => r,
             Err(e) => {
@@ -648,6 +764,9 @@ impl App {
                 return vec![];
             }
         };
+        let kept = r
+            .as_ref()
+            .is_some_and(|(task, _)| self.drafts.contains_key(&task.id));
         let Some(page) = self.page(g) else {
             return vec![];
         };
@@ -656,18 +775,21 @@ impl App {
             page.task = None;
             page.compose = None;
             let text = format!("no task {}", page.id);
-            self.drop_discard(g);
             self.tell(Level::Error, text);
             return vec![];
         };
         let id = task.id.clone();
-        page.loaded(task, truncated);
+        page.loaded(*task, truncated);
         page.follow_started();
-        vec![Effect::Follow {
+        let follow = Effect::Follow {
             id,
             cursor: page.cursor(),
             generation: g,
-        }]
+        };
+        if kept && page.compose.is_none() {
+            self.tell(Level::Info, DRAFT_KEPT);
+        }
+        vec![follow]
     }
 
     /// A stream update for page g; a run event entry reads the runs
@@ -706,6 +828,7 @@ impl App {
         match r {
             Err(e) if e.is_transient() => {}
             Err(_) => c.refused(new_key),
+            // An open box holds its task's draft: none is kept beside it.
             Ok(_) => page.compose = None,
         }
         let (level, text) = sent_status(r, true);

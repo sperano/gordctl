@@ -1,11 +1,13 @@
 //! Values the tests build their pages from.
 
+use crate::api::commands::Command;
 use crate::api::model::{
-    ProjectEntry, Run, RunEnd, RunEventPage, RunStream, StoredRunEvent, Task, TaskSummary,
-    TranscriptEntry, TranscriptPage,
+    ProjectEntry, Relations, Run, RunEnd, RunEventPage, RunStream, StoredRunEvent, Task, TaskCost,
+    TaskSummary, TranscriptEntry, TranscriptPage,
 };
 use crate::app::notice::Level;
-use crate::app::{App, Effect, Msg};
+use crate::app::outbox::Target;
+use crate::app::{App, Confirmed, Effect, Msg};
 
 pub const TOKEN: &str = "gordon_pat_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ";
 
@@ -60,13 +62,29 @@ pub fn task(id: &str, modes: &[&str], entries: Vec<TranscriptEntry>) -> Task {
         status: "RUNNING".into(),
         mode: "DO".into(),
         agent: Some("claude-opus".into()),
+        effort: None,
+        local: false,
+        manual_steps: false,
+        fix_suggestions: false,
+        auto_merge: false,
+        snoozed_until: None,
+        snoozed_until_unblocked: false,
+        open_blockers: 0,
+        priority: None,
+        tags: vec![],
         kind: "TASK".into(),
         message_modes: modes.iter().map(|m| (*m).to_string()).collect(),
         description: Some("GraphQL for views".into()),
         description_format: "MARKDOWN".into(),
         pull_requests: vec![],
+        relations: Relations::default(),
         runs: vec![],
         run_streams: vec![],
+        cost: TaskCost {
+            status: "UNKNOWN".into(),
+            cost_usd: None,
+            omitted_runs: 0,
+        },
         transcript: TranscriptPage {
             entries,
             next: None,
@@ -91,6 +109,10 @@ pub fn task_json(
     serde_json::json!({"id": id, "project": "gordon", "title": "Rust TUI", "status": "RUNNING", "mode": "DO",
         "agent": "claude-opus", "kind": "TASK", "messageModes": modes, "description": null,
         "descriptionFormat": "MARKDOWN", "pullRequests": [],
+        "effort": null, "local": false, "manualSteps": false, "fixSuggestions": false, "autoMerge": false,
+        "snoozedUntil": null, "snoozedUntilUnblocked": false, "openBlockers": 0, "priority": null, "tags": [],
+        "relations": {"parents": [], "subtasks": [], "blockedBy": [], "blocking": [], "related": []},
+        "runs": [], "cost": {"status": "UNKNOWN", "costUSD": null, "omittedRuns": 0},
         "transcript": {"entries": entries, "next": next}})
 }
 
@@ -110,7 +132,7 @@ pub fn on_task(modes: &[&str]) -> App {
     a.update(Msg::Task(
         g,
         Ok(Some((
-            task("151", modes, vec![entry("7", "comment", "hi", None)]),
+            Box::new(task("151", modes, vec![entry("7", "comment", "hi", None)])),
             false,
         ))),
     ));
@@ -360,4 +382,156 @@ pub fn drawn(a: &App, width: u16, height: u16) -> Vec<String> {
 /// The time zone of the tests' local times.
 pub fn los_angeles() -> jiff::tz::TimeZone {
     jiff::tz::TimeZone::get("America/Los_Angeles").unwrap()
+}
+
+/// The action of the dialog `confirming` opens.
+pub const CONFIRMED_ACTION: &str = "Cancel the task's run";
+
+/// Opens the confirm dialog asking to cancel task 151's run.
+pub fn confirming(a: &mut App) {
+    let label = "#151 Rust TUI".to_string();
+    let target = Target {
+        id: "151".into(),
+        label: label.clone(),
+    };
+    a.confirm_on(
+        CONFIRMED_ACTION,
+        label,
+        Confirmed::Command(target, Command::Cancel),
+    );
+}
+
+/// What a new task may take in project: DO (the default) and ASK; the
+/// agents claude-opus (the default, efforts low and high, accounts
+/// primary, the default, and spare) and codex (no effort, no account);
+/// the cores choices small (the default) and large; no memory choice;
+/// auto merge on by default.
+pub fn new_task_project(project: &str) -> crate::api::newtask::NewTaskProject {
+    use crate::api::newtask::{Choice, NewTaskAgent, NewTaskProject};
+    let choice = |name: &str, default: bool| Choice {
+        name: name.into(),
+        default,
+    };
+    NewTaskProject {
+        project: project.into(),
+        default_agent: Some("claude-opus".into()),
+        default_mode: "DO".into(),
+        default_effort: Some("high".into()),
+        modes: vec!["DO".into(), "ASK".into()],
+        default_auto_merge: true,
+        ops_targets: vec![],
+        agents: vec![
+            NewTaskAgent {
+                name: "claude-opus".into(),
+                efforts: vec!["low".into(), "high".into()],
+                accounts: vec![choice("primary", true), choice("spare", false)],
+            },
+            NewTaskAgent {
+                name: "codex".into(),
+                efforts: vec![],
+                accounts: vec![],
+            },
+        ],
+        cores: vec![choice("small", true), choice("large", false)],
+        memory: vec![],
+    }
+}
+
+thread_local! {
+    /// The keys `counted_key` made on this thread.
+    static KEYS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// A new key on each call: key-1, key-2, ... per test thread.
+pub fn counted_key() -> String {
+    KEYS.with(|k| {
+        k.set(k.get() + 1);
+        format!("key-{}", k.get())
+    })
+}
+
+/// app (with `counted_key` keys) on the inbox, the new task form open
+/// on projects, the first one chosen.
+pub fn on_form(projects: &[&str]) -> App {
+    let mut a = App::new("gordon.example".into(), counted_key).0;
+    let fx = a.key(crossterm::event::KeyEvent::from(
+        crossterm::event::KeyCode::Char('n'),
+    ));
+    let Some(Effect::NewTask(crate::app::newtask::NewTaskEffect::LoadOptions(n))) =
+        fx.into_iter().find(|e| matches!(e, Effect::NewTask(_)))
+    else {
+        panic!("n reads the options");
+    };
+    let options = projects.iter().map(|p| new_task_project(p)).collect();
+    a.update(Msg::NewTaskOptions(n, Ok(options)));
+    assert!(a.new_task.is_some(), "the form is open");
+    a.notices = crate::app::notice::Notices::default();
+    a
+}
+
+/// Gordon's reading of line: title, project gordctl, the agent
+/// claude-opus by default, DO.
+pub fn quick_reading(line: &str, title: &str) -> crate::api::newtask::QuickAdd {
+    crate::api::newtask::QuickAdd {
+        line: line.into(),
+        title: title.into(),
+        project: Some("gordctl".into()),
+        agent: Some("claude-opus".into()),
+        mode: Some("DO".into()),
+        effort: Some("high".into()),
+        cores: None,
+        memory: None,
+        local: false,
+        manual_steps: false,
+        auto_merge: true,
+        relations: vec![],
+        chips: vec![],
+        problems: vec![],
+        ok: true,
+    }
+}
+
+/// Task 151's settings read: open in status, agent claude-opus of
+/// claude-opus and codex, mode DO with the ops targets CLUSTER and AWS,
+/// the accounts team (the default) and spare, the cores small (the
+/// default) and large, the memory 8Gi (the default), no priority, the
+/// tag ux of the tags api and ux, no snooze, no blocker and no run.
+pub fn settings_read(status: &str) -> crate::api::settings::Settings {
+    use crate::api::model::TaskTag;
+    use crate::api::settings::{Choice, Settings, SettingsTask};
+    let choice = |name: &str, default: bool| Choice {
+        name: name.into(),
+        default,
+    };
+    let task = SettingsTask {
+        id: "151".into(),
+        title: "Rust TUI".into(),
+        status: status.into(),
+        archived: false,
+        deleted: false,
+        mode: "DO".into(),
+        ops_target: None,
+        ops_targets: vec!["CLUSTER".into(), "AWS".into()],
+        agent: Some("claude-opus".into()),
+        agents: vec!["claude-opus".into(), "codex".into()],
+        account: None,
+        account_choices: vec![choice("team", true), choice("spare", false)],
+        cores: None,
+        memory: None,
+        core_choices: vec![choice("small", true), choice("large", false)],
+        memory_choices: vec![choice("8Gi", true)],
+        priority: None,
+        tags: vec![TaskTag {
+            name: "ux".into(),
+            color: "#ff0000".into(),
+        }],
+        snoozed_until: None,
+        snoozed_until_unblocked: false,
+        open_blockers: 0,
+        runs: vec![],
+    };
+    Settings {
+        task,
+        tags: vec!["api".into(), "ux".into()],
+    }
 }

@@ -9,6 +9,7 @@ use super::keymap::Action;
 use super::keys::types_text;
 use super::outbox::Target;
 use super::picker::{Pick, Picker};
+use super::settings::Prompt;
 use super::{App, Effect};
 use crate::api::commands::Command;
 use crate::api::model::ProjectMark;
@@ -18,24 +19,28 @@ use crate::api::model::ProjectMark;
 pub enum Modal {
     Confirm(Confirm),
     Picker(Picker),
+    /// The snooze's date prompt.
+    Prompt(Prompt),
 }
 
 /// What a confirmed dialog does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Confirmed {
-    /// Closes the reply box of the task page of that generation, its
-    /// text dropped.
-    DiscardReply(u64),
     /// Sends the command on the task.
     Command(Target, Command),
     /// Sends the cancel of the build of that id.
     CancelBuild(String),
+    /// Drops the new task form or quick-add line, and what it holds.
+    Discard,
+    /// Saves the new task in its project although an earlier attempt may
+    /// be stored in another; send as the save asked.
+    CreateElsewhere { send: bool },
 }
 
 /// A question before an action: it names the action and the task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Confirm {
-    /// The action, as a question's verb phrase ("Discard the reply").
+    /// The action, as a question's verb phrase ("Cancel the task's run").
     pub action: String,
     /// The task it acts on ("#151 Rust TUI").
     pub task: String,
@@ -67,18 +72,6 @@ impl App {
         }
     }
 
-    /// Asks before action on the task the page shows.
-    pub(crate) fn confirm(&mut self, action: &str, then: Confirmed) {
-        let task = self.task.as_ref().map_or_else(String::new, |t| {
-            let id = t.gordon_id().unwrap_or(&t.id);
-            match t.header() {
-                Some((title, ..)) => format!("#{id} {title}"),
-                None => format!("#{id}"),
-            }
-        });
-        self.confirm_on(action, task, then);
-    }
-
     /// Asks before action on the task named task.
     pub(crate) fn confirm_on(&mut self, action: &str, task: String, then: Confirmed) {
         self.modal = Some(Modal::Confirm(Confirm {
@@ -86,15 +79,6 @@ impl App {
             task,
             then,
         }));
-    }
-
-    /// Closes a dialog asking to discard page g's reply: its box is gone.
-    pub(crate) fn drop_discard(&mut self, g: u64) {
-        if let Some(Modal::Confirm(c)) = &self.modal
-            && c.then == Confirmed::DiscardReply(g)
-        {
-            self.modal = None;
-        }
     }
 
     /// A key on the dialog shown.
@@ -129,6 +113,15 @@ impl App {
                 }
                 _ => {}
             },
+            Some(Modal::Prompt(p)) => match action {
+                Some(Action::Choose) => return self.prompt_entered(),
+                Some(Action::Close) => self.modal = None,
+                _ => {
+                    if p.input.key(k) {
+                        p.error = None;
+                    }
+                }
+            },
             None => {}
         }
         vec![]
@@ -136,14 +129,13 @@ impl App {
 
     fn confirmed(&mut self, then: Confirmed) -> Vec<Effect> {
         match then {
-            Confirmed::DiscardReply(g) => {
-                if let Some(t) = self.task.as_mut().filter(|t| t.generation == g) {
-                    t.compose = None;
-                }
+            Confirmed::Command(task, command) => self.send_command(task, command),
+            Confirmed::Discard => {
+                self.new_task = None;
                 vec![]
             }
-            Confirmed::Command(task, command) => self.send_command(task, command),
             Confirmed::CancelBuild(id) => self.send_cancel(id),
+            Confirmed::CreateElsewhere { send } => self.save_new_task(send, true),
         }
     }
 
@@ -153,6 +145,13 @@ impl App {
             return vec![];
         };
         let chosen = p.chosen();
+        if let Pick::Tags { task } = &p.pick
+            && (p.toggled || !chosen.is_empty())
+        {
+            let (task, items) = (task.clone(), p.items.clone());
+            self.modal = None;
+            return self.tags_chosen(task, &items, &chosen);
+        }
         let Some(&first) = chosen.first() else {
             return vec![];
         };
@@ -175,6 +174,17 @@ impl App {
                 let agent = (first > 0).then_some(item);
                 self.ask_or_send(task, Command::Start { agent })
             }
+            Pick::Settings {
+                task,
+                settings,
+                read,
+            } => self.setting_chosen(task, settings[first], &read),
+            Pick::Choice { task, mut choices } => {
+                let choice = choices.swap_remove(first);
+                self.setting_choice(task, choice)
+            }
+            // Taken above: it reads every item chosen.
+            Pick::Tags { .. } => vec![],
         }
     }
 }

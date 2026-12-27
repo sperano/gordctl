@@ -5,6 +5,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use super::newtask::Entry;
 use super::picker::{Pick, Picker};
 use super::{App, Modal, Screen};
 
@@ -38,16 +39,22 @@ pub enum Action {
     Favorite,
     Archive,
     Commands,
+    Settings,
     Filter,
     ClearFilter,
     Keep,
     Back,
     Pane,
+    Details,
+    OpenPr,
+    OpenWeb,
+    CopyLink,
     Reply,
     Links,
     Send,
     NextMode,
     NewLine,
+    Edit,
     Delete,
     Close,
     Yes,
@@ -61,6 +68,14 @@ pub enum Action {
     Find,
     NextMatch,
     PrevMatch,
+    NewTask,
+    QuickAdd,
+    Save,
+    SaveSend,
+    NextField,
+    PrevField,
+    NextChoice,
+    PrevChoice,
 }
 
 /// A key: its code and the Ctrl and Alt it is pressed with (Shift is
@@ -70,6 +85,13 @@ pub struct Key {
     pub code: KeyCode,
     pub mods: KeyModifiers,
 }
+
+/// The Ctrl key opening the reply box's text in `$VISUAL` or `$EDITOR`.
+pub const EDITOR_KEY: char = 'g';
+
+/// The Ctrl key saving a new task and sending its first message: a
+/// start, or the description asked of the ask lane.
+pub const SEND_KEY: char = 's';
 
 /// The modifiers a key is told apart by.
 const CHORD: KeyModifiers = KeyModifiers::CONTROL.union(KeyModifiers::ALT);
@@ -106,7 +128,10 @@ impl Key {
             KeyCode::Enter => "Enter".into(),
             KeyCode::Esc => "Esc".into(),
             KeyCode::Tab => "Tab".into(),
+            KeyCode::BackTab => "Shift+Tab".into(),
             KeyCode::Backspace => "Backspace".into(),
+            KeyCode::Left => "←".into(),
+            KeyCode::Right => "→".into(),
             KeyCode::Up => "↑".into(),
             KeyCode::Down => "↓".into(),
             KeyCode::PageUp => "PgUp".into(),
@@ -193,7 +218,7 @@ const SCREEN_KEYS: [Binding; 11] = [
     bind(&[ch('1'), ch('i')], Action::Inbox, "inbox"),
     bind(&[ch('2'), ch('b')], Action::Board, "board"),
     bind(&[ch('3'), ch('c')], Action::Chats, "chats"),
-    bind(&[ch('4'), ch('n')], Action::Notifications, "notifications"),
+    bind(&[ch('4')], Action::Notifications, "notifications"),
     bind(&[ch('5')], Action::Builds, "image builds"),
     bind(&[ch('6')], Action::Pods, "pods"),
     bind(&[ch('7')], Action::Limits, "limits"),
@@ -320,6 +345,8 @@ pub static LIST: Section = Section {
         hint(&[ch('x')], Action::Commands, "commands"),
         hint(&[ch('f')], Action::Filter, "filter"),
         bind(&[ch('F')], Action::ClearFilter, "clear the filter"),
+        bind(&[ch('n')], Action::NewTask, "new task"),
+        bind(&[ch('N')], Action::QuickAdd, "quick add"),
     ],
 };
 
@@ -407,8 +434,8 @@ pub static TASK: Section = Section {
     title: "Task page",
     bindings: &[
         hint(&[ch('a'), ch('m')], Action::Reply, "reply"),
-        bind(&[ch('o')], Action::Links, "links"),
         hint(&[ch('x')], Action::Commands, "commands"),
+        bind(&[ch('s')], Action::Settings, "settings"),
         bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "scroll up"),
         bind(
             &[ch('j'), plain(KeyCode::Down)],
@@ -417,14 +444,28 @@ pub static TASK: Section = Section {
         ),
         bind(&[plain(KeyCode::PageUp)], Action::PageUp, "page up"),
         bind(&[plain(KeyCode::PageDown)], Action::PageDown, "page down"),
-        bind(&[ch('G'), plain(KeyCode::End)], Action::Last, "tail"),
+        bind(&[ch('G'), plain(KeyCode::End)], Action::Last, "end"),
         hint(&[plain(KeyCode::Tab)], Action::Pane, "pane"),
+        bind(&[ch('d')], Action::Details, "details"),
         hint(&[ch('R')], Action::Runs, "runs"),
         hint(
             &[plain(KeyCode::Esc), plain(KeyCode::Backspace)],
             Action::Back,
             "back",
         ),
+    ],
+};
+
+/// The task page's keys of its links: the page's links, the details'
+/// selected task or pull request, the browser and the clipboard.
+pub static TASK_LINKS: Section = Section {
+    title: "Task links",
+    bindings: &[
+        bind(&[ch('o')], Action::Links, "links"),
+        bind(&[plain(KeyCode::Enter)], Action::Open, "open selected"),
+        bind(&[ch('p')], Action::OpenPr, "open the PR"),
+        bind(&[ch('w')], Action::OpenWeb, "open web page"),
+        bind(&[ch('y')], Action::CopyLink, "copy link"),
     ],
 };
 
@@ -455,7 +496,17 @@ pub static RUN_SEARCH: Section = Section {
 pub static COMPOSE: Section = Section {
     title: "Reply box",
     bindings: &[
-        hint(&[plain(KeyCode::Enter)], Action::Send, "send"),
+        hint(
+            &[
+                plain(KeyCode::Enter),
+                Key {
+                    code: KeyCode::Enter,
+                    mods: KeyModifiers::CONTROL,
+                },
+            ],
+            Action::Send,
+            "send",
+        ),
         hint(&[plain(KeyCode::Tab)], Action::NextMode, "mode"),
         hint(
             &[
@@ -468,7 +519,54 @@ pub static COMPOSE: Section = Section {
             Action::NewLine,
             "new line",
         ),
+        hint(&[ctrl(EDITOR_KEY)], Action::Edit, "editor"),
         bind(&[plain(KeyCode::Backspace)], Action::Delete, "delete"),
+        hint(&[plain(KeyCode::Esc)], Action::Close, "close"),
+    ],
+};
+
+/// The new task form's keys; any other key edits the focused text.
+pub static FORM: Section = Section {
+    title: "New task",
+    bindings: &[
+        hint(&[plain(KeyCode::Enter)], Action::Save, "save"),
+        hint(&[ctrl(SEND_KEY)], Action::SaveSend, "save and start"),
+        hint(&[plain(KeyCode::Tab)], Action::NextField, "next field"),
+        bind(
+            &[Key {
+                code: KeyCode::BackTab,
+                mods: KeyModifiers::NONE,
+            }],
+            Action::PrevField,
+            "previous field",
+        ),
+        bind(
+            &[plain(KeyCode::Right), ch(' ')],
+            Action::NextChoice,
+            "change",
+        ),
+        bind(&[plain(KeyCode::Left)], Action::PrevChoice, "change back"),
+        bind(
+            &[
+                Key {
+                    code: KeyCode::Enter,
+                    mods: KeyModifiers::ALT,
+                },
+                ctrl('j'),
+            ],
+            Action::NewLine,
+            "new line (description)",
+        ),
+        hint(&[plain(KeyCode::Esc)], Action::Close, "close"),
+    ],
+};
+
+/// The quick-add line's keys; any other key edits the line.
+pub static QUICK_ADD: Section = Section {
+    title: "Quick add (+project @agent *mode *flag !effort #12 cores: mem:)",
+    bindings: &[
+        hint(&[plain(KeyCode::Enter)], Action::Save, "save"),
+        hint(&[ctrl(SEND_KEY)], Action::SaveSend, "save and start"),
         hint(&[plain(KeyCode::Esc)], Action::Close, "close"),
     ],
 };
@@ -490,6 +588,15 @@ pub static PICKER: Section = Section {
         bind(&[plain(KeyCode::Up), ctrl('p')], Action::Up, "previous"),
         bind(&[plain(KeyCode::Backspace)], Action::Delete, "delete"),
         hint(&[plain(KeyCode::Enter)], Action::Choose, "choose"),
+        hint(&[plain(KeyCode::Esc)], Action::Close, "cancel"),
+    ],
+};
+
+/// The date prompt's keys; any other key edits its line.
+pub static PROMPT: Section = Section {
+    title: "Snooze until",
+    bindings: &[
+        hint(&[plain(KeyCode::Enter)], Action::Choose, "snooze"),
         hint(&[plain(KeyCode::Esc)], Action::Close, "cancel"),
     ],
 };
@@ -530,6 +637,11 @@ pub static HELP: Section = Section {
 /// The sections of the screen shown, a box or a dialog over it aside:
 /// what the help overlay lists.
 pub fn screen_sections(app: &App) -> Vec<&'static Section> {
+    match app.new_task.as_ref().map(|nt| &nt.entry) {
+        Some(Entry::Form(_)) => return vec![&ALWAYS, &FORM],
+        Some(Entry::Quick(_)) => return vec![&ALWAYS, &QUICK_ADD],
+        None => {}
+    }
     if app.composing() {
         return vec![&ALWAYS, &COMPOSE];
     }
@@ -552,8 +664,8 @@ pub fn screen_sections(app: &App) -> Vec<&'static Section> {
         Screen::Board => &[&LIST, &BOARD],
         Screen::Chats => &[&CHATS],
         Screen::Notifications => &[&NOTIFICATIONS],
-        Screen::Task if run_focus => &[&RUN, &TASK],
-        Screen::Task => &[&TASK],
+        Screen::Task if run_focus => &[&RUN, &TASK, &TASK_LINKS],
+        Screen::Task => &[&TASK, &TASK_LINKS],
         Screen::Search => &[],
         Screen::Builds if app.ops.builds.output.is_some() => &[&BUILD_OUTPUT],
         Screen::Builds => &[&BUILDS],
@@ -578,6 +690,7 @@ pub fn active(app: &App) -> Vec<&'static Section> {
     }
     match &app.modal {
         Some(Modal::Confirm(_)) => vec![&ALWAYS, &CONFIRM],
+        Some(Modal::Prompt(_)) => vec![&ALWAYS, &PROMPT],
         Some(Modal::Picker(p)) => {
             let mut out = vec![&ALWAYS];
             out.extend(picker_sections(p));
