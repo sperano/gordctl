@@ -16,8 +16,11 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::alert::Alerter;
-use crate::api::{Client, commands, newtask, ops, settings, subtasks};
+use crate::api::commands::Command;
+use crate::api::settings::TaskEdit;
+use crate::api::{Client, commands, infra, newtask, ops, settings, subtasks};
 use crate::app::newtask::NewTaskEffect;
+use crate::app::outbox::Target;
 use crate::app::proposals::{SubtasksEffect, SubtasksMsg};
 use crate::app::{App, Chat, Effect, Msg};
 use crate::browser;
@@ -85,6 +88,7 @@ async fn event_loop(
     let remembered = remembered_project(project_file.as_deref());
     let mut exec = Executor::new(client, tx, alerter, project_file);
     let (mut app, mut fx) = App::new(host, ops::new_key);
+    app.zone = jiff::tz::TimeZone::system();
     app.web = web;
     fx.extend(app.restore_project(remembered));
     exec.run(fx);
@@ -119,6 +123,7 @@ async fn event_loop(
         exec.run(fx);
     }
     exec.stop_follow();
+    exec.stop_builds();
     Ok(())
 }
 
@@ -165,6 +170,8 @@ pub struct Executor {
     project_file: Option<PathBuf>,
     /// The stream followed, aborted when another is followed.
     follow: Option<JoinHandle<()>>,
+    /// The builds subscription followed, aborted when another is.
+    builds: Option<JoinHandle<()>>,
     alerter: Alerter,
     /// The program a link is opened with (`browser::opener`).
     opener: &'static str,
@@ -187,6 +194,7 @@ impl Executor {
             tx,
             project_file,
             follow: None,
+            builds: None,
             alerter,
             opener: browser::opener(),
             saves: 0,
@@ -234,17 +242,13 @@ impl Executor {
                 id,
                 generation,
                 request,
-            } => {
-                self.answer(async move {
-                    Msg::Runs(generation, request, ops::task_runs(&c, &id).await)
-                });
-            }
+            } => self.answer(runs(c, id, generation, request)),
             Effect::LoadRunEvents {
                 generation,
                 uid,
                 after,
                 request,
-            } => self.load_run_events(c, generation, uid, after, request),
+            } => self.answer(run_events(c, generation, uid, after, request)),
             Effect::Send {
                 generation,
                 id,
@@ -259,27 +263,14 @@ impl Executor {
             Effect::LoadCommandTask { id, request } => self.answer(async move {
                 Msg::CommandTask(request, commands::command_task(&c, &id).await)
             }),
-            Effect::Command { id, key, command } => self.answer(async move {
-                let r = commands::send(&c, &id, &key, &command).await;
-                Msg::CommandSent(key, r)
-            }),
-            Effect::LoadSettings { id, request } => self.answer(async move {
-                let r = settings::settings(&c, &id).await;
-                Msg::Settings(request, r.map(|s| s.map(Box::new)))
-            }),
+            Effect::Command { id, key, command } => self.answer(send_command(c, id, key, command)),
+            Effect::LoadSettings { id, request } => self.answer(load_settings(c, id, request)),
             Effect::EditTask {
                 task,
                 edit,
                 request,
-            } => self.answer(async move {
-                let r = settings::edit(&c, &task.id, &edit).await;
-                Msg::TaskEdited(request, task, edit, r)
-            }),
-            Effect::PollOutcome { id, key, after } => self.answer(async move {
-                tokio::time::sleep(after).await;
-                let r = commands::outcome(&c, &id, &key).await;
-                Msg::Outcome(key, r)
-            }),
+            } => self.answer(edit_task(c, task, edit, request)),
+            Effect::PollOutcome { id, key, after } => self.answer(outcome(c, id, key, after)),
             Effect::NoticeTimer { id, after } => self.answer(async move {
                 tokio::time::sleep(after).await;
                 Msg::NoticeTimer(id)
@@ -292,23 +283,39 @@ impl Executor {
             Effect::Search { query, edit } => {
                 self.answer(async move { Msg::Search(edit, ops::search_tasks(&c, &query).await) });
             }
+            Effect::LoadPodsStatus => {
+                self.answer(async move { Msg::PodsStatus(infra::pods_status(&c).await) });
+            }
+            Effect::LoadPods(n) => self.answer(async move { Msg::Pods(n, infra::pods(&c).await) }),
+            Effect::LoadLimits(n) => self.answer(limits(c, n)),
+            Effect::PollTimer { poll, after } => self.answer(async move {
+                tokio::time::sleep(after).await;
+                Msg::PollTimer(poll)
+            }),
+            Effect::FollowBuilds(g) => {
+                self.stop_builds();
+                self.builds = Some(tokio::spawn(follow_builds(c, g, self.tx.clone())));
+            }
+            Effect::StopBuilds => self.stop_builds(),
+            Effect::LoadBuildOutput { name, held, read } => {
+                self.answer(build_output(c, name, held, read));
+            }
+            Effect::CancelBuild { id, key } => self.answer(async move {
+                let r = infra::cancel_build(&c, &id, &key).await;
+                Msg::CancelBuildSent(key, r)
+            }),
+            Effect::PollCancelBuild { key, after } => self.answer(poll_cancel_build(c, key, after)),
             Effect::NewTask(e) => self.start_new_task(c, e),
             Effect::Edits(e) => self.start_edits(c, e),
             Effect::Subtasks(e) => self.start_subtasks(c, e),
         }
     }
 
-    /// Reads the run uid's events after the cursor after.
-    fn load_run_events(&self, c: Client, generation: u64, uid: String, after: u64, request: u64) {
-        self.answer(async move {
-            let result = ops::run_events(&c, &uid, after).await;
-            Msg::RunEvents {
-                generation,
-                uid,
-                request,
-                result,
-            }
-        });
+    /// Ends the builds subscription, if any.
+    pub fn stop_builds(&mut self) {
+        if let Some(h) = self.builds.take() {
+            h.abort();
+        }
     }
 
     /// Starts an effect of task creation.
@@ -502,6 +509,82 @@ async fn open_chat(c: &Client, chat: &Chat) -> Result<String, crate::api::ApiErr
         Chat::Global => ops::global_chat(c).await.map(|g| g.id),
         Chat::Project(p) => ops::open_project_chat(c, p).await.map(|p| p.id),
     }
+}
+
+/// The accounts' and GitHub's limits, read together, tagged with n.
+async fn limits(c: Client, n: u64) -> Msg {
+    let (accounts, github) = tokio::join!(infra::account_limits(&c), infra::github_rate_limits(&c));
+    Msg::Limits(n, accounts, github)
+}
+
+/// Task id's runs, tagged with generation and request.
+async fn runs(c: Client, id: String, generation: u64, request: u64) -> Msg {
+    Msg::Runs(generation, request, ops::task_runs(&c, &id).await)
+}
+
+/// Run uid's stored events after the position after, tagged with
+/// generation and request.
+async fn run_events(c: Client, generation: u64, uid: String, after: u64, request: u64) -> Msg {
+    let result = ops::run_events(&c, &uid, after).await;
+    Msg::RunEvents {
+        generation,
+        uid,
+        request,
+        result,
+    }
+}
+
+/// Sends command on task id under key.
+async fn send_command(c: Client, id: String, key: String, command: Command) -> Msg {
+    let r = commands::send(&c, &id, &key, &command).await;
+    Msg::CommandSent(key, r)
+}
+
+/// Task id's settings, answering request.
+async fn load_settings(c: Client, id: String, request: u64) -> Msg {
+    let r = settings::settings(&c, &id).await;
+    Msg::Settings(request, r.map(|s| s.map(Box::new)))
+}
+
+/// Sends edit on task, answering request.
+async fn edit_task(c: Client, task: Target, edit: TaskEdit, request: u64) -> Msg {
+    let r = settings::edit(&c, &task.id, &edit).await;
+    Msg::TaskEdited(request, task, edit, r)
+}
+
+/// What became of the command sent on task id under key, read once
+/// after has passed.
+async fn outcome(c: Client, id: String, key: String, after: Duration) -> Msg {
+    tokio::time::sleep(after).await;
+    let r = commands::outcome(&c, &id, &key).await;
+    Msg::Outcome(key, r)
+}
+
+/// Build Task name's output after held, tagged with read.
+async fn build_output(c: Client, name: String, held: Option<(String, String)>, read: u64) -> Msg {
+    let held = held.as_ref().map(|(u, p)| (u.as_str(), p.as_str()));
+    Msg::BuildOutput(read, infra::build_output(&c, &name, held).await)
+}
+
+/// What became of the build cancel sent under key, read once after has
+/// passed.
+async fn poll_cancel_build(c: Client, key: String, after: Duration) -> Msg {
+    tokio::time::sleep(after).await;
+    let r = infra::cancel_build_outcome(&c, &key).await;
+    Msg::CancelBuildOutcome(key, r)
+}
+
+/// Follows the builds subscription, each update tagged with g.
+async fn follow_builds(c: Client, g: u64, tx: mpsc::Sender<Msg>) {
+    let (utx, mut urx) = mpsc::channel(UPDATE_QUEUE);
+    let forward = async move {
+        while let Some(u) = urx.recv().await {
+            if tx.send(Msg::Builds(g, u)).await.is_err() {
+                return;
+            }
+        }
+    };
+    tokio::join!(stream::builds::follow(c, utx), forward);
 }
 
 /// Follows task id's stream, each update tagged with the page's generation.

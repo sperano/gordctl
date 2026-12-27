@@ -323,6 +323,22 @@ fn screen(app: &App, width: u16) -> Vec<String> {
         .collect()
 }
 
+/// The task page of app drawn alone at width, one string per row: the
+/// whole screen refuses a width under `MIN_WIDTH`, the page does not.
+fn page(app: &App, width: u16) -> Vec<String> {
+    let mut t = Terminal::new(TestBackend::new(width, HEIGHT)).unwrap();
+    t.draw(|f| {
+        let area = f.area();
+        let cache = &mut crate::ui::Cache::default();
+        crate::ui::task::draw(f, area, app.task.as_ref(), cache);
+    })
+    .unwrap();
+    let buf = t.backend().buffer();
+    (0..HEIGHT)
+        .map(|y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .collect()
+}
+
 fn has(rows: &[String], want: &str) -> bool {
     rows.iter().any(|r| r.contains(want))
 }
@@ -339,9 +355,9 @@ fn a_wide_page_shows_the_details_beside_the_thread() {
 #[test]
 fn the_details_sit_beside_the_thread_from_120_columns() {
     let a = full();
-    let rows = screen(&a, WIDE_FROM - 1);
+    let rows = page(&a, WIDE_FROM - 1);
     assert!(!has(&rows, "Details"), "{rows:#?}");
-    let rows = screen(&a, WIDE_FROM);
+    let rows = page(&a, WIDE_FROM);
     assert!(has(&rows, "┌ Thread "), "{rows:#?}");
     assert!(has(&rows, "┌ Details "), "{rows:#?}");
 }
@@ -349,11 +365,11 @@ fn the_details_sit_beside_the_thread_from_120_columns() {
 #[test]
 fn a_narrow_page_shows_the_details_in_place_of_the_thread_on_demand() {
     let mut a = full();
-    let rows = screen(&a, NARROW);
+    let rows = page(&a, NARROW);
     assert!(has(&rows, "┌ Thread "));
     assert!(!has(&rows, "Details"), "{rows:#?}");
     a.task.as_mut().unwrap().focus = Focus::Details;
-    let rows = screen(&a, NARROW);
+    let rows = page(&a, NARROW);
     assert!(has(&rows, "┌ Details "), "{rows:#?}");
     assert!(!has(&rows, "Thread"), "{rows:#?}");
     assert!(has(&rows, "│priority urgent"));
@@ -369,7 +385,7 @@ fn a_tall_pane_scrolls_to_the_selection() {
     t.task.as_mut().unwrap().relations.related = many;
     t.focus = Focus::Details;
     t.last_detail();
-    let rows = screen(&a, NARROW);
+    let rows = page(&a, NARROW);
     assert!(has(&rows, "▸ #239 Rel"), "{rows:#?}");
     assert!(!has(&rows, "status   "), "the top scrolled away");
 }

@@ -71,7 +71,12 @@ impl App {
                 .map(|t| t.gordon_id().unwrap_or(&t.id).to_owned()),
             Screen::Inbox => self.inbox.task().map(|t| t.id.clone()),
             Screen::Board => self.board.rows.task().map(|t| t.id.clone()),
-            Screen::Chats | Screen::Notifications | Screen::Search => None,
+            Screen::Chats
+            | Screen::Notifications
+            | Screen::Search
+            | Screen::Builds
+            | Screen::Pods
+            | Screen::Limits => None,
         };
         let Some(id) = id else { return vec![] };
         let request = self.next_request();
@@ -314,7 +319,13 @@ impl App {
         match self.screen {
             Screen::Inbox | Screen::Board => self.reads(self.screen),
             Screen::Task if decision => self.reads(Screen::Task),
-            Screen::Chats | Screen::Notifications | Screen::Task | Screen::Search => vec![],
+            Screen::Chats
+            | Screen::Notifications
+            | Screen::Task
+            | Screen::Search
+            | Screen::Builds
+            | Screen::Pods
+            | Screen::Limits => vec![],
         }
     }
 }

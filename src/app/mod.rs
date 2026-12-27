@@ -3,6 +3,8 @@
 //! stream, sends). No I/O happens here, so all of it is tested directly.
 
 pub mod board;
+pub mod buildoutput;
+pub mod builds;
 pub mod commands;
 mod compose;
 pub mod details;
@@ -17,6 +19,7 @@ pub mod links;
 pub mod newtask;
 pub mod notice;
 pub mod notifications;
+pub mod ops;
 pub mod outbox;
 pub mod output;
 pub mod picker;
@@ -33,6 +36,8 @@ use std::time::Duration;
 
 use crate::api::ApiError;
 use crate::api::commands::Command;
+use crate::api::infra::OutputRead;
+use crate::api::infra::model::{AccountLimit, CancelBuildReceipt, GitHubRateLimit, Pods};
 use crate::api::model::{
     Board, CommandOutcome, CommandReceipt, CommandTask, Inbox, Notifications, ProjectEntry,
     ProjectMark, RunEventPage, Task, TaskRuns, TaskSummary,
@@ -40,6 +45,7 @@ use crate::api::model::{
 use crate::api::newtask::{CreateReceipt, NewTaskProject, QuickAdd};
 use crate::api::settings::{EditedTask, Settings, TaskEdit};
 use crate::config::WebUrl;
+use crate::stream::builds::BuildsUpdate;
 use crate::stream::{Event, Update};
 pub use board::BoardView;
 
@@ -49,6 +55,7 @@ pub use dialog::{Confirm, Confirmed, Help, Modal};
 use filter::ListFilter;
 use notice::{Level, Notice, Notices};
 use notifications::NotificationsView;
+use ops::Ops;
 use outbox::Sent;
 use rows::Rows;
 use search::SearchView;
@@ -66,6 +73,9 @@ pub enum Screen {
     Notifications,
     Task,
     Search,
+    Builds,
+    Pods,
+    Limits,
 }
 
 /// The chats screen: the global chat, then each project with an ask Session.
@@ -146,6 +156,27 @@ pub enum Msg {
     /// The tasks found for the search's edit of that number, and whether
     /// Gordon found more.
     Search(u64, Result<(Vec<TaskSummary>, bool), ApiError>),
+    /// The pods' status, read once at the start.
+    PodsStatus(Result<String, ApiError>),
+    /// The answer to the pods read of that number.
+    Pods(u64, Result<Pods, ApiError>),
+    /// The answer to the limits read of that number: the accounts' and
+    /// GitHub's, read apart.
+    Limits(
+        u64,
+        Result<Vec<AccountLimit>, ApiError>,
+        Result<Vec<GitHubRateLimit>, ApiError>,
+    ),
+    /// The poll timer of that number fired.
+    PollTimer(u64),
+    /// An update of the builds subscription of that number.
+    Builds(u64, BuildsUpdate),
+    /// The answer to the build output read of that number.
+    BuildOutput(u64, Result<Option<OutputRead>, ApiError>),
+    /// The answer to the build cancel sent under that key.
+    CancelBuildSent(String, Result<CancelBuildReceipt, ApiError>),
+    /// What became of the build cancel sent under that key.
+    CancelBuildOutcome(String, Result<CommandOutcome, ApiError>),
     /// The answer to the new task form's read of that number.
     NewTaskOptions(u64, Result<Vec<NewTaskProject>, ApiError>),
     /// The typing of the quick-add line's edit of that number paused.
@@ -287,6 +318,41 @@ pub enum Effect {
         query: String,
         edit: u64,
     },
+    /// Read the pods' status, which hides the pods screen when OFF.
+    LoadPodsStatus,
+    /// Read the pods, answering with the read's number.
+    LoadPods(u64),
+    /// Read the accounts' and GitHub's limits, answering with the read's
+    /// number.
+    LoadLimits(u64),
+    /// Answer `Msg::PollTimer(poll)` once after has passed.
+    PollTimer {
+        poll: u64,
+        after: Duration,
+    },
+    /// Follow the builds subscription, tagging its updates with that
+    /// number, ending any followed before.
+    FollowBuilds(u64),
+    /// End the builds subscription.
+    StopBuilds,
+    /// Read build Task name's output after held (a Task UID and the
+    /// position of its last event held), answering with read.
+    LoadBuildOutput {
+        name: String,
+        held: Option<(String, String)>,
+        read: u64,
+    },
+    /// Send the cancel of build id under key.
+    CancelBuild {
+        id: String,
+        key: String,
+    },
+    /// Read what became of the build cancel sent under key, once after
+    /// has passed.
+    PollCancelBuild {
+        key: String,
+        after: Duration,
+    },
     /// An effect of task creation.
     NewTask(newtask::NewTaskEffect),
     /// An effect of the edit menu.
@@ -314,6 +380,10 @@ pub struct App {
     /// The web app's URL, for the task pages opened and copied.
     pub web: Option<WebUrl>,
     pub search: SearchView,
+    /// The builds, pods and limits screens.
+    pub ops: Ops,
+    /// The time zone times are shown in (the runtime sets the system's).
+    pub zone: jiff::tz::TimeZone,
     /// The status line's notices: info, success and error text.
     pub notices: Notices,
     /// The dialog over the screen, which takes the keys.
@@ -372,6 +442,8 @@ impl App {
             visited: Vec::new(),
             web: None,
             search: SearchView::default(),
+            ops: Ops::default(),
+            zone: jiff::tz::TimeZone::UTC,
             notices: Notices::default(),
             modal: None,
             help: None,
@@ -392,7 +464,11 @@ impl App {
             description: None,
             new_key,
         };
-        let fx = vec![app.load_inbox(), app.load_notifications()];
+        let fx = vec![
+            app.load_inbox(),
+            Effect::LoadPodsStatus,
+            app.load_notifications(),
+        ];
         (app, fx)
     }
 
@@ -490,19 +566,8 @@ impl App {
                 vec![]
             }
             Msg::Marked(mark, r) => self.marked(mark, r),
-            Msg::ProjectSaved(r) => {
-                if let Err(e) = r {
-                    self.tell(Level::Error, format!("cannot remember the project: {e}"));
-                }
-                vec![]
-            }
-            Msg::ChatProjects(r) => {
-                if let Some(p) = self.ok(r) {
-                    self.chats.projects = p;
-                    self.chats.selected = self.chats.selected.min(self.chats.projects.len());
-                }
-                vec![]
-            }
+            Msg::ProjectSaved(r) => self.project_saved(r),
+            Msg::ChatProjects(r) => self.chat_projects_read(r),
             Msg::ChatOpened(n, r) => self.chat_opened(n, r),
             Msg::Task(g, r) => self.task_read(g, r),
             Msg::Stream(g, u) => self.stream_update(g, u),
@@ -549,6 +614,17 @@ impl App {
             }
             Msg::SearchTimer(edit) => self.search_timer(edit),
             Msg::Search(edit, r) => self.found(edit, r),
+            Msg::PodsStatus(r) => {
+                self.pods_status_read(r);
+                vec![]
+            }
+            Msg::Pods(n, r) => self.pods_read(n, r),
+            Msg::Limits(n, accounts, github) => self.limits_read(n, accounts, github),
+            Msg::PollTimer(p) => self.poll_fired(p),
+            Msg::Builds(g, u) => self.builds_update(g, u),
+            Msg::BuildOutput(n, r) => self.output_answer(n, r),
+            Msg::CancelBuildSent(key, r) => self.cancel_sent(&key, r),
+            Msg::CancelBuildOutcome(key, r) => self.cancel_outcome(&key, r),
             Msg::NewTaskOptions(n, r) => self.new_task_options(n, r),
             Msg::QuickAddTimer(edit) => self.quick_add_timer(edit),
             Msg::QuickAdd(edit, r) => {
@@ -561,6 +637,23 @@ impl App {
             Msg::Edits(m) => self.edits_update(m),
             Msg::Subtasks(m) => self.subtasks_answered(m),
         }
+    }
+
+    /// Tells when the project shown could not be remembered.
+    fn project_saved(&mut self, r: Result<(), String>) -> Vec<Effect> {
+        if let Err(e) = r {
+            self.tell(Level::Error, format!("cannot remember the project: {e}"));
+        }
+        vec![]
+    }
+
+    /// Lists the chats' projects read, the selection kept within them.
+    fn chat_projects_read(&mut self, r: Result<Vec<String>, ApiError>) -> Vec<Effect> {
+        if let Some(p) = self.ok(r) {
+            self.chats.projects = p;
+            self.chats.selected = self.chats.selected.min(self.chats.projects.len());
+        }
+        vec![]
     }
 
     /// Opens the chat of request n's answer, unless the chats screen no
@@ -586,6 +679,9 @@ impl App {
             self.task = None;
             self.visited.clear();
             fx.push(Effect::StopFollow);
+        }
+        if self.screen == Screen::Builds && screen != Screen::Builds {
+            fx.push(self.stop_builds());
         }
         if screen != Screen::Chats {
             self.chat_open = None;
@@ -616,6 +712,13 @@ impl App {
                 fx
             }
             Screen::Search => self.search_read(),
+            Screen::Builds => {
+                let mut fx = vec![self.follow_builds()];
+                fx.extend(self.output_read());
+                fx
+            }
+            Screen::Pods => vec![self.load_pods()],
+            Screen::Limits => vec![self.load_limits()],
         }
     }
 
@@ -624,7 +727,14 @@ impl App {
     fn refresh(&mut self) -> Vec<Effect> {
         let mut fx = match self.screen {
             Screen::Inbox | Screen::Board => self.reads(self.screen),
-            Screen::Chats | Screen::Notifications | Screen::Task | Screen::Search => vec![],
+            // The operations screens poll on their own clock.
+            Screen::Chats
+            | Screen::Notifications
+            | Screen::Task
+            | Screen::Search
+            | Screen::Builds
+            | Screen::Pods
+            | Screen::Limits => vec![],
         };
         fx.push(self.load_notifications());
         fx

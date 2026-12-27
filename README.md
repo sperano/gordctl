@@ -60,10 +60,13 @@ setting to fix. `gordctl --version` prints its version.
 
 ### Keys
 
+The tab bar shows the host, clipped to the room the tabs leave, then a
+tab per screen; an unread count past 99 shows as `99+`.
+
 | Where | Keys |
 | --- | --- |
 | everywhere | `Ctrl+C` quit |
-| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4` notifications, `/` search, `r` reload, `?` the screen's keys, `q` quit |
+| screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4` notifications, `5` image builds, `6` pods, `7` limits, `/` search, `r` reload, `?` the screen's keys, `q` quit |
 | inbox and board | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `x` the selected task's commands, `f` filter, `F` clear the filter, `n` new task form, `N` quick add, `v` approve or reject the selected task's proposal |
 | notifications | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `m` mark every notification listed read (no filter) |
 | chats | `j`/`k` or arrows move, `Enter` open |
@@ -71,6 +74,10 @@ setting to fix. `gordctl --version` prints its version.
 | search | type the query, arrows or `Ctrl+N`/`Ctrl+P` move, `PgUp`/`PgDn`, `Enter` open, `Esc` back to the list |
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
 | board columns | `h`/`l` or `←`/`→` previous / next column; the list keys move within the column |
+| builds | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` the build's output, `x` cancel the build |
+| build output | `j`/`k` scroll, `PgUp`/`PgDn`, `g` top, `G` tail, `x` cancel the build, `Esc` back to the builds |
+| pods | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` the pod's task |
+| limits | `j`/`k` scroll, `PgUp`/`PgDn`, `g`/`G` top/bottom |
 | task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `x` the task's commands, `s` its settings, description and relations, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` next pane (thread, run, details), `d` details pane (or back to the thread), `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
 | task subtasks | on a task with subtasks or proposals, or that is one: `v` approve or reject proposals, `t` the subtask tree |
 | subtask tree | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open the subtask, `v` approve or reject proposals, `Esc`/`t` back to the page |
@@ -161,7 +168,7 @@ The status line names the keys taken now; `?` lists them all, from the
 same key map the keys are handled by. Its notices are marked `•` info,
 `✓` success or `✗` error, shown at least 2 s before a newer one replaces
 them, then 6 s in all (15 s for an error). The screens need at least
-80x24; a smaller terminal shows a message instead. `NO_COLOR` set to
+120x30; a smaller terminal shows a message instead. `NO_COLOR` set to
 anything but empty draws without colours.
 
 The board shows its status columns side by side when each gets at
@@ -306,6 +313,34 @@ Ghostty) and `osc777` (rxvt-unicode, foot, WezTerm, Ghostty) ask the terminal fo
 never alerts, nor does one read before the next poll. tmux passes the
 bell on but not the OSC sequences. A value or key the file does not
 know stops the client before it starts, naming the file.
+
+### Operations screens
+
+`5` shows the image builds: the BuildKit builders' latest probes, then
+each (image, environment) queue's running build, pending builds and
+last finished ones. They come from Gordon's `builds` subscription,
+which the token listener serves over server-sent events like the web
+listener: the screen follows it while shown (reconnecting as the task
+page does) and ends it when left. `Enter` opens the selected build's
+output, the stream Gordon stored from its Kelos Task's pods, read again
+every 3 s until it ends (the newest 5000 lines are kept). `x` cancels a
+queued, waiting or running build after a confirmation; Gordon queues
+the cancel and decides it later, so the status line says it is stored,
+then whether the build was cancelled, had already finished, was not
+found, or image builds are off. A cancel whose answer was lost is sent
+again under the same key when chosen again.
+
+`6` shows the agents' live pods: what each is for, its phase,
+readiness and restarts, and its CPU and memory use against its limits
+(no use without metrics-server). `Enter` opens a run's task. The screen
+and its key are hidden when Gordon names no pods namespace (status
+`OFF`). `7` shows each subscription account's limits (the limit stops
+its runs met, and its provider's share used of each window when Gordon
+holds the account's token) and GitHub's rate limit budgets. Every time
+on these screens is in the local time zone.
+
+The pods are read again every 10 s and the limits every 30 s while
+shown, each read once the one before answered.
 
 ### The ask lane from a shell
 

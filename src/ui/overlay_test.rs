@@ -123,11 +123,22 @@ fn every_screen_fits_the_smallest_terminal() {
     let mut search = app();
     search.open_search();
     assert_eq!(search.screen, Screen::Search);
-    for a in [app(), board, on_task(&["ASK"]), search] {
+    let mut screens = vec![app(), board, on_task(&["ASK"]), search];
+    for screen in [
+        Screen::Notifications,
+        Screen::Builds,
+        Screen::Pods,
+        Screen::Limits,
+    ] {
+        let mut a = app();
+        a.screen = screen;
+        screens.push(a);
+    }
+    for a in screens {
         let shown = smallest(&a);
         assert_eq!(
             shown[0],
-            " Gordon · gordon.ex…  [1] Inbox [2] Board [3] Chats [4] Notifications [/] Search"
+            " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [4] Notifications [/] Search [5] Builds [6] Pods [7] Limits"
         );
         let hints = keymap::hints(&keymap::active(&a));
         assert_eq!(shown[usize::from(MIN_HEIGHT) - 1], hints);
@@ -142,7 +153,7 @@ fn a_smaller_terminal_gets_a_message_instead_of_the_screens() {
         let text = shown.join(" ");
         assert!(
             text.contains(&format!(
-                "gordctl needs a terminal of at least 80x24; this one is {w}x{h}."
+                "gordctl needs a terminal of at least 120x30; this one is {w}x{h}."
             )),
             "{shown:#?}"
         );

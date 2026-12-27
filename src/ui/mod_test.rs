@@ -11,11 +11,13 @@ use crate::api::model::Notifications;
 use crate::api::model::{Draft, Inbox, PullRequest, RunEventData};
 use crate::app::notice::Level;
 use crate::app::{Msg, Screen};
-use crate::fixtures::{app, entry, notice_timer, notification, notifications, on_task, summary};
+use crate::fixtures::{
+    app, drawn, entry, notice_timer, notification, notifications, on_task, summary,
+};
 use crate::stream::{Event, Status, Update};
 
-const WIDTH: u16 = 100;
-const HEIGHT: u16 = 24;
+const WIDTH: u16 = MIN_WIDTH;
+const HEIGHT: u16 = MIN_HEIGHT;
 
 /// The screen app draws, one string per row, trailing blanks trimmed.
 fn screen(app: &App) -> Vec<String> {
@@ -52,13 +54,11 @@ fn inbox_lists_its_sections_and_the_tab_bar_names_the_host() {
             review: vec![b],
         }),
     ));
-    let rows = screen(&a);
-    assert!(
-        rows[0]
-            == " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [4] Notifications [/] Search",
-        "{}",
-        rows[0]
+    assert_eq!(
+        drawn(&a, WIDTH, HEIGHT)[0],
+        " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [4] Notifications [/] Search [5] Builds [6] Pods [7] Limits"
     );
+    let rows = screen(&a);
     assert!(has(&rows, "Waiting on you (1)"), "{rows:#?}");
     assert!(
         has(
@@ -306,7 +306,7 @@ fn stream_states_read_as_words() {
 fn the_tab_bar_counts_the_unread_once_read_and_keeps_it_beside_a_long_host() {
     let mut a = app();
     assert!(
-        screen(&a)[0].ends_with("[4] Notifications [/] Search"),
+        screen(&a)[0].ends_with("[4] Notifications [/] Search [5] Builds [6] Pods [7] Limits"),
         "not read yet"
     );
     let list = Notifications {
@@ -317,12 +317,12 @@ fn the_tab_bar_counts_the_unread_once_read_and_keeps_it_beside_a_long_host() {
     assert_eq!(unread_tab_style(&a), (Color::Yellow, true), "some unread");
     assert_eq!(
         screen(&a)[0],
-        " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [4] Notifications (73) [/] Search"
+        " Gordon · gordon.example  [1] Inbox [2] Board [3] Chats [4] Notifications (73) [/] Search [5] Builds [6] Pods [7] Limits"
     );
     a.host = "h".repeat(usize::from(WIDTH));
-    let top = &screen(&a)[0];
+    let top = &drawn(&a, WIDTH, HEIGHT)[0];
     assert!(
-        top.ends_with("[3] Chats [4] Notifications (73) [/] Search"),
+        top.ends_with("[3] Chats [4] Notifications (73) [/] Search [5] Builds [6] Pods [7] Limits"),
         "{top}"
     );
     assert_eq!(top.chars().count(), usize::from(WIDTH), "{top}");
@@ -330,9 +330,15 @@ fn the_tab_bar_counts_the_unread_once_read_and_keeps_it_beside_a_long_host() {
     assert!(top.contains("h… "), "{top}");
     a.screen = Screen::Task;
     assert!(
-        screen(&a)[0].ends_with("[4] Notifications (73) [/] Search"),
+        screen(&a)[0].ends_with("[4] Notifications (73) [/] Search [5] Builds [6] Pods [7] Limits"),
         "every screen"
     );
+}
+
+#[test]
+fn the_unread_count_is_spelled_out_up_to_99() {
+    assert_eq!(unread_label(99), "99");
+    assert_eq!(unread_label(100), "99+");
 }
 
 /// The foreground of the notifications tab's first cell and whether it
@@ -352,7 +358,9 @@ fn unread_tab_style(app: &App) -> (Color, bool) {
 fn the_tab_is_plain_with_nothing_unread() {
     let mut a = app();
     a.update(Msg::Notifications(1, Ok(notifications(vec![]))));
-    assert!(screen(&a)[0].ends_with("[4] Notifications (0) [/] Search"));
+    assert!(
+        screen(&a)[0].ends_with("[4] Notifications (0) [/] Search [5] Builds [6] Pods [7] Limits")
+    );
     assert_eq!(unread_tab_style(&a), (Color::Reset, false));
 }
 

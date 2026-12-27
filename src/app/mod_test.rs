@@ -16,10 +16,17 @@ fn inbox() -> Inbox {
 }
 
 #[test]
-fn starts_on_the_inbox_reading_it() {
+fn starts_on_the_inbox_reading_it_and_the_pods_status() {
     let (a, fx) = App::new("h".into(), fixed_key);
     assert_eq!(a.screen, Screen::Inbox);
-    assert_eq!(fx, vec![Effect::LoadInbox(1), Effect::LoadNotifications(1)]);
+    assert_eq!(
+        fx,
+        vec![
+            Effect::LoadInbox(1),
+            Effect::LoadPodsStatus,
+            Effect::LoadNotifications(1),
+        ]
+    );
 }
 
 #[test]

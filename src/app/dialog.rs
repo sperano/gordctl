@@ -32,6 +32,8 @@ pub enum Modal {
 pub enum Confirmed {
     /// Sends the command on the task.
     Command(Target, Command),
+    /// Sends the cancel of the build of that id.
+    CancelBuild(String),
     /// Drops the new task form or quick-add line, and what it holds.
     Discard,
     /// Saves the new task in its project although an earlier attempt may
@@ -143,6 +145,7 @@ impl App {
                 self.new_task = None;
                 vec![]
             }
+            Confirmed::CancelBuild(id) => self.send_cancel(id),
             Confirmed::CreateElsewhere { send } => self.save_new_task(send, true),
             Confirmed::DiscardDescription => {
                 self.description = None;

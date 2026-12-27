@@ -8,9 +8,12 @@ use crate::app::rows::board_rows;
 use crate::app::{App, Screen};
 use crate::fixtures::{app, summary};
 
-const HEIGHT: u16 = 24;
-/// Three columns of `COLUMN_MIN_WIDTH`, inside the board's borders.
-const WIDE: u16 = 3 * COLUMN_MIN_WIDTH + BORDERS;
+const HEIGHT: u16 = crate::ui::MIN_HEIGHT;
+/// The smallest terminal, wide enough for the board's three columns.
+const WIDE: u16 = crate::ui::MIN_WIDTH;
+/// The columns of `one_cell_short_of_the_columns_draws_one_list`: more
+/// than the smallest terminal holds side by side.
+const MANY: u16 = 5;
 
 fn buffer(a: &App, width: u16) -> Buffer {
     let mut t = Terminal::new(TestBackend::new(width, HEIGHT)).unwrap();
@@ -101,9 +104,15 @@ fn one_cell_short_of_the_columns_draws_one_list() {
     let mut rows_shown = a.board.rows.rows.clone();
     rows_shown.push(Row::Header("done".into(), 1));
     rows_shown.push(Row::Task(summary("14", "Done")));
+    rows_shown.push(Row::Header("failed".into(), 1));
+    rows_shown.push(Row::Task(summary("15", "Failed")));
     a.board.rows.replace(rows_shown);
-    // Four columns now: the full list row fits one cell short of them.
-    let shown = rows(&buffer(&a, WIDE + COLUMN_MIN_WIDTH - 1));
+    let width = MANY * COLUMN_MIN_WIDTH + BORDERS;
+    assert!(
+        width > WIDE,
+        "the columns need more than the smallest terminal"
+    );
+    let shown = rows(&buffer(&a, width - 1));
     assert!(!a.board.columns.get());
     assert!(has(&shown, "Needs approval (1)"), "{shown:#?}");
     assert!(

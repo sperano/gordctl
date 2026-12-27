@@ -53,10 +53,11 @@ fn sections_that_fit_stack_in_one_column_with_aligned_keys() {
     assert_eq!(got[0], "Screens");
     assert_eq!(got[1], "  1/i     inbox");
     assert_eq!(got[4], "  4       notifications");
-    assert_eq!(got[9], "");
-    assert_eq!(got[10], "List");
-    assert_eq!(got[11], "  j/↓     next");
-    assert_eq!(got.len(), 1 + 8 + 1 + 1 + 12);
+    assert_eq!(got[5], "  5       image builds");
+    assert_eq!(got[12], "");
+    assert_eq!(got[13], "List");
+    assert_eq!(got[14], "  j/↓     next");
+    assert_eq!(got.len(), 1 + 11 + 1 + 1 + 12);
 }
 
 #[test]
@@ -68,17 +69,22 @@ fn sections_too_tall_go_side_by_side_unsplit() {
     assert_eq!(got[0].find("List"), got[1].find("  j/↓"), "aligned");
     assert!(got[1].starts_with("  1/i     inbox"));
     assert!(got[1].ends_with("  j/↓     next"));
+    let first = "  4       notifications".len();
     assert_eq!(
         got[7],
-        format!("{:<23}   {}", "  ?       help", "  Enter   open")
+        format!("{:<first$}   {}", "  7       limits", "  Enter   open")
     );
     assert_eq!(
-        got[8],
-        format!("{:<23}   {}", "  q       quit", "  x       commands")
+        got[10],
+        format!(
+            "{:<first$}   {}",
+            "  ?       help", "  F       clear the filter"
+        )
     );
-    assert_eq!(got[9].trim_start(), "f       filter", "{got:#?}");
-    assert_eq!(got[10].trim_start(), "F       clear the filter", "{got:#?}");
-    assert_eq!(got[11].trim_start(), "n       new task", "{got:#?}");
+    assert_eq!(
+        got[11],
+        format!("{:<first$}   {}", "  q       quit", "  n       new task")
+    );
     assert_eq!(got[12].trim_start(), "N       quick add", "{got:#?}");
 }
 
@@ -95,7 +101,22 @@ fn the_help_lists_every_key_of_each_screen_at_the_smallest_size() {
     board.screen = Screen::Board;
     let mut chats = app();
     chats.screen = Screen::Chats;
-    for a in [app(), board, chats, on_task(&["ASK"])] {
+    let mut screens = vec![app(), board, chats, on_task(&["ASK"])];
+    for screen in [
+        Screen::Notifications,
+        Screen::Builds,
+        Screen::Pods,
+        Screen::Limits,
+    ] {
+        let mut a = app();
+        a.screen = screen;
+        screens.push(a);
+    }
+    let mut output = app();
+    output.screen = Screen::Builds;
+    output.ops.builds.output = Some(crate::app::buildoutput::OutputView::default());
+    screens.push(output);
+    for a in screens {
         let a = with_help(a);
         let shown = drawn(&a, MIN_WIDTH, MIN_HEIGHT);
         for s in keymap::screen_sections(&a) {

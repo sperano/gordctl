@@ -205,7 +205,12 @@ impl App {
             }
             Screen::Inbox => self.inbox.task().map(|t| t.id.clone()),
             Screen::Board => self.board.rows.task().map(|t| t.id.clone()),
-            Screen::Chats | Screen::Notifications | Screen::Search => None,
+            Screen::Chats
+            | Screen::Notifications
+            | Screen::Search
+            | Screen::Builds
+            | Screen::Pods
+            | Screen::Limits => None,
         };
         let Some(id) = id else { return vec![] };
         let request = self.next_request();
