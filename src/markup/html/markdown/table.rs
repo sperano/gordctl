@@ -1,7 +1,7 @@
 //! A table as a pipe table, each cell on one line.
 
 use super::super::dom::{Element, Node};
-use super::{block_level, dropped, heading, inline_of, one_line};
+use super::{block_level, dropped, heading, inline_of, inline_text, one_line};
 
 /// The rows of a table, its sections' included, a nested table's not.
 fn own_rows<'a>(e: &'a Element, out: &mut Vec<&'a Element>) {
@@ -40,10 +40,19 @@ fn cell_inline(nodes: &[Node], out: &mut String) {
                 cell_inline(&e.children, out);
                 space(out);
             }
-            Node::Element(e) if heading(&e.name).is_some() || block_level(&e.name) => {
-                push_apart(out, &inline_of(n));
+            // A pipe table cell holds no heading: its text alone.
+            Node::Element(e) if heading(&e.name).is_some() => push_apart(out, &inline_text(e)),
+            Node::Element(e) if block_level(&e.name) => push_apart(out, &inline_of(n)),
+            n => {
+                let text = inline_of(n);
+                // A block before already ended out with a space.
+                let text = if out.ends_with(' ') {
+                    text.trim_start()
+                } else {
+                    &text
+                };
+                out.push_str(text);
             }
-            n => out.push_str(&inline_of(n)),
         }
     }
 }

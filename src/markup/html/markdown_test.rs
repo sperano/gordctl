@@ -327,7 +327,33 @@ fn a_pre_keeps_a_leading_br_and_drops_only_the_parsers_line_end() {
     assert_eq!(html_to_markdown("<pre><br>a</pre>"), "```\n\na\n```");
     assert_eq!(
         html_to_markdown("<pre><code>\nx</code></pre>"),
-        "```\nx\n```"
+        "```\n\nx\n```"
+    );
+}
+
+#[test]
+fn text_after_a_block_in_a_cell_is_one_space_apart() {
+    assert_eq!(
+        html_to_markdown("<table><tr><td><p>a</p> b</td></tr></table>"),
+        "| a b |\n| --- |"
+    );
+}
+
+#[test]
+fn a_heading_in_a_cell_is_apart_from_its_neighbours() {
+    assert_eq!(
+        html_to_markdown("<table><tr><td>a<h2>b</h2>c</td></tr></table>"),
+        "| a b c |\n| --- |"
+    );
+}
+
+#[test]
+fn a_dropped_element_holding_a_table_in_a_cell_is_left_out() {
+    assert_eq!(
+        html_to_markdown(
+            "<table><tr><td>a<noscript><table><tr><td>x</td></tr></table></noscript></td></tr></table>"
+        ),
+        "| a |\n| --- |"
     );
 }
 

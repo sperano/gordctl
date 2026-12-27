@@ -170,8 +170,9 @@ fn block_level(name: &str) -> bool {
 fn code_block(e: &Element) -> String {
     let mut text = String::new();
     pre_text(&e.children, &mut text);
-    // A parser drops the line end right after <pre>, not a <br>'s.
-    let text = if leading_newline(&e.children) {
+    // A parser drops the line end that is the pre's very first text, not
+    // a <br>'s or one inside a child element.
+    let text = if matches!(e.children.first(), Some(Node::Text(t)) if t.starts_with('\n')) {
         &text['\n'.len_utf8()..]
     } else {
         &text[..]
@@ -184,18 +185,6 @@ fn code_block(e: &Element) -> String {
         .unwrap_or(0);
     let fence = "`".repeat(MIN_FENCE.max(longest + 1));
     format!("{fence}\n{text}\n{fence}")
-}
-
-/// Whether the first text of nodes, before any br, starts with a line
-/// end.
-fn leading_newline(nodes: &[Node]) -> bool {
-    match nodes.first() {
-        Some(Node::Text(t)) => t.starts_with('\n'),
-        Some(Node::Element(e)) if e.name != "br" && !dropped(&e.name) => {
-            leading_newline(&e.children)
-        }
-        _ => false,
-    }
 }
 
 /// The text of nodes as a pre shows it: br as a line end, dropped
