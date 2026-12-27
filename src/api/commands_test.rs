@@ -58,6 +58,9 @@ fn each_command_is_its_mutation_with_its_own_arguments() {
             "setMode",
             "setAccount",
             "setResources",
+            "moveTask",
+            "deleteTask",
+            "setRelation",
             "approveSubtasks",
             "rejectSubtasks"
         ]
@@ -157,6 +160,41 @@ fn the_settings_commands_carry_their_values() {
     );
 }
 
+#[test]
+fn a_move_names_its_project_and_a_relation_its_kind_task_and_removal() {
+    assert_eq!(
+        Command::Move("gordon".into()).document(),
+        format!(
+            "mutation MoveTask($id: ID!, $key: String!, $project: String!) {{ moveTask(id: $id, key: $key, project: $project) {RECEIPT} }}"
+        )
+    );
+    assert_eq!(
+        Command::Move("gordon".into()).variables("151", "k"),
+        json!({"id": "151", "key": "k", "project": "gordon"})
+    );
+    assert_eq!(
+        Command::Delete.document(),
+        format!(
+            "mutation DeleteTask($id: ID!, $key: String!) {{ deleteTask(id: $id, key: $key) {RECEIPT} }}"
+        )
+    );
+    let relation = Command::SetRelation {
+        kind: "BLOCKED_BY".into(),
+        other: "12".into(),
+        remove: true,
+    };
+    assert_eq!(
+        relation.document(),
+        format!(
+            "mutation SetRelation($id: ID!, $key: String!, $kind: RelationKind!, $other: ID!, $remove: Boolean) {{ setRelation(id: $id, key: $key, kind: $kind, other: $other, remove: $remove) {RECEIPT} }}"
+        )
+    );
+    assert_eq!(
+        relation.variables("151", "k"),
+        json!({"id": "151", "key": "k", "kind": "BLOCKED_BY", "other": "12", "remove": true})
+    );
+}
+
 #[tokio::test]
 async fn send_posts_the_mutation_and_reads_its_receipt() {
     let s = MockServer::start().await;
@@ -219,7 +257,7 @@ async fn command_task_reads_the_state_or_none() {
     let s = MockServer::start().await;
     let t = json!({"id": "151", "title": "Rust TUI", "status": "WAITING_ON_YOU", "archived": false,
         "deleted": false, "autoMerge": true, "fixSuggestions": false, "agent": null, "agents": ["codex"],
-        "pullRequests": [{"number": 4, "mergeSha": "abc"}],
+        "moveProjects": ["gordon", "puckdb"], "pullRequests": [{"number": 4, "mergeSha": "abc"}],
         "runs": [{"family": "task-implement", "state": "finished", "phase": "Failed", "restartable": true}]});
     Mock::given(body_json(
         json!({"query": COMMAND_TASK_QUERY, "variables": {"id": "151"}}),
@@ -236,6 +274,7 @@ async fn command_task_reads_the_state_or_none() {
     want.auto_merge = true;
     want.agent = None;
     want.agents = vec!["codex".into()];
+    want.move_projects = vec!["gordon".into(), "puckdb".into()];
     want.pull_requests = vec![MergedPullRequest {
         number: 4,
         merge_sha: Some("abc".into()),

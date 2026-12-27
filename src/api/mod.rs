@@ -3,6 +3,7 @@
 //! authenticated by an API token in `Authorization: Bearer`.
 
 pub mod commands;
+pub mod edits;
 pub mod error;
 pub mod infra;
 pub mod model;

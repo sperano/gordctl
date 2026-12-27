@@ -297,6 +297,7 @@ pub fn command_task(status: &str) -> crate::api::model::CommandTask {
         fix_suggestions: false,
         agent: Some("claude-opus".into()),
         agents: vec!["claude-opus".into(), "codex".into()],
+        move_projects: vec![],
         pull_requests: vec![],
         runs: vec![],
     }
@@ -497,7 +498,8 @@ pub fn quick_reading(line: &str, title: &str) -> crate::api::newtask::QuickAdd {
 /// claude-opus and codex, mode DO with the ops targets CLUSTER and AWS,
 /// the accounts team (the default) and spare, the cores small (the
 /// default) and large, the memory 8Gi (the default), no priority, the
-/// tag ux of the tags api and ux, no snooze, no blocker and no run.
+/// tag ux of the tags api and ux, no snooze, no blocker, no run, a
+/// Markdown description and no relation.
 pub fn settings_read(status: &str) -> crate::api::settings::Settings {
     use crate::api::model::TaskTag;
     use crate::api::settings::{Choice, Settings, SettingsTask};
@@ -531,6 +533,9 @@ pub fn settings_read(status: &str) -> crate::api::settings::Settings {
         snoozed_until_unblocked: false,
         open_blockers: 0,
         runs: vec![],
+        description: Some("GraphQL for *views*".into()),
+        description_format: "MARKDOWN".into(),
+        relations: crate::api::edits::EditRelations::default(),
     };
     Settings {
         task,

@@ -78,7 +78,7 @@ tab per screen; an unread count past 99 shows as `99+`.
 | build output | `j`/`k` scroll, `PgUp`/`PgDn`, `g` top, `G` tail, `x` cancel the build, `Esc` back to the builds |
 | pods | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` the pod's task |
 | limits | `j`/`k` scroll, `PgUp`/`PgDn`, `g`/`G` top/bottom |
-| task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `x` the task's commands, `s` its settings, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` next pane (thread, run, details), `d` details pane (or back to the thread), `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
+| task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `x` the task's commands, `s` its settings, description and relations, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` next pane (thread, run, details), `d` details pane (or back to the thread), `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
 | task subtasks | on a task with subtasks or proposals, or that is one: `v` approve or reject proposals, `t` the subtask tree |
 | subtask tree | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open the subtask, `v` approve or reject proposals, `Esc`/`t` back to the page |
 | task details | `j`/`k` (or `PgUp`/`PgDn`, `G`) select a pull request or related task, `Enter` open it, `p` open the pull request (the selected one, else the newest), `w` open the task's web page, `y` copy its link |
@@ -91,6 +91,8 @@ tab per screen; an unread count past 99 shows as `99+`.
 | confirm dialog | `y`/`Enter` yes, `n`/`Esc` no |
 | snooze date | type a date (`YYYY-MM-DD`) or a number of days, `Enter` snooze, `Esc` cancel |
 | picker | type to filter, arrows or `Ctrl+N`/`Ctrl+P` move, `Tab` mark (several choices), `Enter` choose, `Esc` cancel |
+| description editor | type the Markdown, `Enter` (or `Alt+Enter`, `Ctrl+J`) new line, `Ctrl+S` save, `Ctrl+G` edit in `$VISUAL` (else `$EDITOR`, else `vi`), `Esc` close (asks first when changed) |
+| relation finder | type a task id or words, arrows or `Ctrl+N`/`Ctrl+P` move, `Enter` relate, `Esc` cancel |
 | project picker | `Ctrl+F` add to or remove from the favourites, `Ctrl+A` archive or bring back |
 
 `/` searches every project's tasks (closed ones included) for the
@@ -135,8 +137,12 @@ when the task has none), cancel, restart a failed run, re-review the
 pull request, merge it now (a task ready to merge whose auto merge is
 off, at the head Gordon found ready), merge when green (or stop it),
 run the post-merge steps, turn fixing review suggestions on or off,
-close as done or as won't do. Cancelling, closing, merging and
-post-merge steps ask first. Gordon
+move to another project (one of Gordon's `moveProjects`, offered to an
+open task with no live agent run and no open pull request), close as
+done or as won't do, delete (any task neither archived nor deleted).
+Cancelling, closing, merging, post-merge steps and deleting ask first,
+naming the task. A move, a relation or a delete done reads the task's
+page again. Gordon
 queues each command and decides it later: the status line says it is
 stored, then whether it was done, changed nothing or was refused, with
 Gordon's reason. A command whose answer was lost is sent again under the
@@ -223,18 +229,19 @@ cycle no root reaches comes last), with its status, the scheduler's
 state and its last message. `Enter` opens the selected subtask, `Esc`
 from it comes back to the parent's page; `r` reads the tree again.
 
-### Task settings
+### Task settings, description and relations
 
 `s` on a task page reads the task and lists the settings it takes, each
 with its value now: its agent, mode (do, or ops with a target), account,
-cores and memory, priority, tags and snooze, and ending the snooze when
-it has one. Only the choices Gordon gives for the task are offered
+cores and memory, priority, tags and snooze, ending the snooze when
+it has one, its description, and adding or removing a relation. Only the choices Gordon gives for the task are offered
 (`agents`, `opsTargets`, `accountChoices`, `coreChoices`,
 `memoryChoices`, the tags that exist), and a setting with none is left
-out. A closed task takes only its priority, its tags and the end of its
-snooze, an archived or deleted one only the end of its snooze, and a
+out. A closed task takes only its priority, its tags, the end of its
+snooze and its description, a deleted one the end of its snooze and its
+description, an archived one only the end of its snooze, and a
 live agent run keeps its
-agent and mode. The account, cores and memory offer `default` (none
+agent and mode. Relations are changed on an open task. The account, cores and memory offer `default` (none
 chosen: Gordon's default); cores and memory are chosen one after the
 other and sent together. Tags are a picker of several choices: the
 task's are marked, `Tab` marks or unmarks one, and `no tags` clears
@@ -246,6 +253,25 @@ The agent, mode, account, cores and memory are queued commands and
 followed as the task commands are (stored, then done, unchanged or
 refused). The priority, tags and snooze are written at once: the
 details pane shows the task Gordon answers.
+
+The description opens in an editor as Markdown, which is what Gordon
+stores once it is edited. An imported HTML description is converted
+first, as the web app converts it (its blocks, lists, quotes, code,
+tables, links and inline formatting kept, Markdown syntax in its text
+escaped so it shows as before; where the web app's text would not
+render as the HTML showed, gordctl's differs), and the editor says so; saved
+unchanged, nothing is sent, so an HTML description is never rewritten
+unasked. `Ctrl+S` reads Gordon's description again first: when it
+changed since the editor opened, the editor asks before overwriting
+it. A description is at most 16 KiB.
+
+A relation is added in two steps: its kind (parent, subtask, blocked
+by, blocking, related), then the other task, found by its id or by
+words searched in every project as `/` searches; a line that is a task
+id relates that task unless a task found was chosen with the arrows. A
+relation to itself, one the task holds already or the opposite of one
+it holds is not sent, with the reason. Removing lists every relation by
+kind. Both are queued `setRelation` commands, followed as the others.
 
 ### The run pane
 
@@ -373,8 +399,12 @@ spent: fix forward with the next one.
 
 ## Not done yet
 
-- Relations, new tags (the tag picker offers the tags
+- New tags (the tag picker offers the tags
   that exist); a new task's attachments, and its relations in the form (quick add sets them).
+- The description editor does not attach pasted images (the web app's
+  does), and Gordon's `editDescription` takes no version to check, so a
+  change landing between the editor's check and its write is
+  overwritten.
 - A proposal approved but not created yet cannot be rejected from here
   (the web app's "rejectable"), and a proposal's cores and memory are
   neither shown nor changed.

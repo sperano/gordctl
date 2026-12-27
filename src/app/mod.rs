@@ -9,6 +9,7 @@ pub mod commands;
 mod compose;
 pub mod details;
 pub mod dialog;
+pub mod edits;
 pub mod filter;
 pub mod graph;
 pub mod input;
@@ -188,6 +189,8 @@ pub enum Msg {
     CreateOutcome(String, Result<CommandOutcome, ApiError>),
     /// The id of the task created under that key, found by its title.
     CreatedFound(String, Result<Option<String>, ApiError>),
+    /// An answer of the edit menu's work.
+    Edits(edits::EditsMsg),
     /// An answer about an agent's subtasks.
     Subtasks(proposals::SubtasksMsg),
 }
@@ -352,6 +355,8 @@ pub enum Effect {
     },
     /// An effect of task creation.
     NewTask(newtask::NewTaskEffect),
+    /// An effect of the edit menu.
+    Edits(edits::EditsEffect),
     /// A read of an agent's subtasks.
     Subtasks(proposals::SubtasksEffect),
 }
@@ -415,6 +420,8 @@ pub struct App {
     pub new_task: Option<newtask::NewTask>,
     /// The form's read of the options it waits for.
     new_task_read: Option<u64>,
+    /// The description editor, over the task page.
+    pub description: Option<Box<edits::DescriptionEditor>>,
     new_key: fn() -> String,
 }
 
@@ -454,6 +461,7 @@ impl App {
             outbox: Vec::new(),
             new_task: None,
             new_task_read: None,
+            description: None,
             new_key,
         };
         let fx = vec![
@@ -626,6 +634,7 @@ impl App {
             Msg::CreateSent(key, r) => self.create_sent(&key, r),
             Msg::CreateOutcome(key, r) => self.create_outcome_read(&key, r),
             Msg::CreatedFound(key, r) => self.created_found(&key, r),
+            Msg::Edits(m) => self.edits_update(m),
             Msg::Subtasks(m) => self.subtasks_answered(m),
         }
     }

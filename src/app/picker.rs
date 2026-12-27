@@ -8,6 +8,7 @@ use super::outbox::Target;
 use super::proposals::{Batch, Candidate};
 use super::settings::{Choice, Setting};
 use crate::api::commands::Command;
+use crate::api::edits::EditRelations;
 use crate::api::settings::Settings;
 
 /// What a picker's choice is for.
@@ -22,12 +23,16 @@ pub enum Pick {
     /// A link of the task page to open: item i is urls[i].
     Link(Vec<String>),
     /// The command menu of task: item i is commands[i]. agents are what a
-    /// start may assign when the task has none (None: it has one).
+    /// start may assign when the task has none (None: it has one),
+    /// projects where a move may take it.
     Command {
         task: Target,
         commands: Vec<Command>,
         agents: Option<Vec<String>>,
+        projects: Vec<String>,
     },
+    /// The project a move of task takes it to: every item a project.
+    Move { task: Target },
     /// The agent a start of task assigns: item 0 is the project's
     /// default, every other item an agent's name.
     Agent { task: Target },
@@ -42,6 +47,17 @@ pub enum Pick {
     Choice { task: Target, choices: Vec<Choice> },
     /// task's tags: item 0 is none, every other item a tag's name.
     Tags { task: Target },
+    /// The kind of a new relation of task: item i is `edits::KINDS[i]`;
+    /// relations are the task's, as read.
+    Kind {
+        task: Target,
+        relations: Box<EditRelations>,
+    },
+    /// The relation of task to remove: item i sends commands[i].
+    Unrelate {
+        task: Target,
+        commands: Vec<Command>,
+    },
     /// The proposals to decide: item i is candidates[i].
     Proposals(Vec<Candidate>),
     /// The go (item 0) or the no-go (item 1) of the batches.

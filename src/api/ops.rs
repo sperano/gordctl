@@ -396,6 +396,7 @@ pub fn documents() -> Vec<String> {
     ];
     out.extend(super::commands::documents());
     out.extend(super::infra::documents());
+    out.extend(super::edits::documents());
     out.extend(super::newtask::documents());
     out.extend(super::settings::documents());
     out.extend(super::subtasks::documents());

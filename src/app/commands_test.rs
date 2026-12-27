@@ -3,8 +3,8 @@ use crate::api::model::MergedPullRequest;
 use crate::fixtures::command_task;
 
 use Command::{
-    CancelMergeWhenGreen, Close, Complete, MergePullRequest, MergeWhenGreen, Rereview, Restart,
-    RunSteps, SetFixSuggestions,
+    CancelMergeWhenGreen, Close, Complete, Delete, MergePullRequest, MergeWhenGreen, Move,
+    Rereview, Restart, RunSteps, SetFixSuggestions,
 };
 
 fn start() -> Command {
@@ -40,6 +40,7 @@ fn always(fix_on: bool) -> [Command; 4] {
 fn a_backlog_task_starts_and_closes_but_cancels_nothing() {
     let mut want = vec![start()];
     want.extend(always(true));
+    want.push(Delete);
     assert_eq!(offered(&command_task("BACKLOG")), want);
 }
 
@@ -47,7 +48,7 @@ fn a_backlog_task_starts_and_closes_but_cancels_nothing() {
 fn a_queued_task_starts_again_or_cancels_its_start() {
     let mut want = vec![start()];
     want.extend(always(true));
-    want.push(Command::Cancel);
+    want.extend([Command::Cancel, Delete]);
     assert_eq!(offered(&command_task("QUEUED")), want);
 }
 
@@ -56,7 +57,7 @@ fn a_running_task_cancels_but_does_not_start() {
     let mut t = command_task("RUNNING");
     t.runs = vec![run(AGENT_FAMILY, "active", None, true)];
     let mut want = always(true).to_vec();
-    want.push(Command::Cancel);
+    want.extend([Command::Cancel, Delete]);
     assert_eq!(offered(&t), want);
 }
 
@@ -64,7 +65,9 @@ fn a_running_task_cancels_but_does_not_start() {
 fn a_live_agent_run_holds_the_start_and_the_restart() {
     let mut t = command_task("BACKLOG");
     t.runs = vec![run(AGENT_FAMILY, "submitting", None, true), failed_run()];
-    assert_eq!(offered(&t), always(true));
+    let mut want = always(true).to_vec();
+    want.push(Delete);
+    assert_eq!(offered(&t), want);
     t.runs[0] = run("review", "active", None, false);
     assert_eq!(
         offered(&t)[..2],
@@ -113,7 +116,8 @@ fn a_pull_request_adds_the_rereview_and_auto_merge_shows_its_setting() {
             CancelMergeWhenGreen,
             SetFixSuggestions(false),
             Complete,
-            Close
+            Close,
+            Delete
         ]
     );
 }
@@ -130,7 +134,8 @@ fn a_ready_pull_request_merges_now_unless_auto_merge_is_on() {
             MergeWhenGreen,
             SetFixSuggestions(true),
             Complete,
-            Close
+            Close,
+            Delete
         ]
     );
     assert_eq!(label(&MergePullRequest), "Merge the pull request now");
@@ -169,7 +174,8 @@ fn post_merge_steps_wait_on_the_owner_after_a_recorded_merge() {
             RunSteps,
             SetFixSuggestions(true),
             Complete,
-            Close
+            Close,
+            Delete
         ]
     );
     t.status = "REVIEW".into();
@@ -180,12 +186,13 @@ fn post_merge_steps_wait_on_the_owner_after_a_recorded_merge() {
 }
 
 #[test]
-fn a_closed_task_takes_no_command() {
+fn a_closed_task_takes_only_a_delete() {
     for status in ["DONE", "WONT_DO", "SOMETHING_NEW"] {
         let mut t = command_task(status);
         t.pull_requests = vec![pr(Some("abc"))];
         t.runs = vec![failed_run()];
-        assert_eq!(offered(&t), [], "{status}");
+        t.move_projects = vec!["gordon".into()];
+        assert_eq!(offered(&t), [Delete], "{status}");
     }
 }
 
@@ -218,6 +225,7 @@ fn the_ones_that_stop_close_merge_or_run_steps_ask_first() {
             "merge when green",
             "merge",
             "post-merge steps",
+            "delete",
             "approval of proposals",
             "rejection of proposals"
         ]
@@ -259,4 +267,54 @@ fn fix_suggestions_are_named_by_what_the_choice_does() {
         "Fix review suggestions: turn off"
     );
     assert_eq!(name(&SetFixSuggestions(false)), "fix suggestions off");
+}
+
+#[test]
+fn a_move_fits_an_open_idle_task_whose_pull_request_is_not_open() {
+    let mut t = command_task("BACKLOG");
+    assert!(
+        !offered(&t).contains(&Move(String::new())),
+        "no project to move to"
+    );
+    t.move_projects = vec!["gordon".into()];
+    let mut want = vec![start(), MergeWhenGreen, SetFixSuggestions(true)];
+    want.extend([Move(String::new()), Complete, Close, Delete]);
+    assert_eq!(offered(&t), want);
+    for status in PR_OPEN {
+        t.status = status.into();
+        assert!(!offered(&t).contains(&Move(String::new())), "{status}");
+    }
+    t.status = "WAITING_ON_YOU".into();
+    assert!(offered(&t).contains(&Move(String::new())));
+    t.runs = vec![run(AGENT_FAMILY, "active", None, false)];
+    assert!(!offered(&t).contains(&Move(String::new())), "a live run");
+    t.runs = vec![];
+    t.archived = true;
+    assert!(!offered(&t).contains(&Move(String::new())), "archived");
+}
+
+#[test]
+fn a_delete_asks_first_naming_what_it_does() {
+    assert_eq!(label(&Delete), "Delete the task");
+    assert_eq!(confirm(&Delete), Some(DELETE_QUESTION));
+    assert_eq!(label(&Move(String::new())), "Move to another project");
+    assert_eq!(confirm(&Move("gordon".into())), None);
+    let add = Command::SetRelation {
+        kind: "RELATED".into(),
+        other: "12".into(),
+        remove: false,
+    };
+    assert_eq!(
+        (label(&add), name(&add)),
+        ("Add a relation", "new relation")
+    );
+    let remove = Command::SetRelation {
+        kind: "RELATED".into(),
+        other: "12".into(),
+        remove: true,
+    };
+    assert_eq!(
+        (label(&remove), name(&remove)),
+        ("Remove a relation", "relation removal")
+    );
 }

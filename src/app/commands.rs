@@ -26,6 +26,9 @@ const MERGEABLE: &str = "READY_TO_MERGE";
 /// The status of a task whose merged pull request bound post-merge
 /// steps: it waits on the owner's go.
 const STEPS_WAITING: &str = "WAITING_ON_YOU";
+/// The statuses in which the task's pull request is open: a move is
+/// refused then (the web app's `PR_OPEN`).
+const PR_OPEN: [&str; 2] = ["REVIEW", "READY_TO_MERGE"];
 /// The run family of the task's agent run (Go's run.AgentFamilies).
 const AGENT_FAMILY: &str = "task-implement";
 /// The state of a run no longer live.
@@ -47,7 +50,10 @@ fn latest_failed(runs: &[RunSummary]) -> bool {
 }
 
 /// The commands that fit t, in the menu's order. An archived task is
-/// read-only: it takes only a cancel, when it is running or queued.
+/// read-only: it takes only a cancel, when it is running or queued. A
+/// move fits an open task with no live agent run and no open pull
+/// request (the web app's `moveTargets`), a delete any task neither
+/// archived nor deleted.
 pub fn offered(t: &CommandTask) -> Vec<Command> {
     let status = t.status.as_str();
     let open = OPEN.contains(&status);
@@ -80,11 +86,19 @@ pub fn offered(t: &CommandTask) -> Vec<Command> {
     }
     if writable {
         out.push(Command::SetFixSuggestions(!t.fix_suggestions));
+    }
+    if writable && !live && !PR_OPEN.contains(&status) && !t.move_projects.is_empty() {
+        out.push(Command::Move(String::new()));
+    }
+    if writable {
         out.push(Command::Complete);
         out.push(Command::Close);
     }
     if CANCELLABLE.contains(&status) {
         out.push(Command::Cancel);
+    }
+    if !t.archived && !t.deleted {
+        out.push(Command::Delete);
     }
     out
 }
@@ -108,6 +122,10 @@ pub fn label(command: &Command) -> &'static str {
         Command::SetMode { .. } => "Mode",
         Command::SetAccount(_) => "Account",
         Command::SetResources { .. } => "Cores and memory",
+        Command::Move(_) => "Move to another project",
+        Command::Delete => "Delete the task",
+        Command::SetRelation { remove: false, .. } => "Add a relation",
+        Command::SetRelation { remove: true, .. } => "Remove a relation",
         Command::ApproveSubtasks(_) => "Approve",
         Command::RejectSubtasks(_) => "Reject",
     }
@@ -132,12 +150,20 @@ pub fn name(command: &Command) -> &'static str {
         Command::SetMode { .. } => "mode change",
         Command::SetAccount(_) => "account change",
         Command::SetResources { .. } => "cores and memory change",
+        Command::Move(_) => "move",
+        Command::Delete => "delete",
+        Command::SetRelation { remove: false, .. } => "new relation",
+        Command::SetRelation { remove: true, .. } => "relation removal",
         Command::ApproveSubtasks(p) if p.len() == 1 => "approval of a proposal",
         Command::ApproveSubtasks(_) => "approval of proposals",
         Command::RejectSubtasks(p) if p.len() == 1 => "rejection of a proposal",
         Command::RejectSubtasks(_) => "rejection of proposals",
     }
 }
+
+/// The question asked before a delete (the web app's).
+pub const DELETE_QUESTION: &str = "Delete the task: its runs cancelled, its pull request closed, \
+     closed as won't do and left out of the board, the list and the inbox";
 
 /// The question asked before command, for one that stops work, closes
 /// the task, merges or runs post-merge steps; None sends at once.
@@ -149,6 +175,7 @@ pub fn confirm(command: &Command) -> Option<&'static str> {
         Command::MergeWhenGreen => Some("Merge the pull request once it is green"),
         Command::MergePullRequest => Some("Merge the pull request now"),
         Command::RunSteps => Some("Run the next post-merge step"),
+        Command::Delete => Some(DELETE_QUESTION),
         Command::ApproveSubtasks(_) => Some("Approve the proposals"),
         Command::RejectSubtasks(_) => Some("Reject the proposals"),
         Command::Start { .. }
@@ -159,7 +186,9 @@ pub fn confirm(command: &Command) -> Option<&'static str> {
         | Command::SetAgent(_)
         | Command::SetMode { .. }
         | Command::SetAccount(_)
-        | Command::SetResources { .. } => None,
+        | Command::SetResources { .. }
+        | Command::Move(_)
+        | Command::SetRelation { .. } => None,
     }
 }
 
