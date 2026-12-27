@@ -9,6 +9,7 @@ use super::keymap::Action;
 use super::keys::types_text;
 use super::outbox::Target;
 use super::picker::{Pick, Picker};
+use super::proposals::{Batch, Decision};
 use super::settings::Prompt;
 use super::{App, Effect};
 use crate::api::commands::Command;
@@ -33,6 +34,8 @@ pub enum Confirmed {
     /// Saves the new task in its project although an earlier attempt may
     /// be stored in another; send as the save asked.
     CreateElsewhere { send: bool },
+    /// Sends the decision on each batch of proposals, on its parent.
+    Decide(Decision, Vec<Batch>),
 }
 
 /// A question before an action: it names the action and the task.
@@ -133,6 +136,7 @@ impl App {
                 vec![]
             }
             Confirmed::CreateElsewhere { send } => self.save_new_task(send, true),
+            Confirmed::Decide(decision, batches) => self.send_decision(decision, batches),
         }
     }
 
@@ -148,6 +152,12 @@ impl App {
             let (task, items) = (task.clone(), p.items.clone());
             self.modal = None;
             return self.tags_chosen(task, &items, &chosen);
+        }
+        if let Pick::Proposals(candidates) = &p.pick {
+            let candidates = candidates.clone();
+            self.modal = None;
+            self.proposals_chosen(candidates, &chosen);
+            return vec![];
         }
         let Some(&first) = chosen.first() else {
             return vec![];
@@ -180,8 +190,12 @@ impl App {
                 let choice = choices.swap_remove(first);
                 self.setting_choice(task, choice)
             }
-            // Taken above: it reads every item chosen.
-            Pick::Tags { .. } => vec![],
+            Pick::Decision(batches) => {
+                self.decision_chosen(batches, first);
+                vec![]
+            }
+            // Taken above: they read every item chosen.
+            Pick::Tags { .. } | Pick::Proposals(_) => vec![],
         }
     }
 }

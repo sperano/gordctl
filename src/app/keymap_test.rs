@@ -47,6 +47,11 @@ fn layers() -> Vec<(&'static str, App)> {
     }
     let mut quick = app();
     quick.open_quick_add();
+    let mut parent = on_task(&["ASK"]);
+    let t = parent.task.as_mut().unwrap().task.as_mut().unwrap();
+    t.relations.subtasks = vec![crate::fixtures::summary("152", "Sub")];
+    let mut tree = on_task(&["ASK"]);
+    tree.task.as_mut().unwrap().graph = Some(Box::default());
     vec![
         ("inbox", app()),
         ("board", board),
@@ -62,6 +67,8 @@ fn layers() -> Vec<(&'static str, App)> {
         ("filter", filter),
         ("form", form),
         ("quick add", quick),
+        ("parent task", parent),
+        ("subtask tree", tree),
     ]
 }
 
@@ -88,8 +95,8 @@ fn every_key_named_resolves_to_its_bindings_action() {
 fn the_layers_take_their_own_keys() {
     let titles = |a: &App| active(a).iter().map(|s| s.title).collect::<Vec<_>>();
     let l = layers();
-    let want: [&[&str]; 14] = [
-        &["Everywhere", "List", "Screens"],
+    let want: [&[&str]; 16] = [
+        &["Everywhere", "List", "Inbox", "Screens"],
         &["Everywhere", "List", "Board", "Screens"],
         &["Everywhere", "List", "Columns", "Board", "Screens"],
         &["Everywhere", "Chats", "Screens"],
@@ -109,10 +116,33 @@ fn the_layers_take_their_own_keys() {
             "Everywhere",
             "Quick add (+project @agent *mode *flag !effort #12 cores: mem:)",
         ],
+        &[
+            "Everywhere",
+            "Task page",
+            "Task links",
+            "Subtasks",
+            "Screens",
+        ],
+        &["Everywhere", "Subtask tree", "Screens"],
     ];
     for ((name, a), want) in l.iter().zip(want) {
         assert_eq!(titles(a), want, "{name}");
     }
+    let mut run = on_task(&["ASK"]);
+    let page = run.task.as_mut().unwrap();
+    page.task.as_mut().unwrap().relations.subtasks = vec![crate::fixtures::summary("152", "Sub")];
+    page.focus = crate::app::thread::Focus::Run;
+    assert_eq!(
+        titles(&run),
+        [
+            "Everywhere",
+            "Run pane",
+            "Task page",
+            "Task links",
+            "Subtasks",
+            "Screens"
+        ]
+    );
     let mut single = app();
     let p = Picker::new("P".into(), vec![], false, 0, Pick::Project);
     single.modal = Some(Modal::Picker(p));

@@ -85,6 +85,8 @@ pub fn task(id: &str, modes: &[&str], entries: Vec<TranscriptEntry>) -> Task {
             cost_usd: None,
             omitted_runs: 0,
         },
+        agent_subtasks: crate::api::subtasks::AgentSubtasks::default(),
+        own_proposal: None,
         transcript: TranscriptPage {
             entries,
             next: None,

@@ -7,6 +7,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::newtask::Entry;
 use super::picker::{Pick, Picker};
+use super::thread::TaskView;
 use super::{App, Modal, Screen};
 
 /// What a key does.
@@ -72,6 +73,10 @@ pub enum Action {
     PrevField,
     NextChoice,
     PrevChoice,
+    /// Decide proposals: the go or the no-go.
+    Decide,
+    /// Open or close the subtasks' dependency view.
+    Graph,
 }
 
 /// A key: its code and the Ctrl and Alt it is pressed with (Shift is
@@ -243,6 +248,16 @@ pub static LIST: Section = Section {
     ],
 };
 
+/// The inbox's key of an agent's subtask proposal (the board's is in
+/// `BOARD`: a section of its own does not fit its help at 80x24).
+pub static INBOX: Section = Section {
+    title: "Inbox",
+    bindings: &[bind(&[ch('v')], Action::Decide, PROPOSAL_HELP)],
+};
+
+/// What the inbox's and the board's `v` does.
+const PROPOSAL_HELP: &str = "approve or reject its proposal";
+
 /// The filter line's keys; any other character is typed, and each
 /// edit narrows the list at once.
 pub static FILTER: Section = Section {
@@ -275,6 +290,7 @@ pub static BOARD: Section = Section {
         hint(&[ch('p')], Action::PickProject, "project"),
         bind(&[ch('[')], Action::PrevProject, "previous project"),
         bind(&[ch(']')], Action::NextProject, "next project"),
+        bind(&[ch('v')], Action::Decide, PROPOSAL_HELP),
     ],
 };
 
@@ -345,6 +361,37 @@ pub static TASK: Section = Section {
             &[plain(KeyCode::Esc), plain(KeyCode::Backspace)],
             Action::Back,
             "back",
+        ),
+    ],
+};
+
+/// The task page's keys of its subtasks, on a task that has subtasks or
+/// proposals, or is one (a section always shown does not fit the task
+/// page's help at 80x24).
+pub static TASK_SUBTASKS: Section = Section {
+    title: "Subtasks",
+    bindings: &[
+        bind(&[ch('v')], Action::Decide, "approve or reject proposals"),
+        bind(&[ch('t')], Action::Graph, "subtask tree"),
+    ],
+};
+
+/// The keys of a task page's subtask tree, while it is shown.
+pub static GRAPH: Section = Section {
+    title: "Subtask tree",
+    bindings: &[
+        bind(&[ch('j'), plain(KeyCode::Down)], Action::Down, "next"),
+        bind(&[ch('k'), plain(KeyCode::Up)], Action::Up, "previous"),
+        bind(&[plain(KeyCode::PageDown)], Action::PageDown, "page down"),
+        bind(&[plain(KeyCode::PageUp)], Action::PageUp, "page up"),
+        bind(&[ch('g'), plain(KeyCode::Home)], Action::First, "first"),
+        bind(&[ch('G'), plain(KeyCode::End)], Action::Last, "last"),
+        hint(&[plain(KeyCode::Enter)], Action::Open, "open"),
+        hint(&[ch('v')], Action::Decide, "approve or reject proposals"),
+        hint(
+            &[plain(KeyCode::Esc), ch('t')],
+            Action::Graph,
+            "back to the page",
         ),
     ],
 };
@@ -551,13 +598,18 @@ pub fn screen_sections(app: &App) -> Vec<&'static Section> {
         .task
         .as_ref()
         .is_some_and(|t| t.focus == super::thread::Focus::Run);
+    let graph = app.task.as_ref().is_some_and(|t| t.graph.is_some());
+    let subtasks = app.task.as_ref().is_some_and(TaskView::has_subtasks);
     let own: &[&'static Section] = match app.screen {
-        Screen::Inbox => &[&LIST],
+        Screen::Inbox => &[&LIST, &INBOX],
         Screen::Board if app.board.columns.get() => &[&LIST, &COLUMNS, &BOARD],
         Screen::Board => &[&LIST, &BOARD],
         Screen::Chats => &[&CHATS],
         Screen::Notifications => &[&NOTIFICATIONS],
+        Screen::Task if graph => &[&GRAPH],
+        Screen::Task if run_focus && subtasks => &[&RUN, &TASK, &TASK_LINKS, &TASK_SUBTASKS],
         Screen::Task if run_focus => &[&RUN, &TASK, &TASK_LINKS],
+        Screen::Task if subtasks => &[&TASK, &TASK_LINKS, &TASK_SUBTASKS],
         Screen::Task => &[&TASK, &TASK_LINKS],
         Screen::Search => &[],
     };

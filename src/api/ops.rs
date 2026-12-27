@@ -10,6 +10,7 @@ use super::model::{
     Board, CommandReceipt, GlobalChat, Inbox, Notifications, ProjectChat, ProjectEntry,
     ProjectMark, RunEventPage, Task, TaskRuns, TaskSummary, TranscriptEntry, TranscriptPage,
 };
+use super::subtasks::{AGENT_SUBTASKS_FIELDS, OWN_PROPOSAL_FIELDS};
 use super::{ApiError, Client};
 
 /// The fields of a task row.
@@ -77,6 +78,7 @@ fn task_query() -> String {
     format!(
         "query Task($id: ID!) {{ task(id: $id) {{ id project title status mode agent kind messageModes \
          description descriptionFormat pullRequests {{ repository number url }} {RUNS_FIELDS} {} \
+         {AGENT_SUBTASKS_FIELDS} {OWN_PROPOSAL_FIELDS} \
          transcript(limit: {TRANSCRIPT_PAGE}) {{ entries {{ {ENTRY_FIELDS} }} next }} }} }}",
         details_fields()
     )
@@ -395,6 +397,7 @@ pub fn documents() -> Vec<String> {
     out.extend(super::commands::documents());
     out.extend(super::newtask::documents());
     out.extend(super::settings::documents());
+    out.extend(super::subtasks::documents());
     out
 }
 

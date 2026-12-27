@@ -114,6 +114,7 @@ impl App {
             Action::ClearFilter => self.set_filter(String::new()),
             Action::NewTask => return self.open_form(),
             Action::QuickAdd => self.open_quick_add(),
+            Action::Decide => return self.decide_proposals(),
             _ => {}
         }
         vec![]
@@ -137,6 +138,9 @@ impl App {
     }
 
     fn task_key(&mut self, action: Action) -> Vec<Effect> {
+        if self.task.as_ref().is_some_and(|t| t.graph.is_some()) {
+            return self.graph_key(action);
+        }
         match action {
             Action::Back => {
                 if let Some(t) = self.task.as_mut().filter(|t| t.expanded) {
@@ -151,6 +155,8 @@ impl App {
             Action::CopyLink => return self.copy_link(),
             Action::Commands => return self.open_commands(),
             Action::Settings => return self.open_settings(),
+            Action::Decide => return self.decide_proposals(),
+            Action::Graph => return self.toggle_graph(),
             _ => {}
         }
         if let Some(fx) = self.run_key(action) {

@@ -55,11 +55,16 @@ pub enum Command {
         cores: String,
         memory: String,
     },
+    /// The owner's go for the task's agent subtask proposals, by their
+    /// proposal ids (the ones the owner saw).
+    ApproveSubtasks(Vec<String>),
+    /// The owner's no-go for them, as `ApproveSubtasks` takes them.
+    RejectSubtasks(Vec<String>),
 }
 
 /// Every command, with placeholder arguments: what the schema test sends.
 #[cfg(test)]
-pub const ALL: [Command; 15] = [
+pub const ALL: [Command; 17] = [
     Command::Start { agent: None },
     Command::Cancel,
     Command::Restart,
@@ -81,6 +86,8 @@ pub const ALL: [Command; 15] = [
         cores: String::new(),
         memory: String::new(),
     },
+    Command::ApproveSubtasks(Vec::new()),
+    Command::RejectSubtasks(Vec::new()),
 ];
 
 impl Command {
@@ -102,6 +109,8 @@ impl Command {
             Self::SetMode { .. } => "setMode",
             Self::SetAccount(_) => "setAccount",
             Self::SetResources { .. } => "setResources",
+            Self::ApproveSubtasks(_) => "approveSubtasks",
+            Self::RejectSubtasks(_) => "rejectSubtasks",
         }
     }
 
@@ -121,6 +130,9 @@ impl Command {
                 ", $cores: String!, $memory: String!",
                 ", cores: $cores, memory: $memory",
             ),
+            Self::ApproveSubtasks(_) | Self::RejectSubtasks(_) => {
+                (", $proposals: [ID!]!", ", proposals: $proposals")
+            }
             _ => ("", ""),
         };
         format!(
@@ -144,6 +156,9 @@ impl Command {
             Self::SetResources { cores, memory } => {
                 v["cores"] = json!(cores);
                 v["memory"] = json!(memory);
+            }
+            Self::ApproveSubtasks(proposals) | Self::RejectSubtasks(proposals) => {
+                v["proposals"] = json!(proposals);
             }
             _ => {}
         }
