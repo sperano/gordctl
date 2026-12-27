@@ -56,6 +56,7 @@ pub fn lines(t: &TaskView, width: usize) -> (Vec<Line<'static>>, Vec<usize>) {
             item(&mut out, related(s), Some(status_label(&s.status)));
         }
     }
+    super::proposals::lines(&mut out, task, width);
     runs(&mut out, &task.runs, width);
     let out = out
         .into_iter()

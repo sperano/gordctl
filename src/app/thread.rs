@@ -5,6 +5,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
 
+use super::graph::GraphView;
 use super::input::TextInput;
 use super::output::Output;
 use super::runs::RunList;
@@ -136,6 +137,9 @@ pub struct TaskView {
     /// The details pane's selected item (`TaskView::detail_links`).
     pub details_selected: usize,
     pub compose: Option<Compose>,
+    /// The subtasks' dependency view, shown in place of the panes while
+    /// it is open.
+    pub graph: Option<Box<GraphView>>,
 }
 
 impl TaskView {
@@ -164,6 +168,7 @@ impl TaskView {
             focus: Focus::Thread,
             details_selected: 0,
             compose: None,
+            graph: None,
         }
     }
 
@@ -428,6 +433,16 @@ impl TaskView {
             mode.clone(),
             agent.clone().unwrap_or_default(),
         ))
+    }
+
+    /// Whether the task read has subtasks or agent proposals, or is a
+    /// proposal itself: what the subtask keys act on.
+    pub fn has_subtasks(&self) -> bool {
+        self.task.as_ref().is_some_and(|t| {
+            !t.relations.subtasks.is_empty()
+                || !t.agent_subtasks.proposals.is_empty()
+                || t.own_proposal.is_some()
+        })
     }
 
     /// The task's Gordon id once read.

@@ -48,7 +48,9 @@ pub fn draw(frame: &mut Frame, area: Rect, t: Option<&TaskView>, cache: &mut Cac
     ])
     .areas(area);
     frame.render_widget(header(t, &title, &status, &mode, &agent), head);
-    if t.expanded {
+    if let Some(v) = &t.graph {
+        super::graph::draw(frame, body, v);
+    } else if t.expanded {
         panes(frame, body, t, cache);
     } else if body.width >= WIDE_WIDTH {
         let [left, right] =

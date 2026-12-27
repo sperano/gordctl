@@ -717,3 +717,50 @@ async fn task_creation_effects_answer_their_number_edit_or_key() {
         matches!(rx.recv().await, Some(Msg::CreatedFound(k, Ok(Some(id)))) if k == "k3" && id == "77")
     );
 }
+
+#[tokio::test]
+async fn subtask_reads_answer_their_page_and_request() {
+    use crate::app::proposals::{SubtasksEffect, SubtasksMsg};
+    let s = MockServer::start().await;
+    let row = |id: &str| {
+        json!({"id": id, "project": "gordon", "title": "T", "status": "RUNNING", "mode": "DO",
+            "agent": null, "updatedAt": "2026-12-23T10:00:00Z"})
+    };
+    Mock::given(body_string_contains("taskGraph"))
+        .respond_with(data(&json!({"taskGraph": {"task": row("151"),
+            "subtasks": [row("152")], "edges": [], "lastMessages": [],
+            "schedule": {"parallel": false, "nodes": []}}})))
+        .mount(&s)
+        .await;
+    Mock::given(body_string_contains("ownProposal"))
+        .respond_with(data(
+            &json!({"task": {"id": "152", "title": "T", "status": "BACKLOG",
+            "ownProposal": {"id": "p7", "state": "PROPOSED",
+                "parent": {"id": "151", "title": "P"}}}}),
+        ))
+        .mount(&s)
+        .await;
+    let (mut e, mut rx) = exec(&s);
+    e.run(vec![Effect::Subtasks(SubtasksEffect::LoadGraph {
+        id: "151".into(),
+        generation: 3,
+        request: 7,
+    })]);
+    assert!(matches!(
+        rx.recv().await,
+        Some(Msg::Subtasks(SubtasksMsg::Graph {
+            generation: 3,
+            request: 7,
+            result: Ok(Some(g)),
+        })) if g.task.id == "151" && g.subtasks[0].id == "152"
+    ));
+    e.run(vec![Effect::Subtasks(SubtasksEffect::LoadProposal {
+        id: "152".into(),
+        request: 8,
+    })]);
+    assert!(matches!(
+        rx.recv().await,
+        Some(Msg::Subtasks(SubtasksMsg::Proposal(8, Ok(Some(t)))))
+            if t.id == "152" && t.own_proposal.as_ref().is_some_and(|p| p.id == "p7")
+    ));
+}
