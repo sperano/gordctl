@@ -299,6 +299,10 @@ fn a_link_or_image_target_ending_early_is_encoded() {
         html_to_markdown(r#"<p><img src="/a b" alt="s"></p>"#),
         "![s](/a%20b)"
     );
+    assert_eq!(
+        html_to_markdown("<p><a href=\"/a\tb\">t</a></p>"),
+        "[t](/a%20b)"
+    );
 }
 
 #[test]
@@ -316,4 +320,39 @@ fn deeply_nested_html_converts_without_overflow() {
     const NESTED: usize = 100_000;
     let html = format!("{}x{}", "<div>".repeat(NESTED), "</div>".repeat(NESTED));
     assert_eq!(html_to_markdown(&html), "x");
+}
+
+#[test]
+fn a_pre_keeps_a_leading_br_and_drops_only_the_parsers_line_end() {
+    assert_eq!(html_to_markdown("<pre><br>a</pre>"), "```\n\na\n```");
+    assert_eq!(
+        html_to_markdown("<pre><code>\nx</code></pre>"),
+        "```\nx\n```"
+    );
+}
+
+#[test]
+fn a_dropped_element_inside_a_pre_is_left_out() {
+    assert_eq!(
+        html_to_markdown("<pre>a<script>x</script>b</pre>"),
+        "```\nab\n```"
+    );
+}
+
+#[test]
+fn a_table_nested_under_a_block_in_a_cell_stays_in_it() {
+    assert_eq!(
+        html_to_markdown(
+            "<table><tr><th>k</th></tr><tr><td><div>x<table><tr><td>a</td><td>b</td></tr></table></div></td></tr></table>"
+        ),
+        "| k |\n| --- |\n| x a b |"
+    );
+}
+
+#[test]
+fn the_blocks_of_a_cell_stay_apart() {
+    assert_eq!(
+        html_to_markdown("<table><tr><td><p>a</p><p>b</p>c</td></tr></table>"),
+        "| a b c |\n| --- |"
+    );
 }

@@ -280,6 +280,33 @@ fn a_lost_saves_text_in_another_format_is_still_a_change() {
 }
 
 #[test]
+fn a_refused_saves_text_is_still_a_change_when_retried() {
+    let mut a = changed();
+    let n = save(&mut a);
+    let fx = update(
+        &mut a,
+        Msg::Edits(EditsMsg::DescriptionRead(
+            n,
+            Ok(Some(held("GraphQL for *views*", "MARKDOWN"))),
+        )),
+    );
+    let w = written(&a, &fx);
+    let refused = crate::api::ApiError::GraphQL(vec!["task archived".into()]);
+    update(
+        &mut a,
+        Msg::Edits(EditsMsg::DescriptionSaved(w, Err(refused))),
+    );
+    let n = save(&mut a);
+    let typed_text = held("GraphQL for *views* more", "MARKDOWN");
+    let fx = update(
+        &mut a,
+        Msg::Edits(EditsMsg::DescriptionRead(n, Ok(Some(typed_text)))),
+    );
+    assert_eq!(fx, [], "the refused text never landed: nothing is written");
+    assert_eq!(editor(&a).problem.as_deref(), Some(CHANGED));
+}
+
+#[test]
 fn an_answer_to_an_older_check_or_save_is_dropped() {
     let mut a = changed();
     let n = save(&mut a);

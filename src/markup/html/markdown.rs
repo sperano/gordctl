@@ -11,7 +11,10 @@
 //! outlasts the backticks inside it, a `<br>` in a `<pre>` is a line end,
 //! and a link target's spaces, parentheses and `<` are percent-encoded.
 
+mod table;
+
 use super::dom::{ENDS_PARAGRAPH, Element, Node, parse};
+use table::table;
 
 /// The elements dropped with everything inside them.
 const DROPPED: [&str; 9] = [
@@ -167,8 +170,12 @@ fn block_level(name: &str) -> bool {
 fn code_block(e: &Element) -> String {
     let mut text = String::new();
     pre_text(&e.children, &mut text);
-    // A parser drops the line end right after <pre>.
-    let text = text.strip_prefix('\n').unwrap_or(&text);
+    // A parser drops the line end right after <pre>, not a <br>'s.
+    let text = if leading_newline(&e.children) {
+        &text['\n'.len_utf8()..]
+    } else {
+        &text[..]
+    };
     let text = text.strip_suffix('\n').unwrap_or(text);
     let longest = text
         .lines()
@@ -177,6 +184,18 @@ fn code_block(e: &Element) -> String {
         .unwrap_or(0);
     let fence = "`".repeat(MIN_FENCE.max(longest + 1));
     format!("{fence}\n{text}\n{fence}")
+}
+
+/// Whether the first text of nodes, before any br, starts with a line
+/// end.
+fn leading_newline(nodes: &[Node]) -> bool {
+    match nodes.first() {
+        Some(Node::Text(t)) => t.starts_with('\n'),
+        Some(Node::Element(e)) if e.name != "br" && !dropped(&e.name) => {
+            leading_newline(&e.children)
+        }
+        _ => false,
+    }
 }
 
 /// The text of nodes as a pre shows it: br as a line end, dropped
@@ -288,58 +307,6 @@ fn list(e: &Element, ordered: bool) -> String {
         items.push(item);
     }
     items.join("\n")
-}
-
-/// The rows of a table, its sections' included, a nested table's not.
-fn own_rows<'a>(e: &'a Element, out: &mut Vec<&'a Element>) {
-    for c in e.elements() {
-        match c.name.as_str() {
-            "tr" => out.push(c),
-            "table" => {}
-            _ => own_rows(c, out),
-        }
-    }
-}
-
-/// A table cell's Markdown on one line: a table nested in it gives its
-/// cells' texts, as a pipe table cannot hold a table.
-fn cell_text(cell: &Element) -> String {
-    let text: String = cell
-        .children
-        .iter()
-        .map(|n| match n {
-            Node::Element(t) if t.name == "table" => {
-                let mut rows = Vec::new();
-                own_rows(t, &mut rows);
-                let cells = rows.iter().flat_map(|r| r.elements()).map(cell_text);
-                format!(" {} ", cells.collect::<Vec<_>>().join(" "))
-            }
-            n => inline_of(n),
-        })
-        .collect();
-    one_line(&text)
-}
-
-/// A table's rows as a pipe table, its first row the header.
-fn table(e: &Element) -> String {
-    let mut trs = Vec::new();
-    own_rows(e, &mut trs);
-    let rows: Vec<Vec<String>> = trs
-        .iter()
-        .map(|tr| {
-            tr.elements()
-                .map(|cell| cell_text(cell).replace('|', "\\|"))
-                .collect()
-        })
-        .collect();
-    let Some((head, body)) = rows.split_first() else {
-        return String::new();
-    };
-    let line = |cells: &[String]| format!("| {} |", cells.join(" | "));
-    let rule: Vec<String> = head.iter().map(|_| "---".to_owned()).collect();
-    let mut out = vec![line(head), line(&rule)];
-    out.extend(body.iter().map(|r| line(r)));
-    out.join("\n")
 }
 
 /// An element's inline Markdown on one line.

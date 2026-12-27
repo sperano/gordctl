@@ -107,10 +107,14 @@ fn a_changed_line_drops_the_tasks_found_for_the_line_before() {
         vec![summary("12", "TUI"), summary("13", "TUI")],
     );
     press(&mut a, KeyCode::Down);
+    finder_mut(&mut a).cut = true;
     let fx = typed(&mut a, "x");
     assert_eq!(fx.len(), 1, "the new line is read once it pauses");
     let f = finder(&a);
-    assert_eq!((f.found.len(), f.cursor, f.moved), (0, 0, false));
+    assert_eq!(
+        (f.found.len(), f.cursor, f.moved, f.cut),
+        (0, 0, false, false)
+    );
     assert_eq!(press(&mut a, KeyCode::Enter), [], "no stale row is related");
 }
 

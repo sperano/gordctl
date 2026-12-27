@@ -179,3 +179,42 @@ fn tags_past_the_most_open_are_dropped_their_text_kept() {
     assert_eq!(outer.text_content(), "x");
     assert_eq!(nodes.len(), 1);
 }
+
+#[test]
+fn the_end_tag_of_a_dropped_start_closes_nothing_open() {
+    let inner = MAX_DEPTH - 1;
+    let html = format!(
+        "<i>{}<i>x</i>y{}z</i>w",
+        "<b>".repeat(inner),
+        "</b>".repeat(inner)
+    );
+    let nodes = parse(&html);
+    assert_eq!(depth(&nodes), MAX_DEPTH);
+    let [Node::Element(outer), Node::Text(after)] = &nodes[..] else {
+        panic!("{nodes:?}")
+    };
+    assert_eq!(
+        (outer.name.as_str(), outer.text_content().as_str()),
+        ("i", "xyz")
+    );
+    assert_eq!(after, "w");
+}
+
+#[test]
+fn a_dropped_start_ends_with_the_element_holding_it() {
+    let inner = MAX_DEPTH - 1;
+    let html = format!(
+        "<i>{}<i>{}x</i>y",
+        "<b>".repeat(inner),
+        "</b>".repeat(inner)
+    );
+    let nodes = parse(&html);
+    let [Node::Element(outer), Node::Text(after)] = &nodes[..] else {
+        panic!("{nodes:?}")
+    };
+    assert_eq!(
+        (outer.name.as_str(), outer.text_content().as_str()),
+        ("i", "x")
+    );
+    assert_eq!(after, "y");
+}

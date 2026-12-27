@@ -126,6 +126,10 @@ struct Builder {
     root: Vec<Node>,
     /// The elements open, outermost first.
     open: Vec<Element>,
+    /// The names of the start tags dropped past `MAX_DEPTH` inside the
+    /// innermost open element, outermost first: their end tags close
+    /// nothing open.
+    dropped: Vec<String>,
 }
 
 impl Builder {
@@ -152,6 +156,8 @@ impl Builder {
             self.push(Node::Element(e));
         } else if self.open.len() < MAX_DEPTH {
             self.open.push(e);
+        } else {
+            self.dropped.push(e.name);
         }
     }
 
@@ -190,16 +196,23 @@ impl Builder {
         }
     }
 
-    /// A closing tag: closes the innermost open element of its name and
-    /// everything inside it; dropped when none is open.
+    /// A closing tag: ends the innermost dropped start of its name and
+    /// those inside it, else closes the innermost open element of its
+    /// name and everything inside it; dropped when none is open.
     fn close(&mut self, name: &str) {
-        if let Some(i) = self.open.iter().rposition(|e| e.name == name) {
+        if let Some(i) = self.dropped.iter().rposition(|n| n == name) {
+            self.dropped.truncate(i);
+        } else if let Some(i) = self.open.iter().rposition(|e| e.name == name) {
             self.close_to(i);
         }
     }
 
     /// Closes the open elements from i inward.
     fn close_to(&mut self, i: usize) {
+        if i < self.open.len() {
+            // The dropped starts sat inside the innermost element.
+            self.dropped.clear();
+        }
         while self.open.len() > i {
             let e = self.open.pop().expect("open holds past i");
             self.push(Node::Element(e));
