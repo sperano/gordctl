@@ -173,7 +173,7 @@ fn code_block(e: &Element) -> String {
     // A parser drops the line end that is the pre's very first text, not
     // a <br>'s or one inside a child element.
     let text = if matches!(e.children.first(), Some(Node::Text(t)) if t.starts_with('\n')) {
-        &text['\n'.len_utf8()..]
+        text.strip_prefix('\n').unwrap_or(&text)
     } else {
         &text[..]
     };
