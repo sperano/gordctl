@@ -6,6 +6,8 @@
 
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, HeadingLevel, LinkType, Tag, TagEnd};
 
+mod dom;
+pub(super) mod markdown;
 mod tokens;
 
 use tokens::{Token, tokens};

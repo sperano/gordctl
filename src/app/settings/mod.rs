@@ -4,7 +4,8 @@
 //! left out. Agent, mode, account and resources are queued commands,
 //! followed through `commandOutcome` as the command menu's are; priority,
 //! tags and snooze are written at once and answer the task, which the
-//! page then shows.
+//! page then shows. The description and the relations are edited from
+//! here too (`edits`).
 
 mod choose;
 mod prompt;
@@ -18,6 +19,7 @@ pub use choose::Choice;
 pub use prompt::{DATE_HINT, Prompt};
 
 use super::commands::{OPEN, live};
+use super::edits::{converts, relation_count};
 use super::notice::Level;
 use super::outbox::Target;
 use super::picker::{Pick, Picker};
@@ -42,6 +44,9 @@ pub enum Setting {
     Tags,
     Snooze,
     Unsnooze,
+    Description,
+    AddRelation,
+    RemoveRelation,
 }
 
 impl Setting {
@@ -56,6 +61,9 @@ impl Setting {
             Self::Tags => "Tags",
             Self::Snooze => "Snooze",
             Self::Unsnooze => "End the snooze",
+            Self::Description => "Description",
+            Self::AddRelation => "Add a relation",
+            Self::RemoveRelation => "Remove a relation",
         }
     }
 }
@@ -65,11 +73,12 @@ pub fn snoozed(t: &SettingsTask) -> bool {
     t.snoozed_until.is_some() || t.snoozed_until_unblocked
 }
 
-/// The settings s's task takes now, in the menu's order. A deleted or
-/// archived task takes none but the end of its snooze; a closed one
-/// (done, won't do) only its priority, its tags and the end of its
-/// snooze; a live agent run keeps
-/// its agent and mode, which Gordon refuses to change under it.
+/// The settings s's task takes now, in the menu's order. An archived
+/// task takes none but the end of its snooze, a deleted one that and its
+/// description; a closed one (done, won't do) only its priority, its
+/// tags, the end of its snooze and its description; a live agent run
+/// keeps its agent and mode, which Gordon refuses to change under it.
+/// Relations are added and removed on an open task.
 pub fn offered(s: &Settings) -> Vec<Setting> {
     let t = &s.task;
     let writable = !t.archived && !t.deleted;
@@ -100,6 +109,15 @@ pub fn offered(s: &Settings) -> Vec<Setting> {
     if snoozed(t) {
         out.push(Setting::Unsnooze);
     }
+    if !t.archived {
+        out.push(Setting::Description);
+    }
+    if open {
+        out.push(Setting::AddRelation);
+        if relation_count(&t.relations) > 0 {
+            out.push(Setting::RemoveRelation);
+        }
+    }
     out
 }
 
@@ -124,6 +142,9 @@ pub fn note(t: &SettingsTask, setting: Setting) -> String {
             .collect::<Vec<_>>()
             .join(", "),
         Setting::Snooze | Setting::Unsnooze => snooze_note(t),
+        Setting::Description => description_note(t),
+        Setting::AddRelation => String::new(),
+        Setting::RemoveRelation => relation_count(&t.relations).to_string(),
     }
 }
 
@@ -132,6 +153,19 @@ pub fn mode_label(mode: &str, target: Option<&str>) -> String {
     match target {
         Some(target) => format!("{mode} · {target}").to_ascii_lowercase(),
         None => mode.to_ascii_lowercase(),
+    }
+}
+
+/// The description in words: none, imported HTML (which the editor
+/// opens as Markdown), or nothing to say.
+fn description_note(t: &SettingsTask) -> String {
+    let d = t.description();
+    if d.description.as_deref().is_none_or(|d| d.trim().is_empty()) {
+        UNSET.into()
+    } else if converts(&d) {
+        "imported HTML, opened as Markdown".into()
+    } else {
+        String::new()
     }
 }
 

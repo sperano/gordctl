@@ -179,3 +179,51 @@ async fn an_answer_without_the_mutation_is_a_decode_error() {
         ApiError::Decode("an answer without unsnoozeTask".into())
     );
 }
+
+fn related(id: &str) -> serde_json::Value {
+    json!({"id": id, "title": format!("task {id}"), "project": "gordon", "status": "BACKLOG"})
+}
+
+#[tokio::test]
+async fn settings_reads_the_description_and_every_relation_kind() {
+    let server = MockServer::start().await;
+    let mut v = settings_json();
+    v["task"]["description"] = json!("<p>x</p>");
+    v["task"]["descriptionFormat"] = json!("HTML");
+    v["task"]["relations"] = json!({
+        "parents": [related("1")], "subtasks": [related("2")],
+        "blockedBy": [related("3")], "blocking": [related("4")], "related": [related("5")]
+    });
+    Mock::given(body_partial_json(json!({"variables": {"id": "151"}})))
+        .respond_with(data(&v))
+        .mount(&server)
+        .await;
+    let t = settings(&client(&server.uri()), "151")
+        .await
+        .unwrap()
+        .unwrap()
+        .task;
+    assert_eq!(
+        t.description(),
+        crate::api::edits::TaskDescription {
+            id: "151".into(),
+            description: Some("<p>x</p>".into()),
+            description_format: "HTML".into(),
+        }
+    );
+    let ids =
+        |v: &[crate::api::edits::RelatedTask]| v.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+    let r = &t.relations;
+    assert_eq!(
+        [
+            ids(&r.parents),
+            ids(&r.subtasks),
+            ids(&r.blocked_by),
+            ids(&r.blocking),
+            ids(&r.related)
+        ],
+        [["1"], ["2"], ["3"], ["4"], ["5"]]
+    );
+    assert_eq!(r.parents[0].title, "task 1");
+    assert_eq!(r.parents[0].project, "gordon");
+}

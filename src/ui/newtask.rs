@@ -151,7 +151,11 @@ fn label_style(focused: bool) -> Style {
 
 /// rows rows of input wrapped at width, around its cursor (blank rows
 /// past its text), and the cursor's row and column in them.
-fn text_rows(input: &TextInput, width: usize, rows: usize) -> (Vec<String>, (usize, usize)) {
+pub(super) fn text_rows(
+    input: &TextInput,
+    width: usize,
+    rows: usize,
+) -> (Vec<String>, (usize, usize)) {
     let wrapped = input.wrap(width);
     let (row, col) = wrapped.cursor;
     let first = (row + 1).saturating_sub(rows);

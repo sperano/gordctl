@@ -1,6 +1,6 @@
-//! A task's settings: the read of what the settings menu offers, and the
-//! settings written at once (priority, tags, snooze), each answering the
-//! task. The queued ones (agent, mode, account, resources) are
+//! A task's settings: the read of what the settings menu offers (its
+//! description and relations included), and the settings written at once
+//! (priority, tags, snooze), each answering the task. The queued ones (agent, mode, account, resources) are
 //! `commands::Command`s, followed through `commandOutcome`.
 
 use jiff::civil::Date;
@@ -8,15 +8,22 @@ use jiff::tz::TimeZone;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::edits::{EditRelations, TaskDescription};
 use super::model::{RunSummary, TaskTag};
 use super::{ApiError, Client};
 
 /// The fields the settings menu decides from, and every tag.
-const SETTINGS_QUERY: &str = "query TaskSettings($id: ID!) { task(id: $id) { id title status \
-     archived deleted mode opsTarget opsTargets agent agents account accountChoices { name default } \
-     cores memory coreChoices { name default } memoryChoices { name default } priority \
-     tags { name color } snoozedUntil snoozedUntilUnblocked openBlockers \
-     runs { family state phase restartable } } tags { name } }";
+fn settings_query() -> String {
+    format!(
+        "query TaskSettings($id: ID!) {{ task(id: $id) {{ id title status \
+         archived deleted mode opsTarget opsTargets agent agents account accountChoices {{ name default }} \
+         cores memory coreChoices {{ name default }} memoryChoices {{ name default }} priority \
+         tags {{ name color }} snoozedUntil snoozedUntilUnblocked openBlockers \
+         runs {{ family state phase restartable }} description descriptionFormat {} }} \
+         tags {{ name }} }}",
+        super::edits::relations_fields()
+    )
+}
 
 /// What a setting written at once answers of the task.
 const EDITED_FIELDS: &str = "id priority tags { name color } snoozedUntil snoozedUntilUnblocked";
@@ -67,6 +74,24 @@ pub struct SettingsTask {
     /// The task's runs, most recently created first.
     #[serde(default)]
     pub runs: Vec<RunSummary>,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// `HTML` or `MARKDOWN`.
+    #[serde(default)]
+    pub description_format: String,
+    #[serde(default)]
+    pub relations: EditRelations,
+}
+
+impl SettingsTask {
+    /// The description as read.
+    pub fn description(&self) -> TaskDescription {
+        TaskDescription {
+            id: self.id.clone(),
+            description: self.description.clone(),
+            description_format: self.description_format.clone(),
+        }
+    }
 }
 
 /// The settings read: the task and every tag's name.
@@ -187,7 +212,7 @@ pub async fn settings(c: &Client, id: &str) -> Result<Option<Settings>, ApiError
         task: Option<SettingsTask>,
         tags: Vec<Name>,
     }
-    let d: Data = c.graphql(SETTINGS_QUERY, json!({ "id": id })).await?;
+    let d: Data = c.graphql(&settings_query(), json!({ "id": id })).await?;
     Ok(d.task.map(|task| Settings {
         task,
         tags: d.tags.into_iter().map(|t| t.name).collect(),
@@ -217,7 +242,7 @@ pub async fn edit_in(
 /// Every operation of this module, for the schema test.
 #[cfg(test)]
 pub fn documents() -> Vec<String> {
-    let mut out = vec![SETTINGS_QUERY.to_string()];
+    let mut out = vec![settings_query()];
     out.extend(all_edits().iter().map(TaskEdit::document));
     out
 }

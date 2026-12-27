@@ -1,6 +1,6 @@
-//! What each key does, by layer: the help overlay, a dialog, the reply
-//! box, then the screen. Keys resolve through `keymap`, which the help
-//! and the hints are drawn from.
+//! What each key does, by layer: the help overlay, a dialog, the
+//! description editor, the reply box, then the screen. Keys resolve
+//! through `keymap`, which the help and the hints are drawn from.
 
 use crossterm::event::{KeyEvent, KeyModifiers};
 
@@ -32,6 +32,9 @@ impl App {
         }
         if self.modal.is_some() {
             return self.modal_key(action, k);
+        }
+        if self.description.is_some() {
+            return self.description_key(action, k);
         }
         if self.new_task.is_some() {
             return self.new_task_key(action, k);

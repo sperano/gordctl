@@ -501,6 +501,40 @@ pub static FORM: Section = Section {
     ],
 };
 
+/// The description editor's keys; any other key edits the text.
+pub static DESCRIPTION: Section = Section {
+    title: "Description (Markdown)",
+    bindings: &[
+        hint(&[ctrl(SEND_KEY)], Action::Save, "save"),
+        bind(
+            &[
+                plain(KeyCode::Enter),
+                Key {
+                    code: KeyCode::Enter,
+                    mods: KeyModifiers::ALT,
+                },
+                ctrl('j'),
+            ],
+            Action::NewLine,
+            "new line",
+        ),
+        hint(&[ctrl(EDITOR_KEY)], Action::Edit, "editor"),
+        bind(&[plain(KeyCode::Backspace)], Action::Delete, "delete"),
+        hint(&[plain(KeyCode::Esc)], Action::Close, "close"),
+    ],
+};
+
+/// The relation finder's keys; any other key edits its line.
+pub static FINDER: Section = Section {
+    title: "Find the task",
+    bindings: &[
+        bind(&[plain(KeyCode::Down), ctrl('n')], Action::Down, "next"),
+        bind(&[plain(KeyCode::Up), ctrl('p')], Action::Up, "previous"),
+        hint(&[plain(KeyCode::Enter)], Action::Choose, "relate"),
+        hint(&[plain(KeyCode::Esc)], Action::Close, "cancel"),
+    ],
+};
+
 /// The quick-add line's keys; any other key edits the line.
 pub static QUICK_ADD: Section = Section {
     title: "Quick add (+project @agent *mode *flag !effort #12 cores: mem:)",
@@ -577,6 +611,9 @@ pub static HELP: Section = Section {
 /// The sections of the screen shown, a box or a dialog over it aside:
 /// what the help overlay lists.
 pub fn screen_sections(app: &App) -> Vec<&'static Section> {
+    if app.description.is_some() {
+        return vec![&ALWAYS, &DESCRIPTION];
+    }
     match app.new_task.as_ref().map(|nt| &nt.entry) {
         Some(Entry::Form(_)) => return vec![&ALWAYS, &FORM],
         Some(Entry::Quick(_)) => return vec![&ALWAYS, &QUICK_ADD],
@@ -628,6 +665,7 @@ pub fn active(app: &App) -> Vec<&'static Section> {
     match &app.modal {
         Some(Modal::Confirm(_)) => vec![&ALWAYS, &CONFIRM],
         Some(Modal::Prompt(_)) => vec![&ALWAYS, &PROMPT],
+        Some(Modal::Finder(_)) => vec![&ALWAYS, &FINDER],
         Some(Modal::Picker(p)) => {
             let mut out = vec![&ALWAYS];
             out.extend(picker_sections(p));

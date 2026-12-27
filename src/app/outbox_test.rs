@@ -144,7 +144,8 @@ fn the_menu_lists_what_fits_under_the_tasks_name() {
             "Merge when green",
             "Fix review suggestions: turn on",
             "Close as done",
-            "Close as won't do"
+            "Close as won't do",
+            "Delete the task"
         ]
     );
 }
@@ -173,7 +174,9 @@ fn a_menu_read_answering_late_or_after_leaving_is_dropped() {
 #[test]
 fn a_menu_with_nothing_to_offer_or_no_task_says_so() {
     let mut a = on_inbox();
-    menu(&mut a, command_task("DONE"));
+    let mut deleted = command_task("DONE");
+    deleted.deleted = true;
+    menu(&mut a, deleted);
     assert_eq!(a.modal, None);
     assert_eq!(
         told(&a),
@@ -249,6 +252,12 @@ fn a_command_hard_to_undo_asks_first_naming_the_task() {
             "Merge the pull request now",
             Command::MergePullRequest,
             ready,
+        ),
+        (
+            "Delete the task",
+            commands::DELETE_QUESTION,
+            Command::Delete,
+            command_task("DONE"),
         ),
     ] {
         let mut a = on_inbox();
@@ -528,4 +537,117 @@ fn answers_for_keys_not_sent_are_dropped() {
         "not stored yet"
     );
     assert_eq!(a.outbox[0].state, SentState::Sending);
+}
+
+#[test]
+fn a_move_picks_the_project_among_those_gordon_takes_then_sends_at_once() {
+    let mut t = command_task("BACKLOG");
+    t.move_projects = vec!["gordon".into(), "puckdb".into()];
+    let mut a = on_inbox();
+    menu(&mut a, t);
+    assert_eq!(choose(&mut a, "Move to another project"), []);
+    let Some(Modal::Picker(p)) = &a.modal else {
+        panic!("{:?}", a.modal)
+    };
+    assert_eq!(p.title, "Move to · #151 Rust TUI");
+    assert_eq!(p.items, ["gordon", "puckdb"]);
+    let fx = choose(&mut a, "puck");
+    assert_eq!(fx, [sent("151", "key-1", Command::Move("puckdb".into()))]);
+    assert_eq!(a.modal, None);
+}
+
+/// Task 151's page with command sent under key-1 and stored.
+fn stored_on_page(command: Command) -> App {
+    let mut a = on_task(&["ASK"]);
+    let target = Target {
+        id: "151".into(),
+        label: "#151 Rust TUI".into(),
+    };
+    assert_eq!(
+        work(a.send_command(target, command.clone())),
+        [sent("151", "key-1", command)]
+    );
+    update(&mut a, Msg::CommandSent("key-1".into(), receipt(false)));
+    a
+}
+
+#[test]
+fn a_move_relation_or_delete_done_reads_the_page_shown_again() {
+    let relation = Command::SetRelation {
+        kind: "RELATED".into(),
+        other: "12".into(),
+        remove: false,
+    };
+    for command in [Command::Move("gordon".into()), Command::Delete, relation] {
+        let mut a = stored_on_page(command.clone());
+        let g = a.task.as_ref().unwrap().generation;
+        let fx = update(
+            &mut a,
+            Msg::Outcome("key-1".into(), outcome("RECORDED", false, None)),
+        );
+        assert_eq!(
+            fx,
+            [Effect::LoadTask {
+                id: "151".into(),
+                generation: g
+            }],
+            "{command:?}"
+        );
+    }
+}
+
+#[test]
+fn a_move_refused_or_on_another_page_reads_no_page() {
+    let mut a = stored_on_page(Command::Move("gordon".into()));
+    let fx = update(
+        &mut a,
+        Msg::Outcome("key-1".into(), outcome("REFUSED", false, Some("task-live"))),
+    );
+    assert_eq!(fx, []);
+    let mut b = stored_on_page(Command::Move("gordon".into()));
+    b.open_page("152".into());
+    let fx = update(
+        &mut b,
+        Msg::Outcome("key-1".into(), outcome("RECORDED", false, None)),
+    );
+    assert_eq!(fx, [], "the page shown is another task's");
+}
+
+/// a with command for task 151 sent from a list row and stored.
+fn stored_from_list(mut a: App, command: Command) -> App {
+    let target = Target {
+        id: "151".into(),
+        label: "#151 Rust TUI".into(),
+    };
+    assert_eq!(
+        work(a.send_command(target, command.clone())),
+        [sent("151", "key-1", command)]
+    );
+    update(&mut a, Msg::CommandSent("key-1".into(), receipt(false)));
+    a
+}
+
+#[test]
+fn a_move_relation_or_delete_done_from_a_list_row_reads_the_list_again() {
+    let relation = Command::SetRelation {
+        kind: "BLOCKED_BY".into(),
+        other: "12".into(),
+        remove: false,
+    };
+    for command in [Command::Move("gordon".into()), Command::Delete, relation] {
+        let mut a = stored_from_list(on_inbox(), command.clone());
+        let fx = update(
+            &mut a,
+            Msg::Outcome("key-1".into(), outcome("RECORDED", false, None)),
+        );
+        assert_eq!(fx, [Effect::LoadInbox(2)], "{command:?}");
+    }
+    let mut board = on_inbox();
+    board.screen = Screen::Board;
+    let mut a = stored_from_list(board, Command::Delete);
+    let fx = update(
+        &mut a,
+        Msg::Outcome("key-1".into(), outcome("RECORDED", false, None)),
+    );
+    assert_eq!(fx, [Effect::LoadProjects(1), Effect::LoadBoard(None, 2)]);
 }

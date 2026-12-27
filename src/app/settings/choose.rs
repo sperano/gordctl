@@ -281,6 +281,18 @@ impl App {
             Setting::Tags => tags_picker(task, s),
             Setting::Snooze => picker(title, task, snooze_items(s), 0),
             Setting::Unsnooze => return self.edit_task(task, TaskEdit::Unsnooze),
+            Setting::Description => {
+                self.open_description(task, t.description());
+                return vec![];
+            }
+            Setting::AddRelation => {
+                self.pick_kind(task, t.relations.clone());
+                return vec![];
+            }
+            Setting::RemoveRelation => {
+                self.pick_unrelated(task, &t.relations);
+                return vec![];
+            }
         };
         self.modal = Some(Modal::Picker(p));
         vec![]

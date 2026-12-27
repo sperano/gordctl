@@ -27,6 +27,10 @@ use crate::settings::Settings;
 use crate::ui;
 use crate::{desktop, state, stream};
 
+mod edits;
+
+use edits::editing;
+
 /// How often the inbox and the board are read again while shown, and
 /// the notifications on every screen: they have no stream (the web
 /// app's 30 s).
@@ -101,10 +105,8 @@ async fn event_loop(
             Some(msg) = rx.recv() => app.update(msg),
             _ = refresh.tick() => app.update(Msg::Refresh),
         };
-        while let Some(i) = fx.iter().position(|e| matches!(e, Effect::Edit { .. })) {
-            let Effect::Edit { generation, text } = fx.remove(i) else {
-                unreachable!("matched above");
-            };
+        while let Some(i) = fx.iter().position(|e| editing(e).is_some()) {
+            let (text, answer) = editing(&fx.remove(i)).expect("found above");
             // The key reader would take the editor's keys: it ends while
             // the editor runs, and a new one starts after.
             drop(keys);
@@ -112,7 +114,7 @@ async fn event_loop(
                 editor::edit(&editor::from_env(), &text)
             });
             keys = EventStream::new();
-            fx.extend(app.update(Msg::Edited(generation, edited?)));
+            fx.extend(app.update(answer(edited?)));
         }
         exec.run(fx);
     }
@@ -242,15 +244,7 @@ impl Executor {
                 uid,
                 after,
                 request,
-            } => self.answer(async move {
-                let result = ops::run_events(&c, &uid, after).await;
-                Msg::RunEvents {
-                    generation,
-                    uid,
-                    request,
-                    result,
-                }
-            }),
+            } => self.load_run_events(c, generation, uid, after, request),
             Effect::Send {
                 generation,
                 id,
@@ -299,8 +293,22 @@ impl Executor {
                 self.answer(async move { Msg::Search(edit, ops::search_tasks(&c, &query).await) });
             }
             Effect::NewTask(e) => self.start_new_task(c, e),
+            Effect::Edits(e) => self.start_edits(c, e),
             Effect::Subtasks(e) => self.start_subtasks(c, e),
         }
+    }
+
+    /// Reads the run uid's events after the cursor after.
+    fn load_run_events(&self, c: Client, generation: u64, uid: String, after: u64, request: u64) {
+        self.answer(async move {
+            let result = ops::run_events(&c, &uid, after).await;
+            Msg::RunEvents {
+                generation,
+                uid,
+                request,
+                result,
+            }
+        });
     }
 
     /// Starts an effect of task creation.

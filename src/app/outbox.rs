@@ -113,19 +113,28 @@ impl App {
             task,
             commands: offered,
             agents,
+            projects: t.move_projects,
         };
         self.modal = Some(Modal::Picker(Picker::new(title, items, false, 0, pick)));
         vec![]
     }
 
     /// command chosen in task's menu; agents are the agents a start may
-    /// assign when the task has none (None: it has one).
+    /// assign when the task has none (None: it has one), projects where
+    /// a move may take it, chosen next.
     pub(crate) fn command_chosen(
         &mut self,
         task: Target,
         command: Command,
         agents: Option<Vec<String>>,
+        projects: Vec<String>,
     ) -> Vec<Effect> {
+        if let Command::Move(_) = command {
+            let title = format!("Move to · {}", task.label);
+            let p = Picker::new(title, projects, false, 0, Pick::Move { task });
+            self.modal = Some(Modal::Picker(p));
+            return vec![];
+        }
         match (&command, agents) {
             (Command::Start { .. }, Some(agents)) if !agents.is_empty() => {
                 let mut items = vec![DEFAULT_AGENT.to_string()];
@@ -253,9 +262,12 @@ impl App {
             Err(e) => Some((Level::Error, format!("cannot read what became of it: {e}"))),
         };
         if let Some((level, text)) = decided {
+            let sent = self.outbox.remove(i);
             self.tell(level, format!("{what} {text}"));
-            let s = self.outbox.remove(i);
-            return self.reload_after(&s.command);
+            if level == Level::Success && reshapes_page(&sent.command) {
+                return self.reload_page_of(&sent.task.id, &sent.command);
+            }
+            return self.reload_after(&sent.command);
         }
         let polls = polls + 1;
         if polls >= MAX_OUTCOME_POLLS {
@@ -279,6 +291,18 @@ impl App {
         }
     }
 
+    /// The page of task id read again, when it is the one shown; else
+    /// as `reload_after` reads after command.
+    fn reload_page_of(&mut self, id: &str, command: &Command) -> Vec<Effect> {
+        let shown = self.screen == Screen::Task
+            && self.task.as_ref().and_then(|t| t.gordon_id()) == Some(id);
+        if shown {
+            self.reads(Screen::Task)
+        } else {
+            self.reload_after(command)
+        }
+    }
+
     /// The inbox or the board read again once command changed a task;
     /// a task page follows its stream, but a decision on proposals,
     /// which the stream does not carry, reads the page again.
@@ -293,6 +317,16 @@ impl App {
             Screen::Chats | Screen::Notifications | Screen::Task | Screen::Search => vec![],
         }
     }
+}
+
+/// Whether a command done changes what the task's page shows beyond
+/// what its stream follows (its project, relations, deletion): the page
+/// is read again.
+fn reshapes_page(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Move(_) | Command::Delete | Command::SetRelation { .. }
+    )
 }
 
 /// "start on #151 Rust TUI".

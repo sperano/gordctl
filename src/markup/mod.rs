@@ -13,6 +13,8 @@ use ratatui::text::Line;
 
 use crate::text::printable;
 
+pub use html::markdown::{editable_text, opens_with_html};
+
 /// The URL schemes a bare URL of the text is a link with.
 const BARE_SCHEMES: [&str; 2] = ["https://", "http://"];
 /// Taken off the end of a bare URL: the sentence's, not the URL's.

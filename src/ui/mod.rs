@@ -4,6 +4,7 @@
 mod board;
 mod cache;
 mod details;
+mod edits;
 mod graph;
 mod help;
 mod lists;
@@ -88,10 +89,14 @@ fn draw_app(frame: &mut Frame, app: &App, cache: &mut Cache) {
     if let Some(nt) = &app.new_task {
         newtask::draw(frame, main, nt);
     }
+    if let Some(d) = &app.description {
+        edits::description(frame, main, d);
+    }
     match &app.modal {
         Some(Modal::Confirm(c)) => overlay::confirm(frame, main, c),
         Some(Modal::Picker(p)) => overlay::picker(frame, main, p),
         Some(Modal::Prompt(p)) => overlay::prompt(frame, main, p),
+        Some(Modal::Finder(f)) => edits::finder(frame, main, f),
         None => {}
     }
     help::draw(frame, main, app);
