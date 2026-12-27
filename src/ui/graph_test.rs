@@ -143,12 +143,34 @@ fn the_view_says_it_reads_then_why_it_could_not_then_draws_the_tree() {
     let g = graph();
     v.nodes = tree(&g);
     v.graph = Some(g);
+    v.error = None;
     let rows = drawn(&v, 60, 8);
     assert!(
         rows[0].starts_with("┌ Subtasks of #100 · 3 · one at a time "),
         "{rows:#?}"
     );
     assert!(rows[1].starts_with("│▸ #101 First"), "{rows:#?}");
+}
+
+#[test]
+fn a_failed_read_over_a_read_tree_is_told_above_it() {
+    let g = graph();
+    let v = GraphView {
+        nodes: tree(&g),
+        graph: Some(g),
+        error: Some("reset".into()),
+        ..GraphView::default()
+    };
+    let rows = drawn(&v, 60, 8);
+    assert!(
+        rows[0].starts_with("┌ Subtasks of #100 · 3 · one at a time "),
+        "{rows:#?}"
+    );
+    assert_eq!(
+        rows[1],
+        "│Cannot read the subtasks: reset. r reads again.           │"
+    );
+    assert!(rows[2].starts_with("│▸ #101 First"), "{rows:#?}");
 }
 
 #[test]
@@ -178,7 +200,12 @@ fn a_parallel_chain_says_so() {
 #[test]
 fn a_task_page_with_its_tree_open_draws_the_tree_in_place_of_its_panes() {
     let mut a = crate::fixtures::on_task(&["ASK"]);
-    a.task.as_mut().unwrap().graph = Some(Box::default());
+    let g = graph();
+    a.task.as_mut().unwrap().graph = Some(Box::new(GraphView {
+        nodes: tree(&g),
+        graph: Some(g),
+        ..GraphView::default()
+    }));
     let mut term = Terminal::new(TestBackend::new(140, 12)).unwrap();
     let mut cache = crate::ui::Cache::default();
     term.draw(|f| crate::ui::task::draw(f, f.area(), a.task.as_ref(), &mut cache))
@@ -188,8 +215,8 @@ fn a_task_page_with_its_tree_open_draws_the_tree_in_place_of_its_panes() {
         .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect())
         .collect();
     assert!(rows[0].starts_with("#151 Rust TUI"), "{rows:#?}");
-    assert!(rows[2].starts_with("┌ Subtasks "), "{rows:#?}");
-    assert!(rows[3].starts_with("│Reading the subtasks…"), "{rows:#?}");
+    assert!(rows[2].starts_with("┌ Subtasks of #100 "), "{rows:#?}");
+    assert!(rows[3].starts_with("│▸ #101 First"), "{rows:#?}");
     assert!(
         !rows
             .iter()

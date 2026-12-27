@@ -345,7 +345,7 @@ impl Executor {
         }
     }
 
-    /// Starts a read of an agent's subtasks.
+    /// Starts the proposal read or the subtask-tree read of a page.
     fn start_subtasks(&self, c: Client, e: SubtasksEffect) {
         match e {
             SubtasksEffect::LoadProposal { id, request } => self.answer(async move {

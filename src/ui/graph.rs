@@ -1,6 +1,8 @@
 //! A task page's subtask tree: each subtask under the first subtask it
-//! waits for, with its status, the scheduler's state, the others it
-//! waits for and its last message; the selected one is marked.
+//! waits for, with its status, the scheduler's state, all the subtasks it
+//! waits for (when that is more than the one it is drawn under) and its
+//! last message; the selected one is marked. A failed read is told above
+//! the tree it read before.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -30,18 +32,20 @@ const DETAIL: &str = "    ";
 pub fn draw(frame: &mut Frame, area: Rect, v: &GraphView) {
     let width = usize::from(area.width.saturating_sub(2)).max(1);
     let height = usize::from(area.height.saturating_sub(2));
-    let (title, all, selected) = match (&v.graph, &v.error) {
-        (Some(g), _) => {
+    let failed = v.error.as_ref().map(|e| {
+        Line::from(clip_cols(
+            &format!("Cannot read the subtasks: {e}. r reads again."),
+            width,
+        ))
+    });
+    let (title, all, selected) = match (&v.graph, failed) {
+        (Some(g), failed) => {
             let (lines, first) = lines(g, &v.nodes, v.selected, width);
-            (title(g), lines, first)
+            let above = usize::from(failed.is_some());
+            let all = failed.into_iter().chain(lines).collect();
+            (title(g), all, first.map(|f| f + above))
         }
-        (None, Some(e)) => (
-            " Subtasks ".into(),
-            vec![Line::from(format!(
-                "Cannot read the subtasks: {e}. r reads again."
-            ))],
-            None,
-        ),
+        (None, Some(e)) => (" Subtasks ".into(), vec![e], None),
         (None, None) => (
             " Subtasks ".into(),
             vec![Line::from("Reading the subtasks…")],
@@ -91,7 +95,8 @@ pub fn lines(
     (out, first)
 }
 
-/// A subtask's lines: its row, the others it waits for, its last message.
+/// A subtask's lines: its row, all the subtasks it waits for (when that is
+/// more than the one it is drawn under), its last message.
 fn node(out: &mut Vec<Line<'static>>, g: &TaskGraph, n: &Node, selected: bool, width: usize) {
     let s = &g.subtasks[n.index];
     let indent = LEVEL.repeat(n.depth.saturating_sub(1));

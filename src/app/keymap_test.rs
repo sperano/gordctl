@@ -150,6 +150,45 @@ fn the_layers_take_their_own_keys() {
 }
 
 #[test]
+fn proposals_alone_or_being_one_shows_the_subtasks_keys() {
+    use crate::api::subtasks::{OwnProposal, SubtaskProposal};
+    let titles = |a: &App| active(a).iter().map(|s| s.title).collect::<Vec<_>>();
+    let want = [
+        "Everywhere",
+        "Task page",
+        "Task links",
+        "Subtasks",
+        "Screens",
+    ];
+    let mut parent = on_task(&["ASK"]);
+    let t = parent.task.as_mut().unwrap().task.as_mut().unwrap();
+    t.agent_subtasks.proposals = vec![SubtaskProposal {
+        id: "p1".into(),
+        title: "Sub".into(),
+        mode: "DO".into(),
+        state: "PROPOSED".into(),
+        task: None,
+        blocked_by: vec![],
+        outcome: None,
+        failure: None,
+    }];
+    assert_eq!(titles(&parent), want, "agent proposals");
+    let mut sub = on_task(&["ASK"]);
+    sub.task
+        .as_mut()
+        .unwrap()
+        .task
+        .as_mut()
+        .unwrap()
+        .own_proposal = Some(OwnProposal {
+        id: "p9".into(),
+        state: "PROPOSED".into(),
+        parent: None,
+    });
+    assert_eq!(titles(&sub), want, "own proposal");
+}
+
+#[test]
 fn shift_is_part_of_the_character_but_ctrl_and_alt_tell_keys_apart() {
     let g = ch('G');
     assert!(g.matches(&KeyEvent::new(KeyCode::Char('G'), KeyModifiers::SHIFT)));

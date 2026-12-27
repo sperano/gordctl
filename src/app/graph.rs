@@ -1,9 +1,9 @@
 //! The parent's dependency view on its task page: its subtasks as a tree
 //! of their blocked-by edges (`taskGraph`), each with its status and its
 //! last message, the selected one opened with Enter. A subtask blocked by
-//! several is drawn under the first of them, the others named on it; the
-//! members of a blocked-by cycle, which no root reaches, are drawn as
-//! roots after the rest.
+//! several is drawn under the first of them, all of them named on it; a
+//! blocked-by cycle, which no root reaches, is drawn after the rest from
+//! its first member, with the subtasks that wait on it under it.
 
 use std::collections::HashSet;
 
@@ -63,8 +63,9 @@ pub fn tree(g: &TaskGraph) -> Vec<Node> {
     let mut out = Vec::with_capacity(ids.len());
     let mut seen = HashSet::new();
     let roots = (0..ids.len()).filter(|&i| primary[i].is_none());
-    // Cycle members come last: no root reaches them.
-    for root in roots.chain(0..ids.len()).collect::<Vec<_>>() {
+    // Cycles come last, each from its first member: no root reaches them.
+    let cycles = (0..ids.len()).filter(|&i| on_cycle(&primary, i));
+    for root in roots.chain(cycles).collect::<Vec<_>>() {
         let mut stack = vec![(root, 0)];
         while let Some((i, depth)) = stack.pop() {
             if !seen.insert(i) {
@@ -80,6 +81,19 @@ pub fn tree(g: &TaskGraph) -> Vec<Node> {
         }
     }
     out
+}
+
+/// Whether following i's first blockers comes back to i.
+fn on_cycle(primary: &[Option<usize>], i: usize) -> bool {
+    let mut at = primary[i];
+    for _ in 0..primary.len() {
+        match at {
+            Some(j) if j == i => return true,
+            Some(j) => at = primary[j],
+            None => return false,
+        }
+    }
+    false
 }
 
 impl GraphView {

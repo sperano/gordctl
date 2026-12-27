@@ -431,3 +431,18 @@ fn a_proposals_status_is_its_outcome_else_its_state_with_why_it_failed() {
     f.failure = Some("dead-lettered".into());
     assert_eq!(proposal_status(&f), "could not be created: dead-lettered");
 }
+
+#[test]
+fn a_row_read_answered_under_a_dialog_opened_since_leaves_the_dialog() {
+    let mut a = on_inbox();
+    let n = read_row(&mut a);
+    let other = Picker::new("Other".into(), vec![], false, 0, Pick::Project);
+    a.modal = Some(Modal::Picker(other));
+    let fx = answer(
+        &mut a,
+        n,
+        Ok(Some(row_task(Some(own(PROPOSED, Some("100")))))),
+    );
+    assert_eq!(fx, []);
+    assert_eq!(picker(&a).title, "Other");
+}

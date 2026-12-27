@@ -77,6 +77,20 @@ fn a_cycle_no_root_reaches_comes_last_from_its_first_member() {
 }
 
 #[test]
+fn a_subtask_waiting_on_a_cycle_is_drawn_under_it() {
+    // 1 waits for 2, which is in a cycle with 3: 1 is no cycle member.
+    let g = graph(&["1", "2", "3"], &[("1", "2"), ("2", "3"), ("3", "2")]);
+    assert_eq!(
+        shape(&g),
+        [
+            row("2", 0, &["3"]),
+            row("1", 1, &["2"]),
+            row("3", 1, &["2"])
+        ]
+    );
+}
+
+#[test]
 fn an_edge_to_a_task_that_is_no_subtask_is_left_out() {
     let g = graph(&["1", "2"], &[("2", "99"), ("1", "2")]);
     assert_eq!(shape(&g), [row("2", 0, &[]), row("1", 1, &["2"])]);
