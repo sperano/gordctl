@@ -123,9 +123,11 @@ own filter across its reads and the board's projects.
 `x` on a task page, or on a selected inbox or board row, reads the task
 and lists the commands its state takes: start (with a choice of agent
 when the task has none), cancel, restart a failed run, re-review the
-pull request, merge when green (or stop it), run the post-merge steps,
-turn fixing review suggestions on or off, close as done or as won't do.
-Cancelling, closing, merging and post-merge steps ask first. Gordon
+pull request, merge it now (a task ready to merge whose auto merge is
+off, at the head Gordon found ready), merge when green (or stop it),
+run the post-merge steps, turn fixing review suggestions on or off,
+close as done or as won't do. Cancelling, closing, merging and
+post-merge steps ask first. Gordon
 queues each command and decides it later: the status line says it is
 stored, then whether it was done, changed nothing or was refused, with
 Gordon's reason. A command whose answer was lost is sent again under the
