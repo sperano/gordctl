@@ -60,8 +60,36 @@ fn each_command_is_its_mutation_with_its_own_arguments() {
             "setResources",
             "moveTask",
             "deleteTask",
-            "setRelation"
+            "setRelation",
+            "approveSubtasks",
+            "rejectSubtasks"
         ]
+    );
+}
+
+#[test]
+fn the_decisions_carry_the_proposals_they_decide() {
+    let approve = Command::ApproveSubtasks(vec!["p1".into(), "p2".into()]);
+    assert_eq!(
+        approve.document(),
+        format!(
+            "mutation ApproveSubtasks($id: ID!, $key: String!, $proposals: [ID!]!) {{ approveSubtasks(id: $id, key: $key, proposals: $proposals) {RECEIPT} }}"
+        )
+    );
+    assert_eq!(
+        approve.variables("100", "k"),
+        json!({"id": "100", "key": "k", "proposals": ["p1", "p2"]})
+    );
+    let reject = Command::RejectSubtasks(vec!["p3".into()]);
+    assert_eq!(
+        reject.document(),
+        format!(
+            "mutation RejectSubtasks($id: ID!, $key: String!, $proposals: [ID!]!) {{ rejectSubtasks(id: $id, key: $key, proposals: $proposals) {RECEIPT} }}"
+        )
+    );
+    assert_eq!(
+        reject.variables("100", "k"),
+        json!({"id": "100", "key": "k", "proposals": ["p3"]})
     );
 }
 

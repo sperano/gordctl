@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use super::outbox::Target;
+use super::proposals::{Batch, Candidate};
 use super::settings::{Choice, Setting};
 use crate::api::commands::Command;
 use crate::api::edits::EditRelations;
@@ -57,6 +58,10 @@ pub enum Pick {
         task: Target,
         commands: Vec<Command>,
     },
+    /// The proposals to decide: item i is candidates[i].
+    Proposals(Vec<Candidate>),
+    /// The go (item 0) or the no-go (item 1) of the batches.
+    Decision(Vec<Batch>),
 }
 
 /// The picker's state.

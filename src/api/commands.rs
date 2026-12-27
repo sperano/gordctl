@@ -68,11 +68,16 @@ pub enum Command {
         other: String,
         remove: bool,
     },
+    /// The owner's go for the task's agent subtask proposals, by their
+    /// proposal ids (the ones the owner saw).
+    ApproveSubtasks(Vec<String>),
+    /// The owner's no-go for them, as `ApproveSubtasks` takes them.
+    RejectSubtasks(Vec<String>),
 }
 
 /// Every command, with placeholder arguments: what the schema test sends.
 #[cfg(test)]
-pub const ALL: [Command; 18] = [
+pub const ALL: [Command; 20] = [
     Command::Start { agent: None },
     Command::Cancel,
     Command::Restart,
@@ -101,6 +106,8 @@ pub const ALL: [Command; 18] = [
         other: String::new(),
         remove: false,
     },
+    Command::ApproveSubtasks(Vec::new()),
+    Command::RejectSubtasks(Vec::new()),
 ];
 
 impl Command {
@@ -125,6 +132,8 @@ impl Command {
             Self::Move(_) => "moveTask",
             Self::Delete => "deleteTask",
             Self::SetRelation { .. } => "setRelation",
+            Self::ApproveSubtasks(_) => "approveSubtasks",
+            Self::RejectSubtasks(_) => "rejectSubtasks",
         }
     }
 
@@ -149,6 +158,9 @@ impl Command {
                 ", $kind: RelationKind!, $other: ID!, $remove: Boolean",
                 ", kind: $kind, other: $other, remove: $remove",
             ),
+            Self::ApproveSubtasks(_) | Self::RejectSubtasks(_) => {
+                (", $proposals: [ID!]!", ", proposals: $proposals")
+            }
             _ => ("", ""),
         };
         format!(
@@ -182,6 +194,9 @@ impl Command {
                 v["kind"] = json!(kind);
                 v["other"] = json!(other);
                 v["remove"] = json!(remove);
+            }
+            Self::ApproveSubtasks(proposals) | Self::RejectSubtasks(proposals) => {
+                v["proposals"] = json!(proposals);
             }
             _ => {}
         }

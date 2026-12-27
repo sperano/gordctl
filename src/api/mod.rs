@@ -9,6 +9,7 @@ pub mod model;
 pub mod newtask;
 pub mod ops;
 pub mod settings;
+pub mod subtasks;
 
 use std::time::Duration;
 

@@ -265,9 +265,9 @@ impl App {
             let sent = self.outbox.remove(i);
             self.tell(level, format!("{what} {text}"));
             if level == Level::Success && reshapes_page(&sent.command) {
-                return self.reload_page_of(&sent.task.id);
+                return self.reload_page_of(&sent.task.id, &sent.command);
             }
-            return self.reload_list();
+            return self.reload_after(&sent.command);
         }
         let polls = polls + 1;
         if polls >= MAX_OUTCOME_POLLS {
@@ -292,22 +292,28 @@ impl App {
     }
 
     /// The page of task id read again, when it is the one shown; else
-    /// the list shown.
-    fn reload_page_of(&mut self, id: &str) -> Vec<Effect> {
+    /// as `reload_after` reads after command.
+    fn reload_page_of(&mut self, id: &str, command: &Command) -> Vec<Effect> {
         let shown = self.screen == Screen::Task
             && self.task.as_ref().and_then(|t| t.gordon_id()) == Some(id);
         if shown {
             self.reads(Screen::Task)
         } else {
-            self.reload_list()
+            self.reload_after(command)
         }
     }
 
-    /// The inbox or the board read again once a command changed a task:
-    /// a task page follows its stream.
-    fn reload_list(&mut self) -> Vec<Effect> {
+    /// The inbox or the board read again once command changed a task;
+    /// a task page follows its stream, but a decision on proposals,
+    /// which the stream does not carry, reads the page again.
+    fn reload_after(&mut self, command: &Command) -> Vec<Effect> {
+        let decision = matches!(
+            command,
+            Command::ApproveSubtasks(_) | Command::RejectSubtasks(_)
+        );
         match self.screen {
             Screen::Inbox | Screen::Board => self.reads(self.screen),
+            Screen::Task if decision => self.reads(Screen::Task),
             Screen::Chats | Screen::Notifications | Screen::Task | Screen::Search => vec![],
         }
     }

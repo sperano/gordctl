@@ -105,7 +105,7 @@ impl DescriptionEditor {
 impl App {
     /// Opens the editor of task's description base.
     pub(crate) fn open_description(&mut self, task: Target, base: TaskDescription) {
-        self.description = Some(DescriptionEditor::new(task, base));
+        self.description = Some(Box::new(DescriptionEditor::new(task, base)));
     }
 
     /// A key on the description editor.

@@ -9,6 +9,7 @@ pub mod details;
 pub mod dialog;
 pub mod edits;
 pub mod filter;
+pub mod graph;
 pub mod input;
 pub mod keymap;
 pub mod keys;
@@ -19,6 +20,7 @@ pub mod notifications;
 pub mod outbox;
 pub mod output;
 pub mod picker;
+pub mod proposals;
 pub mod rows;
 pub mod runpane;
 pub mod runs;
@@ -158,6 +160,8 @@ pub enum Msg {
     CreatedFound(String, Result<Option<String>, ApiError>),
     /// An answer of the edit menu's work.
     Edits(edits::EditsMsg),
+    /// An answer about an agent's subtasks.
+    Subtasks(proposals::SubtasksMsg),
 }
 
 /// Work for the runtime.
@@ -287,6 +291,8 @@ pub enum Effect {
     NewTask(newtask::NewTaskEffect),
     /// An effect of the edit menu.
     Edits(edits::EditsEffect),
+    /// A read of an agent's subtasks.
+    Subtasks(proposals::SubtasksEffect),
 }
 
 /// The client's state.
@@ -331,7 +337,8 @@ pub struct App {
     /// The reply boxes closed unsent, by Gordon task id, while the app
     /// runs: opening a task's box again brings its draft back.
     drafts: HashMap<String, Compose>,
-    /// The command menu's read the screen waits for, None once it is left.
+    /// The command menu's (or a row's proposal) read the screen waits
+    /// for, None once it is left.
     menu_read: Option<u64>,
     /// The newest edit whose answer a task's page shows, by Gordon task
     /// id: an older edit of that task answering later does not take its
@@ -344,7 +351,7 @@ pub struct App {
     /// The form's read of the options it waits for.
     new_task_read: Option<u64>,
     /// The description editor, over the task page.
-    pub description: Option<edits::DescriptionEditor>,
+    pub description: Option<Box<edits::DescriptionEditor>>,
     new_key: fn() -> String,
 }
 
@@ -552,6 +559,7 @@ impl App {
             Msg::CreateOutcome(key, r) => self.create_outcome_read(&key, r),
             Msg::CreatedFound(key, r) => self.created_found(&key, r),
             Msg::Edits(m) => self.edits_update(m),
+            Msg::Subtasks(m) => self.subtasks_answered(m),
         }
     }
 
@@ -595,16 +603,18 @@ impl App {
             Screen::Board => vec![self.load_projects(), self.load_board()],
             Screen::Chats => vec![Effect::LoadChatProjects],
             Screen::Notifications => vec![self.load_notifications()],
-            Screen::Task => self
-                .task
-                .as_ref()
-                .map(|t| {
-                    vec![Effect::LoadTask {
-                        id: t.id.clone(),
-                        generation: t.generation,
-                    }]
-                })
-                .unwrap_or_default(),
+            Screen::Task => {
+                let Some(t) = self.task.as_ref() else {
+                    return vec![];
+                };
+                let page = Effect::LoadTask {
+                    id: t.id.clone(),
+                    generation: t.generation,
+                };
+                let mut fx = vec![page];
+                fx.extend(self.load_graph());
+                fx
+            }
             Screen::Search => self.search_read(),
         }
     }

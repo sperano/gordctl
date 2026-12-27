@@ -64,7 +64,7 @@ setting to fix. `gordctl --version` prints its version.
 | --- | --- |
 | everywhere | `Ctrl+C` quit |
 | screens | `1`/`i` inbox, `2`/`b` board, `3`/`c` chats, `4` notifications, `/` search, `r` reload, `?` the screen's keys, `q` quit |
-| inbox and board | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `x` the selected task's commands, `f` filter, `F` clear the filter, `n` new task form, `N` quick add |
+| inbox and board | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `x` the selected task's commands, `f` filter, `F` clear the filter, `n` new task form, `N` quick add, `v` approve or reject the selected task's proposal |
 | notifications | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open, `m` mark every notification listed read (no filter) |
 | chats | `j`/`k` or arrows move, `Enter` open |
 | filter line | type to narrow the list, `Enter` keep, `Esc` put back the filter the edit started from |
@@ -72,6 +72,8 @@ setting to fix. `gordctl --version` prints its version.
 | board | `p` pick the project (type to filter), `[` / `]` previous / next project (every project first) |
 | board columns | `h`/`l` or `←`/`→` previous / next column; the list keys move within the column |
 | task page | `a` (or `m`) reply box, `o` the page's links (`Enter` opens one), `x` the task's commands, `s` its settings, description and relations, `j`/`k` scroll, `PgUp`/`PgDn`, `G` back to the tail, `Tab` next pane (thread, run, details), `d` details pane (or back to the thread), `R` choose the run shown, `Esc` back (from a full-screen run pane: back to both panes) |
+| task subtasks | on a task with subtasks or proposals, or that is one: `v` approve or reject proposals, `t` the subtask tree |
+| subtask tree | `j`/`k` or arrows move, `PgUp`/`PgDn`, `g`/`G` first/last, `Enter` open the subtask, `v` approve or reject proposals, `Esc`/`t` back to the page |
 | task details | `j`/`k` (or `PgUp`/`PgDn`, `G`) select a pull request or related task, `Enter` open it, `p` open the pull request (the selected one, else the newest), `w` open the task's web page, `y` copy its link |
 | run pane | `o` fold or unfold every tool call and result, `f` full screen, `/` search, `n`/`N` next/previous match, `g`/`Home` its start |
 | search box | type the text, `Enter` search, `Esc` close |
@@ -197,6 +199,28 @@ A link shows its text; `o` (the run pane not focused) lists the page's
 links, bare URLs included, and opens the chosen one with `open` (macOS)
 or `xdg-open`: only `http` and `https` links are opened. Each entry is
 rendered once per width.
+
+### Subtasks and proposals
+
+An agent's subtasks start as proposals that wait for the owner's go.
+The details pane of the parent lists them (`agentSubtasks`) with what
+became of each, the proposals each waits for and the wake the agent
+waits for; a subtask's own page names its parent and its proposal's
+state (`ownProposal`). `v` decides the proposals waiting: the parent's
+page offers its agent's (all marked, `Tab` unmarks one) and a proposal's
+own page its own; `v` on an inbox or board row (the inbox's awaiting
+approval section) reads that task's own proposal first. Then approve
+or reject, then a confirm naming the proposals and their parent: the
+decision is sent on the parent (`approveSubtasks`, `rejectSubtasks`,
+with the ids shown) and followed as the task commands are. Once Gordon
+decided it, the page is read again.
+
+`t` shows the parent's subtasks as a tree of their blocked-by edges
+(`taskGraph`) in place of the page's panes: each subtask under the
+first subtask it waits for (the others named under it; a blocked-by
+cycle no root reaches comes last), with its status, the scheduler's
+state and its last message. `Enter` opens the selected subtask, `Esc`
+from it comes back to the parent's page; `r` reads the tree again.
 
 ### Task settings, description and relations
 
@@ -340,12 +364,15 @@ spent: fix forward with the next one.
 
 ## Not done yet
 
-- Subtask approvals, new tags (the tag picker offers the tags
+- New tags (the tag picker offers the tags
   that exist); a new task's attachments, and its relations in the form (quick add sets them).
 - The description editor does not attach pasted images (the web app's
   does), and Gordon's `editDescription` takes no version to check, so a
   change landing between the editor's check and its write is
   overwritten.
+- A proposal approved but not created yet cannot be rejected from here
+  (the web app's "rejectable"), and a proposal's cores and memory are
+  neither shown nor changed.
 - The run pane shows an agent's Markdown as its text.
 - The run pane folds every tool call and result at once, not one by one,
   and searches only the events it holds.

@@ -5,6 +5,8 @@
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::subtasks::{AgentSubtasks, OwnProposal};
+
 /// A task's typed fields (`TaskSummary`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -192,6 +194,12 @@ pub struct Task {
     #[serde(default)]
     pub run_streams: Vec<RunStream>,
     pub cost: TaskCost,
+    /// The subtasks the task's agent created, proposals included.
+    #[serde(default)]
+    pub agent_subtasks: AgentSubtasks,
+    /// When the task is an agent's subtask, its proposal; None otherwise.
+    #[serde(default)]
+    pub own_proposal: Option<OwnProposal>,
     pub transcript: TranscriptPage,
 }
 
