@@ -230,6 +230,56 @@ fn a_lost_save_keeps_the_text_for_a_retry_and_a_refusal_says_why() {
 }
 
 #[test]
+fn a_lost_save_that_landed_is_no_change_on_gordon_when_retried() {
+    let mut a = changed();
+    let n = save(&mut a);
+    let fx = update(
+        &mut a,
+        Msg::Edits(EditsMsg::DescriptionRead(
+            n,
+            Ok(Some(held("GraphQL for *views*", "MARKDOWN"))),
+        )),
+    );
+    let w = written(&a, &fx);
+    let lost = crate::api::ApiError::Transport("timed out".into());
+    update(&mut a, Msg::Edits(EditsMsg::DescriptionSaved(w, Err(lost))));
+    typed(&mut a, "!");
+    let n = save(&mut a);
+    let landed = held("GraphQL for *views* more", "MARKDOWN");
+    let fx = update(
+        &mut a,
+        Msg::Edits(EditsMsg::DescriptionRead(n, Ok(Some(landed.clone())))),
+    );
+    written(&a, &fx);
+    assert_eq!(a.modal, None, "nothing to confirm");
+    assert_eq!(editor(&a).base, landed);
+}
+
+#[test]
+fn a_lost_saves_text_in_another_format_is_still_a_change() {
+    let mut a = changed();
+    let n = save(&mut a);
+    let fx = update(
+        &mut a,
+        Msg::Edits(EditsMsg::DescriptionRead(
+            n,
+            Ok(Some(held("GraphQL for *views*", "MARKDOWN"))),
+        )),
+    );
+    let w = written(&a, &fx);
+    let lost = crate::api::ApiError::Transport("timed out".into());
+    update(&mut a, Msg::Edits(EditsMsg::DescriptionSaved(w, Err(lost))));
+    let n = save(&mut a);
+    let html = held("GraphQL for *views* more", "HTML");
+    let fx = update(
+        &mut a,
+        Msg::Edits(EditsMsg::DescriptionRead(n, Ok(Some(html)))),
+    );
+    assert_eq!(fx, []);
+    assert_eq!(editor(&a).problem.as_deref(), Some(CHANGED));
+}
+
+#[test]
 fn an_answer_to_an_older_check_or_save_is_dropped() {
     let mut a = changed();
     let n = save(&mut a);

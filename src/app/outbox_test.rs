@@ -612,3 +612,42 @@ fn a_move_refused_or_on_another_page_reads_no_page() {
     );
     assert_eq!(fx, [], "the page shown is another task's");
 }
+
+/// a with command for task 151 sent from a list row and stored.
+fn stored_from_list(mut a: App, command: Command) -> App {
+    let target = Target {
+        id: "151".into(),
+        label: "#151 Rust TUI".into(),
+    };
+    assert_eq!(
+        work(a.send_command(target, command.clone())),
+        [sent("151", "key-1", command)]
+    );
+    update(&mut a, Msg::CommandSent("key-1".into(), receipt(false)));
+    a
+}
+
+#[test]
+fn a_move_relation_or_delete_done_from_a_list_row_reads_the_list_again() {
+    let relation = Command::SetRelation {
+        kind: "BLOCKED_BY".into(),
+        other: "12".into(),
+        remove: false,
+    };
+    for command in [Command::Move("gordon".into()), Command::Delete, relation] {
+        let mut a = stored_from_list(on_inbox(), command.clone());
+        let fx = update(
+            &mut a,
+            Msg::Outcome("key-1".into(), outcome("RECORDED", false, None)),
+        );
+        assert_eq!(fx, [Effect::LoadInbox(2)], "{command:?}");
+    }
+    let mut board = on_inbox();
+    board.screen = Screen::Board;
+    let mut a = stored_from_list(board, Command::Delete);
+    let fx = update(
+        &mut a,
+        Msg::Outcome("key-1".into(), outcome("RECORDED", false, None)),
+    );
+    assert_eq!(fx, [Effect::LoadProjects(1), Effect::LoadBoard(None, 2)]);
+}

@@ -28,6 +28,9 @@ pub const OVERWRITE: &str = "Overwrite the description, changed on Gordon since 
 pub const CHANGED: &str = "changed on Gordon since the editor opened: Ctrl+S asks again, \
      Esc then e reads it anew";
 
+/// The format `editDescription` stores.
+const SAVED_FORMAT: &str = "MARKDOWN";
+
 /// Where the editor's save is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
@@ -52,6 +55,9 @@ pub struct DescriptionEditor {
     pub stage: Stage,
     /// Why the last save wrote nothing.
     pub problem: Option<String>,
+    /// The text of a save whose answer was lost: Gordon holding it is
+    /// that save landed, not a change made elsewhere.
+    pub sent: Option<String>,
 }
 
 /// Whether the editor opens d converted from HTML.
@@ -78,7 +84,16 @@ impl DescriptionEditor {
             base,
             stage: Stage::Editing,
             problem: None,
+            sent: None,
         }
+    }
+
+    /// Whether now is the text of the save whose answer was lost.
+    fn landed(&self, now: &TaskDescription) -> bool {
+        self.sent.as_deref().is_some_and(|sent| {
+            now.description_format == SAVED_FORMAT
+                && now.description.as_deref().unwrap_or("") == sent
+        })
     }
 
     /// Whether the text was changed since it opened.
@@ -172,8 +187,9 @@ impl App {
         vec![Effect::Edits(EditsEffect::ReadDescription { id, request })]
     }
 
-    /// The description read again for the check n: unchanged, the text
-    /// is written; changed, the editor asks first.
+    /// The description read again for the check n: unchanged, or the
+    /// text of a save whose answer was lost, the text is written;
+    /// changed, the editor asks first.
     pub(crate) fn description_read(
         &mut self,
         n: u64,
@@ -188,7 +204,10 @@ impl App {
         };
         d.stage = Stage::Editing;
         match r {
-            Ok(Some(now)) if same(&now, &d.base) => return self.save_description(),
+            Ok(Some(now)) if same(&now, &d.base) || d.landed(&now) => {
+                d.base = now;
+                return self.save_description();
+            }
             Ok(Some(_)) => {
                 d.problem = Some(CHANGED.into());
                 let label = d.task.label.clone();
@@ -238,6 +257,9 @@ impl App {
             Ok(stored) => stored,
             Err(e) => {
                 d.stage = Stage::Editing;
+                if e.is_transient() {
+                    d.sent = Some(d.input.text().to_owned());
+                }
                 d.problem = Some(if e.is_transient() {
                     format!("not saved: no answer from Gordon ({e}): Ctrl+S tries again")
                 } else {

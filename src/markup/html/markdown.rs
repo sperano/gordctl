@@ -4,9 +4,14 @@
 //! description as the same text. Blocks are separated by a blank line,
 //! inline formatting is kept, any other element gives its text, and what
 //! Markdown would read as syntax in the text is escaped, so the Markdown
-//! renders as the HTML showed.
+//! renders as the HTML showed. Where the web app's text would not render
+//! so, this one differs: any block element (`<section>`, a `<span>`
+//! holding paragraphs) is a block, a heading or a table cell stays on one
+//! line, a nested table's rows stay in their cell, a code fence or span
+//! outlasts the backticks inside it, a `<br>` in a `<pre>` is a line end,
+//! and a link target's spaces, parentheses and `<` are percent-encoded.
 
-use super::dom::{Element, Node, parse};
+use super::dom::{ENDS_PARAGRAPH, Element, Node, parse};
 
 /// The elements dropped with everything inside them.
 const DROPPED: [&str; 9] = [
@@ -20,6 +25,10 @@ const MAX_LIST_DIGITS: usize = 9;
 const MAX_HEADING: usize = 6;
 /// An unordered item's marker.
 const BULLET: &str = "- ";
+/// The fewest backticks of a code block's fence.
+const MIN_FENCE: usize = 3;
+/// The characters of a link target that end it early, percent-encoded.
+const TARGET_ENDS: [(char, &str); 4] = [(' ', "%20"), ('(', "%28"), (')', "%29"), ('<', "%3C")];
 
 /// The elements an HTML body opens with (the web app's `HTML_OPENER`):
 /// block elements, which the imported editor wrapped every body in, and
@@ -119,24 +128,109 @@ fn heading(name: &str) -> Option<usize> {
 fn block_of(e: &Element) -> Option<String> {
     let name = e.name.as_str();
     if let Some(level) = heading(name) {
-        return Some(format!("{} {}", "#".repeat(level), inline_text(e)));
+        return Some(format!(
+            "{} {}",
+            "#".repeat(level),
+            one_line(&inline_text(e))
+        ));
     }
     let block = match name {
         n if dropped(n) => String::new(),
         "p" | "div" => blocks(&e.children).trim().to_owned(),
-        "pre" => {
-            let text = e.text_content();
-            // A parser drops the line end right after <pre>.
-            let text = text.strip_prefix('\n').unwrap_or(&text);
-            format!("```\n{}\n```", text.strip_suffix('\n').unwrap_or(text))
-        }
+        "pre" => code_block(e),
         "blockquote" => prefixed(blocks(&e.children).trim(), "> "),
         "ul" | "ol" => list(e, name == "ol"),
         "hr" => "---".into(),
         "table" => table(e),
+        n if block_level(n) || holds_block(e) => blocks(&e.children).trim().to_owned(),
         _ => return None,
     };
     Some(block)
+}
+
+/// Whether a child of e is a block element, so that e's children are
+/// blocks of their own (a `<span>` holding paragraphs).
+fn holds_block(e: &Element) -> bool {
+    e.elements().any(|c| {
+        let n = c.name.as_str();
+        heading(n).is_some() || block_level(n) || holds_block(c)
+    })
+}
+
+/// Whether name is an element a browser shows on lines of its own.
+fn block_level(name: &str) -> bool {
+    ENDS_PARAGRAPH.contains(&name) || matches!(name, "dt" | "dd" | "li")
+}
+
+/// A pre's text in a fence longer than any backtick run starting one of
+/// its lines, each br a line end.
+fn code_block(e: &Element) -> String {
+    let mut text = String::new();
+    pre_text(&e.children, &mut text);
+    // A parser drops the line end right after <pre>.
+    let text = text.strip_prefix('\n').unwrap_or(&text);
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    let longest = text
+        .lines()
+        .map(|l| l.trim_start().len() - l.trim_start().trim_start_matches('`').len())
+        .max()
+        .unwrap_or(0);
+    let fence = "`".repeat(MIN_FENCE.max(longest + 1));
+    format!("{fence}\n{text}\n{fence}")
+}
+
+/// The text of nodes as a pre shows it: br as a line end, dropped
+/// elements left out.
+fn pre_text(nodes: &[Node], out: &mut String) {
+    for n in nodes {
+        match n {
+            Node::Text(t) => out.push_str(t),
+            Node::Element(e) if e.name == "br" => out.push('\n'),
+            Node::Element(e) if dropped(&e.name) => {}
+            Node::Element(e) => pre_text(&e.children, out),
+        }
+    }
+}
+
+/// An inline code span of text, its fence longer than any backtick run
+/// in it, padded when the text starts or ends with a backtick.
+fn code_span(text: &str) -> String {
+    let mut longest = 0;
+    let mut run = 0;
+    for c in text.chars() {
+        run = if c == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    let fence = "`".repeat(longest + 1);
+    let pad = if text.starts_with('`') || text.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{text}{pad}{fence}")
+}
+
+/// A link or image target with what would end it early percent-encoded.
+fn target(href: &str) -> String {
+    let mut out = String::with_capacity(href.len());
+    for c in href.chars() {
+        match TARGET_ENDS.iter().find(|(end, _)| *end == c) {
+            Some((_, code)) => out.push_str(code),
+            None if c.is_whitespace() => out.push_str("%20"),
+            None => out.push(c),
+        }
+    }
+    out
+}
+
+/// text with its line ends made spaces: a heading or a table cell is one
+/// line.
+fn one_line(text: &str) -> String {
+    text.split('\n')
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Every line of text after prefix (a blank line keeps the prefix
@@ -196,15 +290,45 @@ fn list(e: &Element, ordered: bool) -> String {
     items.join("\n")
 }
 
+/// The rows of a table, its sections' included, a nested table's not.
+fn own_rows<'a>(e: &'a Element, out: &mut Vec<&'a Element>) {
+    for c in e.elements() {
+        match c.name.as_str() {
+            "tr" => out.push(c),
+            "table" => {}
+            _ => own_rows(c, out),
+        }
+    }
+}
+
+/// A table cell's Markdown on one line: a table nested in it gives its
+/// cells' texts, as a pipe table cannot hold a table.
+fn cell_text(cell: &Element) -> String {
+    let text: String = cell
+        .children
+        .iter()
+        .map(|n| match n {
+            Node::Element(t) if t.name == "table" => {
+                let mut rows = Vec::new();
+                own_rows(t, &mut rows);
+                let cells = rows.iter().flat_map(|r| r.elements()).map(cell_text);
+                format!(" {} ", cells.collect::<Vec<_>>().join(" "))
+            }
+            n => inline_of(n),
+        })
+        .collect();
+    one_line(&text)
+}
+
 /// A table's rows as a pipe table, its first row the header.
 fn table(e: &Element) -> String {
     let mut trs = Vec::new();
-    e.descendants("tr", &mut trs);
+    own_rows(e, &mut trs);
     let rows: Vec<Vec<String>> = trs
         .iter()
         .map(|tr| {
             tr.elements()
-                .map(|cell| inline_text(cell).replace('|', "\\|"))
+                .map(|cell| cell_text(cell).replace('|', "\\|"))
                 .collect()
         })
         .collect();
@@ -240,13 +364,17 @@ fn inline_of(node: &Node) -> String {
         "strong" | "b" => wrap(&inner(e), "**"),
         "em" | "i" => wrap(&inner(e), "*"),
         "s" | "del" => wrap(&inner(e), "~~"),
-        "code" => format!("`{}`", e.text_content()),
+        "code" => code_span(&e.text_content()),
         "a" => match e.attr("href").filter(|h| !h.is_empty()) {
-            Some(href) => format!("[{}]({href})", inner(e)),
+            Some(href) => format!("[{}]({})", inner(e), target(href)),
             None => inner(e),
         },
         "img" => match e.attr("src").filter(|s| !s.is_empty()) {
-            Some(src) => format!("![{}]({src})", escape_inline(e.attr("alt").unwrap_or(""))),
+            Some(src) => format!(
+                "![{}]({})",
+                escape_inline(e.attr("alt").unwrap_or("")),
+                target(src)
+            ),
             None => String::new(),
         },
         n if dropped(n) => String::new(),

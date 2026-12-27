@@ -177,7 +177,12 @@ fn the_finder_says_it_searches_found_nothing_takes_an_id_or_failed() {
     finder(&mut a).searching = false;
     assert!(has(&rows(&drawn(&a).0), "│No task found."));
     finder(&mut a).input.set_text("#12");
-    assert!(has(&rows(&drawn(&a).0), "│Enter relates #12"));
+    let shown = rows(&drawn(&a).0);
+    assert!(has(&shown, "│Enter relates #12"));
+    assert!(!has(&shown, "No task found."), "an id is taken directly");
+    finder(&mut a).input.set_text("words");
     finder(&mut a).error = Some("cannot search: down".into());
-    assert!(has(&rows(&drawn(&a).0), "│✗ cannot search: down"));
+    let shown = rows(&drawn(&a).0);
+    assert!(has(&shown, "│✗ cannot search: down"));
+    assert!(!has(&shown, "No task found."), "nothing was read");
 }

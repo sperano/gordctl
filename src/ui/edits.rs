@@ -119,7 +119,10 @@ fn state_line(f: &Finder, width: usize) -> Line<'static> {
 /// The tasks found, `FOUND_ROWS` at most around the highlighted one.
 fn found_lines(f: &Finder, width: usize) -> Vec<Line<'static>> {
     if f.found.is_empty() {
-        let nothing = !f.searching && !f.input.text().trim().is_empty();
+        let nothing = !f.searching
+            && f.error.is_none()
+            && task_id(f.input.text()).is_none()
+            && !f.input.text().trim().is_empty();
         return vec![if nothing {
             Line::from("No task found.").dim()
         } else {

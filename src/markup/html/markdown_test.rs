@@ -231,3 +231,89 @@ fn only_a_block_tag_br_or_img_opens_an_html_body() {
         assert!(!opens_with_html(body), "{body}");
     }
 }
+
+#[test]
+fn paragraphs_inside_other_block_elements_stay_apart() {
+    for html in [
+        "<section><p>a</p><p>b</p></section>",
+        "<article><p>a</p><p>b</p></article>",
+        "<main><p>a</p><p>b</p></main>",
+        "<span><p>a</p><p>b</p></span>",
+        "<section>a</section><section>b</section>",
+        "<dl><dt>a</dt><dd>b</dd></dl>",
+    ] {
+        assert_eq!(html_to_markdown(html), "a\n\nb", "{html}");
+    }
+}
+
+#[test]
+fn a_line_break_in_a_heading_or_a_cell_is_a_space() {
+    assert_eq!(html_to_markdown("<h2>a<br>b</h2>"), "## a b");
+    assert_eq!(
+        html_to_markdown("<table><tr><th>k</th></tr><tr><td>a<br>b</td></tr></table>"),
+        "| k |\n| --- |\n| a b |"
+    );
+}
+
+#[test]
+fn a_nested_table_stays_in_its_cell() {
+    assert_eq!(
+        html_to_markdown(
+            "<table><tr><th>k</th></tr><tr><td>x<table><tr><td>a</td><td>b</td></tr></table></td></tr></table>"
+        ),
+        "| k |\n| --- |\n| x a b |"
+    );
+}
+
+#[test]
+fn a_backtick_in_inline_code_lengthens_its_fence() {
+    assert_eq!(html_to_markdown("<p><code>x`y</code></p>"), "``x`y``");
+    assert_eq!(html_to_markdown("<p><code>`x</code></p>"), "`` `x ``");
+    let md = html_to_markdown("<p><code>a``b`</code></p>");
+    assert_eq!(md, "``` a``b` ```");
+    let code: Vec<String> = Parser::new(&md)
+        .filter_map(|e| match e {
+            Event::Code(c) => Some(c.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(code, ["a``b`"]);
+}
+
+#[test]
+fn a_code_block_fence_is_longer_than_a_fence_in_its_text() {
+    assert_eq!(
+        html_to_markdown("<pre>a\n```\nb</pre>"),
+        "````\na\n```\nb\n````"
+    );
+    assert_eq!(html_to_markdown("<pre>a<br>b</pre>"), "```\na\nb\n```");
+}
+
+#[test]
+fn a_link_or_image_target_ending_early_is_encoded() {
+    assert_eq!(
+        html_to_markdown(r#"<p><a href="https://x.example/a b(1)<">t</a></p>"#),
+        "[t](https://x.example/a%20b%281%29%3C)"
+    );
+    assert_eq!(
+        html_to_markdown(r#"<p><img src="/a b" alt="s"></p>"#),
+        "![s](/a%20b)"
+    );
+}
+
+#[test]
+fn no_heading_past_h6_or_before_h1() {
+    assert_eq!(html_to_markdown("<h7>x</h7><h0>y</h0>"), "xy");
+}
+
+#[test]
+fn inline_formatting_keeps_its_padding_outside_the_marker() {
+    assert_eq!(html_to_markdown("<p>a<b> x </b>b</p>"), "a **x** b");
+}
+
+#[test]
+fn deeply_nested_html_converts_without_overflow() {
+    const NESTED: usize = 100_000;
+    let html = format!("{}x{}", "<div>".repeat(NESTED), "</div>".repeat(NESTED));
+    assert_eq!(html_to_markdown(&html), "x");
+}

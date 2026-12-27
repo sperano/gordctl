@@ -3,6 +3,7 @@
 //! a block start ends an open paragraph, a list item, a row or a cell
 //! ends the open one, a closing tag closes what was opened inside it,
 //! one that closes nothing open is dropped, and the end closes the rest.
+//! Past `MAX_DEPTH` open elements, a start tag is dropped.
 
 use super::tokens::{Token, tokens};
 
@@ -44,16 +45,6 @@ impl Element {
             Node::Text(_) => None,
         })
     }
-
-    /// Every descendant element named name, in document order.
-    pub fn descendants<'a>(&'a self, name: &'a str, out: &mut Vec<&'a Element>) {
-        for e in self.elements() {
-            if e.name == name {
-                out.push(e);
-            }
-            e.descendants(name, out);
-        }
-    }
 }
 
 fn collect_text(nodes: &[Node], out: &mut String) {
@@ -65,6 +56,11 @@ fn collect_text(nodes: &[Node], out: &mut String) {
     }
 }
 
+/// The most elements open at once: a tag opening past it is dropped and
+/// its content kept, so that the tree's readers, which recurse, are
+/// bounded.
+pub const MAX_DEPTH: usize = 128;
+
 /// The elements that hold no children.
 const VOID: [&str; 14] = [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
@@ -72,7 +68,7 @@ const VOID: [&str; 14] = [
 ];
 
 /// The elements whose start ends an open paragraph.
-const ENDS_PARAGRAPH: [&str; 29] = [
+pub const ENDS_PARAGRAPH: [&str; 29] = [
     "address",
     "article",
     "aside",
@@ -154,7 +150,7 @@ impl Builder {
         };
         if VOID.contains(&e.name.as_str()) {
             self.push(Node::Element(e));
-        } else {
+        } else if self.open.len() < MAX_DEPTH {
             self.open.push(e);
         }
     }

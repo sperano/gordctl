@@ -227,7 +227,8 @@ The description opens in an editor as Markdown, which is what Gordon
 stores once it is edited. An imported HTML description is converted
 first, as the web app converts it (its blocks, lists, quotes, code,
 tables, links and inline formatting kept, Markdown syntax in its text
-escaped so it shows as before), and the editor says so; saved
+escaped so it shows as before; where the web app's text would not
+render as the HTML showed, gordctl's differs), and the editor says so; saved
 unchanged, nothing is sent, so an HTML description is never rewritten
 unasked. `Ctrl+S` reads Gordon's description again first: when it
 changed since the editor opened, the editor asks before overwriting

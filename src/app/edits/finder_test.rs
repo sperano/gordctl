@@ -23,6 +23,13 @@ fn finder(a: &App) -> &Finder {
     }
 }
 
+fn finder_mut(a: &mut App) -> &mut Finder {
+    match &mut a.modal {
+        Some(Modal::Finder(f)) => f,
+        other => panic!("{other:?}"),
+    }
+}
+
 /// The edit of the timer in fx.
 fn timer(fx: &[Effect]) -> u64 {
     match fx {
@@ -82,7 +89,61 @@ fn an_older_edits_pause_or_answer_is_dropped() {
     assert!(finder(&a).found.is_empty());
     assert!(finder(&a).searching, "the newer read is still due");
     let fx = update(&mut a, Msg::Edits(EditsMsg::FindTimer(second)));
-    assert_eq!(fx.len(), 1);
+    assert_eq!(
+        fx,
+        [Effect::Edits(EditsEffect::Find {
+            query: "ab".into(),
+            edit: second
+        })]
+    );
+}
+
+#[test]
+fn a_changed_line_drops_the_tasks_found_for_the_line_before() {
+    let mut a = finder_of(settings_read("BACKLOG"), "related");
+    found(
+        &mut a,
+        "tui",
+        vec![summary("12", "TUI"), summary("13", "TUI")],
+    );
+    press(&mut a, KeyCode::Down);
+    let fx = typed(&mut a, "x");
+    assert_eq!(fx.len(), 1, "the new line is read once it pauses");
+    let f = finder(&a);
+    assert_eq!((f.found.len(), f.cursor, f.moved), (0, 0, false));
+    assert_eq!(press(&mut a, KeyCode::Enter), [], "no stale row is related");
+}
+
+#[test]
+fn a_failed_search_drops_the_tasks_found_before() {
+    let mut a = finder_of(settings_read("BACKLOG"), "related");
+    found(&mut a, "tui", vec![summary("12", "TUI")]);
+    let edit = timer(&typed(&mut a, "x"));
+    update(&mut a, Msg::Edits(EditsMsg::FindTimer(edit)));
+    // The rows of the line before are put back, as if the edit had kept them.
+    finder_mut(&mut a).found = vec![summary("12", "TUI")];
+    finder_mut(&mut a).cut = true;
+    let e = crate::api::ApiError::Transport("down".into());
+    update(&mut a, Msg::Edits(EditsMsg::Found(edit, Err(e))));
+    let f = finder(&a);
+    assert_eq!((f.found.len(), f.cut), (0, false));
+    assert_eq!(press(&mut a, KeyCode::Enter), []);
+}
+
+#[test]
+fn an_answer_says_whether_gordon_found_more() {
+    let mut a = finder_of(settings_read("BACKLOG"), "related");
+    let edit = timer(&typed(&mut a, "t"));
+    update(&mut a, Msg::Edits(EditsMsg::FindTimer(edit)));
+    let more = Ok((vec![summary("12", "t")], true));
+    update(&mut a, Msg::Edits(EditsMsg::Found(edit, more)));
+    assert!(finder(&a).cut);
+    let edit = timer(&typed(&mut a, "u"));
+    update(&mut a, Msg::Edits(EditsMsg::FindTimer(edit)));
+    finder_mut(&mut a).cut = true;
+    let all = Ok((vec![summary("12", "tu")], false));
+    update(&mut a, Msg::Edits(EditsMsg::Found(edit, all)));
+    assert!(!finder(&a).cut, "a full answer clears it");
 }
 
 #[test]

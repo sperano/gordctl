@@ -147,14 +147,35 @@ fn a_closing_tag_closes_what_it_holds_and_a_stray_one_is_dropped() {
 }
 
 #[test]
-fn text_content_and_descendants_read_the_whole_subtree() {
+fn text_content_reads_the_whole_subtree() {
     let nodes = parse("<table><tbody><tr><td>a<b>b</b></td></tr></tbody></table>");
     let Node::Element(table) = &nodes[0] else {
         panic!("{nodes:?}")
     };
     assert_eq!(table.text_content(), "ab");
-    let mut rows = Vec::new();
-    table.descendants("tr", &mut rows);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].attr("x"), None);
+    assert_eq!(table.attr("x"), None);
+}
+
+/// The number of elements nested from nodes down its first children.
+fn depth(nodes: &[Node]) -> usize {
+    match nodes.first() {
+        Some(Node::Element(e)) => 1 + depth(&e.children),
+        _ => 0,
+    }
+}
+
+#[test]
+fn tags_past_the_most_open_are_dropped_their_text_kept() {
+    let html = format!(
+        "{}x{}",
+        "<b>".repeat(MAX_DEPTH + 5),
+        "</b>".repeat(MAX_DEPTH + 5)
+    );
+    let nodes = parse(&html);
+    assert_eq!(depth(&nodes), MAX_DEPTH);
+    let Node::Element(outer) = &nodes[0] else {
+        panic!("{nodes:?}")
+    };
+    assert_eq!(outer.text_content(), "x");
+    assert_eq!(nodes.len(), 1);
 }

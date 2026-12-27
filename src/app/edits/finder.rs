@@ -75,6 +75,14 @@ impl Finder {
             .or_else(|| self.found.get(self.cursor).map(|t| t.id.clone()))
     }
 
+    /// No task found: Enter takes only a task found for the line shown.
+    fn clear_found(&mut self) {
+        self.found.clear();
+        self.cut = false;
+        self.cursor = 0;
+        self.moved = false;
+    }
+
     fn step(&mut self, delta: isize) {
         let last = self.found.len().saturating_sub(1);
         self.cursor = self.cursor.saturating_add_signed(delta).min(last);
@@ -133,8 +141,9 @@ impl App {
         self.finder_edited()
     }
 
-    /// The line changed: its read waits for the typing to pause, and an
-    /// answer to an older line is dropped. A blank line finds nothing.
+    /// The line changed: the tasks found for the line before go, its
+    /// read waits for the typing to pause, and an answer to an older line
+    /// is dropped. A blank line finds nothing.
     fn finder_edited(&mut self) -> Vec<Effect> {
         let edit = self.next_request();
         let Some(f) = self.finder() else {
@@ -142,12 +151,9 @@ impl App {
         };
         f.edit = edit;
         f.error = None;
-        f.moved = false;
+        f.clear_found();
         if f.input.text().trim().is_empty() {
             f.searching = false;
-            f.found.clear();
-            f.cut = false;
-            f.cursor = 0;
             return vec![];
         }
         f.searching = true;
@@ -180,7 +186,10 @@ impl App {
                 f.cursor = 0;
                 f.moved = false;
             }
-            Err(e) => f.error = Some(format!("cannot search: {e}")),
+            Err(e) => {
+                f.clear_found();
+                f.error = Some(format!("cannot search: {e}"));
+            }
         }
     }
 
