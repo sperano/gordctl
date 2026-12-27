@@ -10,7 +10,8 @@ use super::{ApiError, Client};
 
 /// The fields a command menu decides from.
 const COMMAND_TASK_QUERY: &str = "query CommandTask($id: ID!) { task(id: $id) { id title status \
-     archived deleted autoMerge fixSuggestions agent agents pullRequests { number mergeSha } \
+     archived deleted autoMerge fixSuggestions agent agents moveProjects \
+     pullRequests { number mergeSha } \
      runs { family state phase restartable } } }";
 
 const OUTCOME_QUERY: &str = "query CommandOutcome($id: ID!, $key: String!) { \
@@ -55,11 +56,23 @@ pub enum Command {
         cores: String,
         memory: String,
     },
+    /// The task moved to that project ("" in the menu: the project is
+    /// chosen next).
+    Move(String),
+    /// The task deleted: filed by mistake.
+    Delete,
+    /// A relation of the task to the task other (a Gordon id), as kind
+    /// (`RelationKind`) says: added, or removed with remove.
+    SetRelation {
+        kind: String,
+        other: String,
+        remove: bool,
+    },
 }
 
 /// Every command, with placeholder arguments: what the schema test sends.
 #[cfg(test)]
-pub const ALL: [Command; 15] = [
+pub const ALL: [Command; 18] = [
     Command::Start { agent: None },
     Command::Cancel,
     Command::Restart,
@@ -80,6 +93,13 @@ pub const ALL: [Command; 15] = [
     Command::SetResources {
         cores: String::new(),
         memory: String::new(),
+    },
+    Command::Move(String::new()),
+    Command::Delete,
+    Command::SetRelation {
+        kind: String::new(),
+        other: String::new(),
+        remove: false,
     },
 ];
 
@@ -102,6 +122,9 @@ impl Command {
             Self::SetMode { .. } => "setMode",
             Self::SetAccount(_) => "setAccount",
             Self::SetResources { .. } => "setResources",
+            Self::Move(_) => "moveTask",
+            Self::Delete => "deleteTask",
+            Self::SetRelation { .. } => "setRelation",
         }
     }
 
@@ -120,6 +143,11 @@ impl Command {
             Self::SetResources { .. } => (
                 ", $cores: String!, $memory: String!",
                 ", cores: $cores, memory: $memory",
+            ),
+            Self::Move(_) => (", $project: String!", ", project: $project"),
+            Self::SetRelation { .. } => (
+                ", $kind: RelationKind!, $other: ID!, $remove: Boolean",
+                ", kind: $kind, other: $other, remove: $remove",
             ),
             _ => ("", ""),
         };
@@ -144,6 +172,16 @@ impl Command {
             Self::SetResources { cores, memory } => {
                 v["cores"] = json!(cores);
                 v["memory"] = json!(memory);
+            }
+            Self::Move(project) => v["project"] = json!(project),
+            Self::SetRelation {
+                kind,
+                other,
+                remove,
+            } => {
+                v["kind"] = json!(kind);
+                v["other"] = json!(other);
+                v["remove"] = json!(remove);
             }
             _ => {}
         }

@@ -365,6 +365,9 @@ pub struct CommandTask {
     /// The configured agents a task may take.
     #[serde(default)]
     pub agents: Vec<String>,
+    /// The projects moveTask takes: every configured one but its own.
+    #[serde(default)]
+    pub move_projects: Vec<String>,
     #[serde(default)]
     pub pull_requests: Vec<MergedPullRequest>,
     /// The task's runs, most recently created first.

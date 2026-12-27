@@ -47,6 +47,25 @@ fn layers() -> Vec<(&'static str, App)> {
     }
     let mut quick = app();
     quick.open_quick_add();
+    let mut description = on_task(&["ASK"]);
+    let target = crate::app::outbox::Target {
+        id: "151".into(),
+        label: "#151".into(),
+    };
+    description.open_description(
+        target.clone(),
+        crate::api::edits::TaskDescription {
+            id: "151".into(),
+            description: None,
+            description_format: "MARKDOWN".into(),
+        },
+    );
+    let mut finder = on_task(&["ASK"]);
+    finder.kind_chosen(
+        target,
+        crate::app::edits::Kind::Related,
+        crate::api::edits::EditRelations::default(),
+    );
     vec![
         ("inbox", app()),
         ("board", board),
@@ -62,6 +81,8 @@ fn layers() -> Vec<(&'static str, App)> {
         ("filter", filter),
         ("form", form),
         ("quick add", quick),
+        ("description", description),
+        ("finder", finder),
     ]
 }
 
@@ -88,7 +109,7 @@ fn every_key_named_resolves_to_its_bindings_action() {
 fn the_layers_take_their_own_keys() {
     let titles = |a: &App| active(a).iter().map(|s| s.title).collect::<Vec<_>>();
     let l = layers();
-    let want: [&[&str]; 14] = [
+    let want: [&[&str]; 16] = [
         &["Everywhere", "List", "Screens"],
         &["Everywhere", "List", "Board", "Screens"],
         &["Everywhere", "List", "Columns", "Board", "Screens"],
@@ -109,6 +130,8 @@ fn the_layers_take_their_own_keys() {
             "Everywhere",
             "Quick add (+project @agent *mode *flag !effort #12 cores: mem:)",
         ],
+        &["Everywhere", "Description (Markdown)"],
+        &["Everywhere", "Find the task"],
     ];
     for ((name, a), want) in l.iter().zip(want) {
         assert_eq!(titles(a), want, "{name}");

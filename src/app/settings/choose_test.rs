@@ -21,7 +21,9 @@ fn the_menu_lists_the_settings_with_their_values_now() {
             "Cores and memory",
             "Priority",
             "Tags",
-            "Snooze"
+            "Snooze",
+            "Description",
+            "Add a relation"
         ]
     );
     assert_eq!(
@@ -33,6 +35,8 @@ fn the_menu_lists_the_settings_with_their_values_now() {
             "cores default · memory default",
             "none",
             "ux",
+            "",
+            "",
             ""
         ]
     );

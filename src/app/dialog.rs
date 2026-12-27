@@ -5,6 +5,7 @@ use std::cell::Cell;
 
 use crossterm::event::{KeyCode, KeyEvent};
 
+use super::edits::{Finder, KINDS};
 use super::keymap::Action;
 use super::keys::types_text;
 use super::outbox::Target;
@@ -21,6 +22,8 @@ pub enum Modal {
     Picker(Picker),
     /// The snooze's date prompt.
     Prompt(Prompt),
+    /// The task a new relation goes to.
+    Finder(Finder),
 }
 
 /// What a confirmed dialog does.
@@ -33,6 +36,10 @@ pub enum Confirmed {
     /// Saves the new task in its project although an earlier attempt may
     /// be stored in another; send as the save asked.
     CreateElsewhere { send: bool },
+    /// Closes the description editor, its changes dropped.
+    DiscardDescription,
+    /// Writes the description editor's text over Gordon's changed one.
+    OverwriteDescription,
 }
 
 /// A question before an action: it names the action and the task.
@@ -120,6 +127,7 @@ impl App {
                     }
                 }
             },
+            Some(Modal::Finder(_)) => return self.finder_key(action, k),
             None => {}
         }
         vec![]
@@ -133,6 +141,11 @@ impl App {
                 vec![]
             }
             Confirmed::CreateElsewhere { send } => self.save_new_task(send, true),
+            Confirmed::DiscardDescription => {
+                self.description = None;
+                vec![]
+            }
+            Confirmed::OverwriteDescription => self.save_description(),
         }
     }
 
@@ -163,10 +176,12 @@ impl App {
                 task,
                 mut commands,
                 agents,
+                projects,
             } => {
                 let command = commands.swap_remove(first);
-                self.command_chosen(task, command, agents)
+                self.command_chosen(task, command, agents, projects)
             }
+            Pick::Move { task } => self.ask_or_send(task, Command::Move(item)),
             Pick::Agent { task } => {
                 let agent = (first > 0).then_some(item);
                 self.ask_or_send(task, Command::Start { agent })
@@ -182,6 +197,10 @@ impl App {
             }
             // Taken above: it reads every item chosen.
             Pick::Tags { .. } => vec![],
+            Pick::Kind { task, relations } => self.kind_chosen(task, KINDS[first], *relations),
+            Pick::Unrelate { task, mut commands } => {
+                self.send_command(task, commands.swap_remove(first))
+            }
         }
     }
 }
