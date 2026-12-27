@@ -36,6 +36,8 @@ pub enum Command {
     Rereview,
     MergeWhenGreen,
     CancelMergeWhenGreen,
+    /// The pull request merged now, at the head found ready to merge.
+    MergePullRequest,
     RunSteps,
     /// Turns the task's fix-suggestions flag on (true) or off.
     SetFixSuggestions(bool),
@@ -57,7 +59,7 @@ pub enum Command {
 
 /// Every command, with placeholder arguments: what the schema test sends.
 #[cfg(test)]
-pub const ALL: [Command; 14] = [
+pub const ALL: [Command; 15] = [
     Command::Start { agent: None },
     Command::Cancel,
     Command::Restart,
@@ -66,6 +68,7 @@ pub const ALL: [Command; 14] = [
     Command::Rereview,
     Command::MergeWhenGreen,
     Command::CancelMergeWhenGreen,
+    Command::MergePullRequest,
     Command::RunSteps,
     Command::SetFixSuggestions(true),
     Command::SetAgent(String::new()),
@@ -92,6 +95,7 @@ impl Command {
             Self::Rereview => "rereview",
             Self::MergeWhenGreen => "mergeWhenGreen",
             Self::CancelMergeWhenGreen => "cancelMergeWhenGreen",
+            Self::MergePullRequest => "mergePullRequest",
             Self::RunSteps => "runSteps",
             Self::SetFixSuggestions(_) => "setFixSuggestions",
             Self::SetAgent(_) => "setAgent",

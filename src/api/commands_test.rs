@@ -29,6 +29,16 @@ fn each_command_is_its_mutation_with_its_own_arguments() {
             "mutation CancelMergeWhenGreen($id: ID!, $key: String!) {{ cancelMergeWhenGreen(id: $id, key: $key) {RECEIPT} }}"
         )
     );
+    assert_eq!(
+        Command::MergePullRequest.document(),
+        format!(
+            "mutation MergePullRequest($id: ID!, $key: String!) {{ mergePullRequest(id: $id, key: $key) {RECEIPT} }}"
+        )
+    );
+    assert_eq!(
+        Command::MergePullRequest.variables("151", "k"),
+        json!({"id": "151", "key": "k"})
+    );
     let names: Vec<&str> = ALL.iter().map(Command::mutation).collect();
     assert_eq!(
         names,
@@ -41,6 +51,7 @@ fn each_command_is_its_mutation_with_its_own_arguments() {
             "rereview",
             "mergeWhenGreen",
             "cancelMergeWhenGreen",
+            "mergePullRequest",
             "runSteps",
             "setFixSuggestions",
             "setAgent",

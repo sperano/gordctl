@@ -3,8 +3,8 @@ use crate::api::model::MergedPullRequest;
 use crate::fixtures::command_task;
 
 use Command::{
-    CancelMergeWhenGreen, Close, Complete, MergeWhenGreen, Rereview, Restart, RunSteps,
-    SetFixSuggestions,
+    CancelMergeWhenGreen, Close, Complete, MergePullRequest, MergeWhenGreen, Rereview, Restart,
+    RunSteps, SetFixSuggestions,
 };
 
 fn start() -> Command {
@@ -119,6 +119,45 @@ fn a_pull_request_adds_the_rereview_and_auto_merge_shows_its_setting() {
 }
 
 #[test]
+fn a_ready_pull_request_merges_now_unless_auto_merge_is_on() {
+    let mut t = command_task(MERGEABLE);
+    t.pull_requests = vec![pr(None)];
+    assert_eq!(
+        offered(&t),
+        [
+            Rereview,
+            MergePullRequest,
+            MergeWhenGreen,
+            SetFixSuggestions(true),
+            Complete,
+            Close
+        ]
+    );
+    assert_eq!(label(&MergePullRequest), "Merge the pull request now");
+    assert_eq!(
+        confirm(&MergePullRequest),
+        Some("Merge the pull request now")
+    );
+    t.auto_merge = true;
+    assert!(!offered(&t).contains(&MergePullRequest), "auto merge is on");
+    t.auto_merge = false;
+    t.status = "REVIEW".into();
+    assert!(
+        !offered(&t).contains(&MergePullRequest),
+        "not ready to merge"
+    );
+    t.status = MERGEABLE.into();
+    t.pull_requests = vec![];
+    assert!(!offered(&t).contains(&MergePullRequest), "no pull request");
+    t.pull_requests = vec![pr(None)];
+    for flag in ["archived", "deleted"] {
+        t.archived = flag == "archived";
+        t.deleted = flag == "deleted";
+        assert_eq!(offered(&t), [], "{flag}");
+    }
+}
+
+#[test]
 fn post_merge_steps_wait_on_the_owner_after_a_recorded_merge() {
     let mut t = command_task("WAITING_ON_YOU");
     t.pull_requests = vec![pr(Some("abc"))];
@@ -177,6 +216,7 @@ fn the_ones_that_stop_close_merge_or_run_steps_ask_first() {
             "close as done",
             "close as won't do",
             "merge when green",
+            "merge",
             "post-merge steps"
         ]
     );
