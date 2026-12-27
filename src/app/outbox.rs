@@ -258,9 +258,9 @@ impl App {
             Err(e) => Some((Level::Error, format!("cannot read what became of it: {e}"))),
         };
         if let Some((level, text)) = decided {
-            self.outbox.remove(i);
             self.tell(level, format!("{what} {text}"));
-            return self.reload_list();
+            let s = self.outbox.remove(i);
+            return self.reload_after(&s.command);
         }
         let polls = polls + 1;
         if polls >= MAX_OUTCOME_POLLS {
@@ -284,11 +284,17 @@ impl App {
         }
     }
 
-    /// The inbox or the board read again once a command changed a task:
-    /// a task page follows its stream.
-    fn reload_list(&mut self) -> Vec<Effect> {
+    /// The inbox or the board read again once command changed a task;
+    /// a task page follows its stream, but a decision on proposals,
+    /// which the stream does not carry, reads the page again.
+    fn reload_after(&mut self, command: &Command) -> Vec<Effect> {
+        let decision = matches!(
+            command,
+            Command::ApproveSubtasks(_) | Command::RejectSubtasks(_)
+        );
         match self.screen {
             Screen::Inbox | Screen::Board => self.reads(self.screen),
+            Screen::Task if decision => self.reads(Screen::Task),
             Screen::Chats
             | Screen::Notifications
             | Screen::Task

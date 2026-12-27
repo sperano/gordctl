@@ -18,9 +18,10 @@ use tokio::task::JoinHandle;
 use crate::alert::Alerter;
 use crate::api::commands::Command;
 use crate::api::settings::TaskEdit;
-use crate::api::{Client, commands, infra, newtask, ops, settings};
+use crate::api::{Client, commands, infra, newtask, ops, settings, subtasks};
 use crate::app::newtask::NewTaskEffect;
 use crate::app::outbox::Target;
+use crate::app::proposals::{SubtasksEffect, SubtasksMsg};
 use crate::app::{App, Chat, Effect, Msg};
 use crate::browser;
 use crate::config::WebUrl;
@@ -303,6 +304,7 @@ impl Executor {
             }),
             Effect::PollCancelBuild { key, after } => self.answer(poll_cancel_build(c, key, after)),
             Effect::NewTask(e) => self.start_new_task(c, e),
+            Effect::Subtasks(e) => self.start_subtasks(c, e),
         }
     }
 
@@ -351,6 +353,28 @@ impl Executor {
             } => self.answer(async move {
                 let r = newtask::find_created(&c, &project, &title).await;
                 Msg::CreatedFound(key, r)
+            }),
+        }
+    }
+
+    /// Starts the proposal read or the subtask-tree read of a page.
+    fn start_subtasks(&self, c: Client, e: SubtasksEffect) {
+        match e {
+            SubtasksEffect::LoadProposal { id, request } => self.answer(async move {
+                let r = subtasks::own_proposal(&c, &id).await;
+                Msg::Subtasks(SubtasksMsg::Proposal(request, r))
+            }),
+            SubtasksEffect::LoadGraph {
+                id,
+                generation,
+                request,
+            } => self.answer(async move {
+                let result = subtasks::graph(&c, &id).await;
+                Msg::Subtasks(SubtasksMsg::Graph {
+                    generation,
+                    request,
+                    result,
+                })
             }),
         }
     }

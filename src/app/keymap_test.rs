@@ -56,6 +56,11 @@ fn layers() -> Vec<(&'static str, App)> {
     }
     let mut quick = app();
     quick.open_quick_add();
+    let mut parent = on_task(&["ASK"]);
+    let t = parent.task.as_mut().unwrap().task.as_mut().unwrap();
+    t.relations.subtasks = vec![crate::fixtures::summary("152", "Sub")];
+    let mut tree = on_task(&["ASK"]);
+    tree.task.as_mut().unwrap().graph = Some(Box::default());
     vec![
         ("inbox", app()),
         ("board", board),
@@ -76,6 +81,8 @@ fn layers() -> Vec<(&'static str, App)> {
         ("no pods", no_pods),
         ("form", form),
         ("quick add", quick),
+        ("parent task", parent),
+        ("subtask tree", tree),
     ]
 }
 
@@ -102,8 +109,8 @@ fn every_key_named_resolves_to_its_bindings_action() {
 fn the_layers_take_their_own_keys() {
     let titles = |a: &App| active(a).iter().map(|s| s.title).collect::<Vec<_>>();
     let l = layers();
-    let want: [&[&str]; 19] = [
-        &["Everywhere", "List", "Screens"],
+    let want: [&[&str]; 21] = [
+        &["Everywhere", "List", "Inbox", "Screens"],
         &["Everywhere", "List", "Board", "Screens"],
         &["Everywhere", "List", "Columns", "Board", "Screens"],
         &["Everywhere", "Chats", "Screens"],
@@ -122,20 +129,82 @@ fn the_layers_take_their_own_keys() {
         &["Everywhere", "Build output", "Screens"],
         &["Everywhere", "Pods", "Screens"],
         &["Everywhere", "Limits", "Screens"],
-        &["Everywhere", "List", "Screens"],
+        &["Everywhere", "List", "Inbox", "Screens"],
         &["Everywhere", "New task"],
         &[
             "Everywhere",
             "Quick add (+project @agent *mode *flag !effort #12 cores: mem:)",
         ],
+        &[
+            "Everywhere",
+            "Task page",
+            "Task links",
+            "Subtasks",
+            "Screens",
+        ],
+        &["Everywhere", "Subtask tree", "Screens"],
     ];
     for ((name, a), want) in l.iter().zip(want) {
         assert_eq!(titles(a), want, "{name}");
     }
+    let mut run = on_task(&["ASK"]);
+    let page = run.task.as_mut().unwrap();
+    page.task.as_mut().unwrap().relations.subtasks = vec![crate::fixtures::summary("152", "Sub")];
+    page.focus = crate::app::thread::Focus::Run;
+    assert_eq!(
+        titles(&run),
+        [
+            "Everywhere",
+            "Run pane",
+            "Task page",
+            "Task links",
+            "Subtasks",
+            "Screens"
+        ]
+    );
     let mut single = app();
     let p = Picker::new("P".into(), vec![], false, 0, Pick::Project);
     single.modal = Some(Modal::Picker(p));
     assert_eq!(titles(&single), ["Everywhere", "Picker", "Project"]);
+}
+
+#[test]
+fn proposals_alone_or_being_one_shows_the_subtasks_keys() {
+    use crate::api::subtasks::{OwnProposal, SubtaskProposal};
+    let titles = |a: &App| active(a).iter().map(|s| s.title).collect::<Vec<_>>();
+    let want = [
+        "Everywhere",
+        "Task page",
+        "Task links",
+        "Subtasks",
+        "Screens",
+    ];
+    let mut parent = on_task(&["ASK"]);
+    let t = parent.task.as_mut().unwrap().task.as_mut().unwrap();
+    t.agent_subtasks.proposals = vec![SubtaskProposal {
+        id: "p1".into(),
+        title: "Sub".into(),
+        mode: "DO".into(),
+        state: "PROPOSED".into(),
+        task: None,
+        blocked_by: vec![],
+        outcome: None,
+        failure: None,
+    }];
+    assert_eq!(titles(&parent), want, "agent proposals");
+    let mut sub = on_task(&["ASK"]);
+    sub.task
+        .as_mut()
+        .unwrap()
+        .task
+        .as_mut()
+        .unwrap()
+        .own_proposal = Some(OwnProposal {
+        id: "p9".into(),
+        state: "PROPOSED".into(),
+        parent: None,
+    });
+    assert_eq!(titles(&sub), want, "own proposal");
 }
 
 #[test]

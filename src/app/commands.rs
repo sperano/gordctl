@@ -108,6 +108,8 @@ pub fn label(command: &Command) -> &'static str {
         Command::SetMode { .. } => "Mode",
         Command::SetAccount(_) => "Account",
         Command::SetResources { .. } => "Cores and memory",
+        Command::ApproveSubtasks(_) => "Approve",
+        Command::RejectSubtasks(_) => "Reject",
     }
 }
 
@@ -130,6 +132,10 @@ pub fn name(command: &Command) -> &'static str {
         Command::SetMode { .. } => "mode change",
         Command::SetAccount(_) => "account change",
         Command::SetResources { .. } => "cores and memory change",
+        Command::ApproveSubtasks(p) if p.len() == 1 => "approval of a proposal",
+        Command::ApproveSubtasks(_) => "approval of proposals",
+        Command::RejectSubtasks(p) if p.len() == 1 => "rejection of a proposal",
+        Command::RejectSubtasks(_) => "rejection of proposals",
     }
 }
 
@@ -143,6 +149,8 @@ pub fn confirm(command: &Command) -> Option<&'static str> {
         Command::MergeWhenGreen => Some("Merge the pull request once it is green"),
         Command::MergePullRequest => Some("Merge the pull request now"),
         Command::RunSteps => Some("Run the next post-merge step"),
+        Command::ApproveSubtasks(_) => Some("Approve the proposals"),
+        Command::RejectSubtasks(_) => Some("Reject the proposals"),
         Command::Start { .. }
         | Command::Restart
         | Command::Rereview

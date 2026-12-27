@@ -311,6 +311,32 @@ async fn task_reads_the_details_fields() {
     assert_eq!(task.cost.omitted_runs, 1);
 }
 
+#[tokio::test]
+async fn task_reads_its_agents_proposals_and_its_own() {
+    let s = MockServer::start().await;
+    let mut t = task_json("151", &["ASK"], &[], None);
+    t["agentSubtasks"] = json!({"proposals": [{"id": "p1", "title": "Split", "mode": "DO",
+        "state": "FAILED", "task": null, "blockedBy": ["p0"], "outcome": null,
+        "failure": "dead-lettered"}], "wake": {"id": "w1", "members": ["p1"]}});
+    t["ownProposal"] = json!({"id": "p9", "state": "APPROVED", "parent": null});
+    Mock::given(body_partial_json(json!({"variables": {"id": "151"}})))
+        .respond_with(data(&json!({"task": t})))
+        .mount(&s)
+        .await;
+    let (task, _) = ops::task(&client(&s.uri()), "151").await.unwrap().unwrap();
+    let p = &task.agent_subtasks.proposals[0];
+    assert_eq!(
+        (p.id.as_str(), p.state.as_str(), p.task.as_deref()),
+        ("p1", "FAILED", None)
+    );
+    assert_eq!(p.blocked_by, ["p0"]);
+    assert_eq!(p.failure.as_deref(), Some("dead-lettered"));
+    assert_eq!(task.agent_subtasks.wake.as_ref().unwrap().members, ["p1"]);
+    let own = task.own_proposal.unwrap();
+    assert_eq!((own.id.as_str(), own.state.as_str()), ("p9", "APPROVED"));
+    assert_eq!(own.parent, None);
+}
+
 /// The task's flags as read when only key is true in Gordon's answer.
 async fn flags_with(key: &str) -> [bool; 5] {
     let s = MockServer::start().await;

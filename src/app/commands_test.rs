@@ -217,9 +217,35 @@ fn the_ones_that_stop_close_merge_or_run_steps_ask_first() {
             "close as won't do",
             "merge when green",
             "merge",
-            "post-merge steps"
+            "post-merge steps",
+            "approval of proposals",
+            "rejection of proposals"
         ]
     );
+}
+
+#[test]
+fn a_decision_is_named_for_one_proposal_or_several() {
+    let one = vec!["p1".to_string()];
+    let two = vec!["p1".to_string(), "p2".to_string()];
+    assert_eq!(
+        name(&Command::ApproveSubtasks(one.clone())),
+        "approval of a proposal"
+    );
+    assert_eq!(
+        name(&Command::ApproveSubtasks(two.clone())),
+        "approval of proposals"
+    );
+    assert_eq!(
+        name(&Command::RejectSubtasks(one)),
+        "rejection of a proposal"
+    );
+    assert_eq!(
+        name(&Command::RejectSubtasks(two)),
+        "rejection of proposals"
+    );
+    assert_eq!(label(&Command::ApproveSubtasks(vec![])), "Approve");
+    assert_eq!(label(&Command::RejectSubtasks(vec![])), "Reject");
 }
 
 #[test]
